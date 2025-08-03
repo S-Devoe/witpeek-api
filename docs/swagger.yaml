@@ -1,0 +1,68 @@
+basePath: /api/v1
+definitions:
+  auth.ResendActivationTokenRequest:
+    properties:
+      countryDialCode:
+        example: "+234"
+        type: string
+      phoneNumber:
+        example: "8234567890"
+        type: string
+    type: object
+  users.CreateUserRequest:
+    properties:
+      country:
+        type: string
+      countryDialCode:
+        type: string
+      phoneNumber:
+        type: string
+    type: object
+info:
+  contact: {}
+  description: "Welcome to Witpeek API, Happy Coding \U0001F60E"
+  title: Witpeek API
+  version: "1.0"
+paths:
+  /auth/register-user:
+    post:
+      consumes:
+      - application/json
+      description: Creates a new user account with the provided details
+      parameters:
+      - description: User details for account creation
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/users.CreateUserRequest'
+      produces:
+      - application/json
+      responses: {}
+      summary: Create User
+      tags:
+      - auth
+  /auth/resend-activation-token:
+    post:
+      consumes:
+      - application/json
+      description: Resends the activation token to the user's phone number
+      parameters:
+      - description: Phone number and country dial code for token resend
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/auth.ResendActivationTokenRequest'
+      produces:
+      - application/json
+      responses: {}
+      summary: Resend Activation Token
+      tags:
+      - auth
+securityDefinitions:
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

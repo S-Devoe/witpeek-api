@@ -1,0 +1,107 @@
+include .env
+#====================================================#
+#HELPERS
+#=====================================================#
+
+
+## help: print this help message
+help:
+	@echo 'Usage:'
+	@sed -n 's/^##//p' ${MAKEFILE_LIST} | column -t -s ':' |  sed -e 's/^//'
+
+confirm:
+	@echo -n 'Are you sure? [y/N] ' && read ans && [ $${ans:-N} = y ]
+
+## postgres: create the postgres container
+postgres:
+	docker run --name witpeek-postgres -p 5432:5432 -e POSTGRES_USER=witpeek -e POSTGRES_PASSWORD=witpeek1234 -d postgres:17-alpine
+
+## start-docker-container: start the witpeek postgres container
+start-docker-container:
+	docker run witpeek-postgres
+
+## stop-docker-container: stop the witpeek postgres container
+stop-docker-container:
+	docker stop witpeek-postgres
+
+## createdb: create the witpeek database
+createdb:
+	docker exec -it witpeek-postgres createdb -U witpeek -O witpeek witpeek
+
+## dropdb: drop the witpeek database
+dropdb:
+	docker exec -it witpeek-postgres dropdb witpeek
+
+## new/migration: create a new migration file
+new/migration: confirm
+	@read -p "Enter migration name: " name; \
+	echo "Creating new migration files for $$name..."; \
+	migrate create -ext sql -dir internal/db/migrations -seq $$name
+
+## migrate/up: run up migrations
+migrate/up: confirm
+	@echo 'Running up migrations...'
+	migrate -path internal/db/migrations -database ${DB_SOURCE} -verbose up
+
+## migrate/down: run down migrations
+migrate/down: confirm
+	@echo 'Running down migrations...'
+	migrate -path internal/db/migrations -database ${DB_SOURCE} -verbose down
+
+## migrate/up1: run the next up migration
+migrate/up1:
+	migrate -path internal/db/migrations -database ${DB_SOURCE} -verbose up 1
+
+## migrate/down1: run down the previous migration 
+migrate/down1:
+	migrate -path internal/db/migrations -database ${DB_SOURCE} -verbose down 1
+
+##  sqlc: generate SQL code from SQL queries
+sqlc:
+	sqlc generate
+
+## test: run tests
+# This target runs all tests in the project with verbose output and coverage.
+# It uses the `go test` command with the `-v` flag for verbose output
+# and the `-cover` flag to include coverage information.
+# It will run tests in all packages recursively from the current directory.
+test: 
+	go test -v -cover ./...
+
+swagger:
+	@echo 'Generating Swagger documentation...'
+	@swag init -g cmd/main.go --output ./docs
+
+
+## run: run the api server
+run:
+	go run cmd/main.go
+
+#================================================================#
+#QUALITY CONTROL
+#================================================================#
+
+## audit: tidy dependencies, format, vet, and test all code
+audit:
+	@echo 'Tidying and verifying dependencies...'
+	go mod tidy
+	go mod verify
+	@echo 'Formatting code...'
+	go fmt ./...
+	@echo 'Vetting code...'
+	go vet ./...
+	@echo 'Running tests...'
+	go test -race -vet=off ./...
+
+#==============================================================#
+#BUILD
+#==============================================================#
+
+## build: build the cmd/api application
+build:
+	@echo 'Building the api server...'
+	go build -ldflags="-s" -o ./bin/api ./cmd/api
+
+
+.PHONY: help confirm postgres start-docker-container stop-docker-container createdb dropdb new/migration migrate/up migrate/down migrate/up1 migrate/down1 sqlc test swagger run audit build
+.DEFAULT_GOAL := help

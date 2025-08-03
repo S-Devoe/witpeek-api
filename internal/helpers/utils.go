@@ -1,0 +1,46 @@
+package helpers
+
+import (
+	"net"
+	"strings"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+func GetUserRealIP(c *fiber.Ctx) string {
+	// Check X-Forwarded-For header (could be comma separated)
+	xff := c.Get("X-Forwarded-For")
+	if xff != "" {
+		ips := strings.Split(xff, ",")
+		for _, ip := range ips {
+			ip = strings.TrimSpace(ip)
+			parsedIP := net.ParseIP(ip)
+			if parsedIP != nil {
+				return ip
+			}
+		}
+	}
+
+	// Check X-Real-IP header
+	xrip := c.Get("X-Real-IP")
+	if rip := net.ParseIP(xrip); rip != nil {
+		return xrip
+	}
+
+	// Fallback to remote address
+	ip := c.IP()
+
+	return ip
+}
+
+func StringToPGText(s string) pgtype.Text {
+	return pgtype.Text{String: s, Valid: true}
+}
+
+func PGTextToString(t pgtype.Text) string {
+	if t.Valid {
+		return t.String
+	}
+	return ""
+}

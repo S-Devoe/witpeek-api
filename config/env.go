@@ -1,0 +1,109 @@
+package config
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/joho/godotenv"
+)
+
+type Config struct {
+	// Application configs
+	AppPort string `env:"APP_PORT"`
+	// Database configs
+	DBName     string `env:"DB_NAME"`
+	DBUser     string `env:"DB_USER"`
+	DBPassword string `env:"DB_PASSWORD"`
+	DBSource   string `env:"DB_SOURCE"`
+	// Rate limiting configs
+	LimiterRPS     int  `env:"LIMITER_RPS"`
+	LimiterBurst   int  `env:"LIMITER_BURST"`
+	LimiterEnabled bool `env:"LIMITER_ENABLED"`
+	// JWT Configs
+	AccessTokenSecret string        `env:"ACCESS_TOKEN_SECRET"`
+	AccessTokenTTL    time.Duration `env:"ACCESS_TOKEN_TTL"`
+	RefreshTokenTTL   time.Duration `env:"REFRESH_TOKEN_TTL"`
+	// Twilio
+	TwilioAccountSID  string `env:"TWILIO_ACCOUNT_SID"`
+	TwilioAuthToken   string `env:"TWILIO_AUTH_TOKEN"`
+	TwilioPhoneNumber string `env:"TWILIO_PHONE_NUMBER"`
+}
+
+func LoadConfig() Config {
+
+	err := godotenv.Load()
+	if err != nil {
+		log.Printf("Warning: .env file not loaded: %v", err)
+	}
+
+	return Config{
+		// Application configs
+		AppPort: getEnv("APP_PORT", "4000"),
+		//Database configs
+		DBName:     getEnv("DB_NAME", ""),
+		DBUser:     getEnv("DB_USER", ""),
+		DBPassword: getEnv("DB_PASSWORD", ""),
+		DBSource:   getEnv("DB_SOURCE", ""),
+		//Rate limiting configs
+		LimiterRPS:     getEnvInt("LIMITER_RPS", 2),
+		LimiterBurst:   getEnvInt("LIMITER_BURST", 4),
+		LimiterEnabled: getEnvBool("LIMITER_ENABLED", true),
+		// Token Configs
+		AccessTokenSecret: getEnv("ACCESS_TOKEN_SECRET", ""),
+		AccessTokenTTL:    getEnvDuration("ACCESS_TOKEN_TTL", 24*time.Hour),
+		RefreshTokenTTL:   getEnvDuration("REFRESH_TOKEN_TTL", 168*time.Hour),
+		// Twilio configs
+		TwilioAccountSID:  getEnv("TWILIO_ACCOUNT_SID", ""),
+		TwilioAuthToken:   getEnv("TWILIO_AUTH_TOKEN", ""),
+		TwilioPhoneNumber: getEnv("TWILIO_PHONE_NUMBER", ""),
+	}
+
+}
+
+func getEnv(key, fallback string) string {
+	if value, ok := os.LookupEnv(key); ok {
+		return value
+	}
+	return fallback
+}
+
+func getEnvInt(key string, fallback int) int {
+	// Load the environment variable value
+	val := getEnv(key, fmt.Sprintf("%d", fallback))
+
+	// Try to convert it to an integer
+	intVal, err := strconv.Atoi(val)
+	if err != nil {
+		log.Printf("Warning: Invalid value for %s, using fallback %d", key, fallback)
+		return fallback
+	}
+
+	return intVal
+}
+
+func getEnvBool(key string, fallback bool) bool {
+	val := getEnv(key, fmt.Sprintf("%v", fallback))
+
+	boolVal, err := strconv.ParseBool(val)
+	if err != nil {
+		log.Printf("Warning: Invalid value for %s, using fallback %v", key, fallback)
+		return fallback
+	}
+
+	return boolVal
+}
+
+func getEnvDuration(key string, fallback time.Duration) time.Duration {
+	val := getEnv(key, fallback.String())
+
+	duration, err := time.ParseDuration(val)
+	if err != nil {
+		log.Printf("Warning: Invalid value for %s, using fallback %v", key, fallback)
+		return fallback
+	}
+
+	return duration
+}

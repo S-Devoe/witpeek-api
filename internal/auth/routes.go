@@ -1,0 +1,15 @@
+package auth
+
+import (
+	"github.com/gofiber/fiber/v2"
+	"github.com/witpeek/internal/users"
+)
+
+func (h *Handler) RegisterRoutes(router fiber.Router) {
+	userHandler := users.NewHandler(h.Deps)
+
+	authRouter := router.Group("/auth")
+	authRouter.Post("/register-user", userHandler.RegisterUserHandler)
+	authRouter.Post("/resend-activation-token", h.ResendActivationTokenHandler)
+
+}
