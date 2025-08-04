@@ -30,6 +30,11 @@ type Config struct {
 	TwilioAccountSID  string `env:"TWILIO_ACCOUNT_SID"`
 	TwilioAuthToken   string `env:"TWILIO_AUTH_TOKEN"`
 	TwilioPhoneNumber string `env:"TWILIO_PHONE_NUMBER"`
+
+	// Cloudinary
+	CloudinaryCloudName string `env:"CLOUDINARY_CLOUD_NAME"`
+	CloudinaryAPIKey    string `env:"CLOUDINARY_API_KEY"`
+	CloudinaryAPISecret string `env:"CLOUDINARY_API_SECRET"`
 }
 
 func LoadConfig() Config {
@@ -59,6 +64,10 @@ func LoadConfig() Config {
 		TwilioAccountSID:  getEnv("TWILIO_ACCOUNT_SID", ""),
 		TwilioAuthToken:   getEnv("TWILIO_AUTH_TOKEN", ""),
 		TwilioPhoneNumber: getEnv("TWILIO_PHONE_NUMBER", ""),
+		// Cloudinary configs
+		CloudinaryCloudName: getEnv("CLOUDINARY_CLOUD_NAME", ""),
+		CloudinaryAPIKey:    getEnv("CLOUDINARY_API_KEY", ""),
+		CloudinaryAPISecret: getEnv("CLOUDINARY_API_SECRET", ""),
 	}
 
 }

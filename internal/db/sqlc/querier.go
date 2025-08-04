@@ -14,6 +14,7 @@ type Querier interface {
 	DeleteTokenByUserId(ctx context.Context, userID string) error
 	GetLatestTokenByUserID(ctx context.Context, arg GetLatestTokenByUserIDParams) (Token, error)
 	GetUserByFullPhoneNumber(ctx context.Context, fullPhoneNumber string) (User, error)
+	GetUserByID(ctx context.Context, id string) (User, error)
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error)
 	VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (User, error)
 }

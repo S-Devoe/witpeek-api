@@ -9,12 +9,14 @@ import (
 	"github.com/witpeek/internal/auth"
 	"github.com/witpeek/internal/deps"
 	"github.com/witpeek/internal/helpers/responses"
+	"github.com/witpeek/internal/middleware"
+	"github.com/witpeek/internal/upload"
 	"github.com/witpeek/internal/users"
 )
 
 func SetUpRoutes(appDeps *deps.Dependencies) {
 	appDeps.App.Use(cors.New(cors.Config{
-		AllowOrigins: "https://*.witpeek.com, http://localhost:3000",
+		AllowOrigins: "https://*.witpeek.com, http://localhost:3000, http://localhost:5173",
 		AllowMethods: "GET, POST, PUT, PATCH, DELETE, OPTIONS",
 		AllowHeaders: "Origin, Content-Type, Accept, Authorization",
 	}))
@@ -27,8 +29,13 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 		return c.SendString("Welcome to Witpeek API!")
 	})
 
-	users.NewHandler(appDeps).RegisterRoutes(api)
+	// Public routes
 	auth.NewHandler(appDeps).RegisterRoutes(api)
+
+	// Auth. Guarded routes
+	guardedRoutes := api.Group("", middleware.AuthMiddleware(appDeps.TokenMaker))
+	upload.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
+	users.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 
 	// Catch-all 404 (must come last)
 	appDeps.App.Use("*", func(c *fiber.Ctx) error {
