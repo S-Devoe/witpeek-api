@@ -208,6 +208,7 @@ func (h *Handler) VerifyUserByPhoneNumberHandler(ctx *fiber.Ctx) error {
 		})
 		return responses.ServerError(ctx, err)
 	}
+
 	return responses.OKResponse(ctx, &LoginResponse{
 		AccessToken:  aToken,
 		RefreshToken: "",
