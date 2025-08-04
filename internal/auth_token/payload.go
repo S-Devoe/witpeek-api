@@ -16,23 +16,21 @@ var (
 
 // payload contains  the payload data of the token
 type Payload struct {
-	Username  string    `json:"username"`
-	Email     string    `json:"email"`
+	Sub       string    `json:"sub"`
 	IssuedAt  time.Time `json:"issued_at"`
 	ExpiredAt time.Time `json:"expired_at"`
 	ID        ulid.ULID `json:"id"`
 	Audience  string    `json:"audience,omitempty"`
 }
 
-func NewPayload(username, email string, duration time.Duration) (*Payload, error) {
+func NewPayload(userId string, duration time.Duration) (*Payload, error) {
 	id, err := helpers.GenerateULID()
 	if err != nil {
 		return nil, err
 	}
 
 	payload := &Payload{
-		Username:  username,
-		Email:     email,
+		Sub:       userId,
 		ExpiredAt: time.Now().Add(duration),
 		IssuedAt:  time.Now(),
 		ID:        id,

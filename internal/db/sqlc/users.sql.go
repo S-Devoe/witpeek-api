@@ -104,3 +104,29 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 	)
 	return i, err
 }
+
+const verifyUserByPhoneNumber = `-- name: VerifyUserByPhoneNumber :one
+UPDATE users
+SET is_phone_number_verified = true, updated_at = now()
+WHERE full_phone_number = $1
+RETURNING id, name, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, created_at, updated_at
+`
+
+func (q *Queries) VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (User, error) {
+	row := q.db.QueryRow(ctx, verifyUserByPhoneNumber, fullPhoneNumber)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.PhoneNumber,
+		&i.CountryDialCode,
+		&i.Country,
+		&i.IsPhoneNumberVerified,
+		&i.IsSuspended,
+		&i.ImageUrl,
+		&i.FullPhoneNumber,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

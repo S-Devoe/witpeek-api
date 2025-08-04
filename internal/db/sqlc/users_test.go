@@ -10,12 +10,12 @@ import (
 )
 
 func TestCreateUser(t *testing.T) {
-	user := createRandomUserWithoutName(t)
+	user := CreateRandomUserWithoutName(t)
 
 	require.NotEmpty(t, user)
 }
 
-func createRandomUserWithoutName(t *testing.T) User {
+func CreateRandomUserWithoutName(t *testing.T) User {
 	userId, err := helpers.GenerateULID()
 	require.NoError(t, err)
 
@@ -47,7 +47,7 @@ func createRandomUserWithoutName(t *testing.T) User {
 }
 
 func TestGetUserByFullPhoneNumber(t *testing.T) {
-	user := createRandomUserWithoutName(t)
+	user := CreateRandomUserWithoutName(t)
 
 	require.NotEmpty(t, user)
 

@@ -10,7 +10,7 @@ import (
 )
 
 func createTokenForUser(t *testing.T) Token {
-	user := createRandomUserWithoutName(t)
+	user := CreateRandomUserWithoutName(t)
 	require.NotEmpty(t, user)
 	tokenId, err := helpers.GenerateULID()
 	require.NoError(t, err)

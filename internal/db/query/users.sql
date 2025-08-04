@@ -13,3 +13,9 @@ RETURNING *;
 SELECT * FROM users
 WHERE full_phone_number = $1
 LIMIT 1;
+
+-- name: VerifyUserByPhoneNumber :one
+UPDATE users
+SET is_phone_number_verified = true, updated_at = now()
+WHERE full_phone_number = $1
+RETURNING *;

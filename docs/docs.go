@@ -39,7 +39,48 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "201": {
+                        "description": "User account created successfully",
+                        "schema": {
+                            "$ref": "#/definitions/users.UserResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/request-login-otp": {
+            "post": {
+                "description": "Requests a one-time password (OTP) for user login",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Request Login OTP",
+                "parameters": [
+                    {
+                        "description": "Phone number and country dial code for login OTP",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.LoginOtpRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Login OTP sent successfully",
+                        "schema": {
+                            "$ref": "#/definitions/auth.RequestLoginOtpResponse"
+                        }
+                    }
+                }
             }
         },
         "/auth/resend-activation-token": {
@@ -68,15 +109,152 @@ const docTemplate = `{
                 ],
                 "responses": {}
             }
+        },
+        "/auth/verify": {
+            "post": {
+                "description": "Verifies the user's phone number using the provided OTP",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Verify User by Phone Number",
+                "parameters": [
+                    {
+                        "description": "Phone number, country dial code, and OTP for verification",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.VerifyUserByPhoneNumberRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "User verified successfully",
+                        "schema": {
+                            "$ref": "#/definitions/auth.LoginResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/verify-login-otp": {
+            "post": {
+                "description": "Verifies the user's login OTP",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Verify Login OTP",
+                "parameters": [
+                    {
+                        "description": "Phone number, country dial code, and OTP for login verification",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.VerifyLoginOtpRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "User verified successfully",
+                        "schema": {
+                            "$ref": "#/definitions/auth.LoginResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
+        "auth.LoginOtpRequest": {
+            "type": "object",
+            "properties": {
+                "countryDialCode": {
+                    "type": "string",
+                    "example": "+234"
+                },
+                "phoneNumber": {
+                    "type": "string",
+                    "example": "8234567890"
+                }
+            }
+        },
+        "auth.LoginResponse": {
+            "type": "object",
+            "properties": {
+                "accessToken": {
+                    "type": "string"
+                },
+                "refreshToken": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/users.UserResponse"
+                }
+            }
+        },
+        "auth.RequestLoginOtpResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "auth.ResendActivationTokenRequest": {
             "type": "object",
             "properties": {
                 "countryDialCode": {
                     "type": "string",
                     "example": "+234"
+                },
+                "phoneNumber": {
+                    "type": "string",
+                    "example": "8234567890"
+                }
+            }
+        },
+        "auth.VerifyLoginOtpRequest": {
+            "type": "object",
+            "properties": {
+                "countryDialCode": {
+                    "type": "string",
+                    "example": "+234"
+                },
+                "otp": {
+                    "type": "string",
+                    "example": "1234"
+                },
+                "phoneNumber": {
+                    "type": "string",
+                    "example": "8234567890"
+                }
+            }
+        },
+        "auth.VerifyUserByPhoneNumberRequest": {
+            "type": "object",
+            "properties": {
+                "countryDialCode": {
+                    "type": "string",
+                    "example": "+234"
+                },
+                "otp": {
+                    "type": "string",
+                    "example": "1234"
                 },
                 "phoneNumber": {
                     "type": "string",
@@ -94,6 +272,44 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "phoneNumber": {
+                    "type": "string"
+                }
+            }
+        },
+        "users.UserResponse": {
+            "type": "object",
+            "properties": {
+                "country": {
+                    "type": "string"
+                },
+                "countryDialCode": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "fullPhoneNumber": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "imageUrl": {
+                    "type": "string"
+                },
+                "isPhoneNumberVerified": {
+                    "type": "boolean"
+                },
+                "isSuspended": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "phoneNumber": {
+                    "type": "string"
+                },
+                "updatedAt": {
                     "type": "string"
                 }
             }

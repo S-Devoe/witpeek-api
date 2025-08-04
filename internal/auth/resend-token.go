@@ -12,6 +12,10 @@ import (
 	"github.com/witpeek/internal/users"
 )
 
+type ResendActivationResponse struct {
+	Message string `json:"message"`
+}
+
 // @Accept json
 // @Summary Resend Activation Token
 // @Description Resends the activation token to the user's phone number
@@ -56,10 +60,10 @@ func (h *Handler) ResendActivationTokenHandler(ctx *fiber.Ctx) error {
 			"error":   twilioErr.Error(),
 			"message": "error sending OTP via Twilio",
 		})
-		return responses.ServerError(ctx, err)
+		return responses.ServerError(ctx, twilioErr)
 	}
 
-	return responses.OKResponse(ctx, map[string]interface{}{
-		"message": fmt.Sprintf("Activation token resent to %s", fullPhoneNumber),
-	}, "Activation token resent successfully")
+	return responses.OKResponse(ctx, &ResendActivationResponse{
+		Message: fmt.Sprintf("Activation token resent to %s", fullPhoneNumber),
+	})
 }

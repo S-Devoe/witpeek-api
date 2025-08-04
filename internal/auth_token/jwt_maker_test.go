@@ -15,15 +15,14 @@ func TestJWTMaker(t *testing.T) {
 	maker, err := NewJWTMaker(secret)
 	require.NoError(t, err)
 
-	username := helpers.GenerateRandomUserName()
-	email := helpers.GenerateRandomEmail()
+	userId := helpers.GenerateRandomString(26)
 
 	duration := time.Minute
 
 	issuedAt := time.Now()
 	expiredAt := issuedAt.Add(duration)
 
-	token, payload, err := maker.CreateToken(username, email, duration)
+	token, payload, err := maker.CreateToken(userId, duration)
 	require.NoError(t, err)
 	require.NotEmpty(t, token)
 	require.NotEmpty(t, payload)
@@ -33,18 +32,18 @@ func TestJWTMaker(t *testing.T) {
 	require.NotNil(t, payload)
 
 	require.NotZero(t, payload.ID)
-	require.Equal(t, username, payload.Username)
-	require.Equal(t, email, payload.Email)
+	require.Equal(t, userId, payload.Sub)
 	require.WithinDuration(t, issuedAt, payload.IssuedAt, time.Second)
 	require.WithinDuration(t, expiredAt, payload.ExpiredAt, time.Second)
 }
 
 func TestExpiredToken(t *testing.T) {
 	secret := helpers.GenerateRandomString(32)
+	userId := helpers.GenerateRandomString(26)
 	maker, err := NewJWTMaker(secret)
 	require.NoError(t, err)
 
-	token, payload, err := maker.CreateToken(helpers.GenerateRandomUserName(), helpers.GenerateRandomEmail(), -time.Second)
+	token, payload, err := maker.CreateToken(userId, -time.Second)
 	require.NoError(t, err)
 	require.NotEmpty(t, token)
 	require.NotEmpty(t, payload)
@@ -70,7 +69,7 @@ func TestInvalidAlgorithm(t *testing.T) {
 	require.NoError(t, err)
 
 	// Create a valid token
-	token, payload, err := maker.CreateToken(helpers.GenerateRandomUserName(), helpers.GenerateRandomEmail(), time.Minute)
+	token, payload, err := maker.CreateToken(helpers.GenerateRandomString(26), time.Minute)
 	require.NoError(t, err)
 	require.NotEmpty(t, token)
 	require.NotEmpty(t, payload)

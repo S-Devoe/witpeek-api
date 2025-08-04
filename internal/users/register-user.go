@@ -19,6 +19,7 @@ import (
 // @Description Creates a new user account with the provided details
 // @Tags auth
 // @Produce json
+// @Success 201 {object} UserResponse "User account created successfully"
 // @Param body body CreateUserRequest true "User details for account creation"
 // @Router /auth/register-user [post]
 func (h *Handler) RegisterUserHandler(ctx *fiber.Ctx) error {
@@ -75,7 +76,5 @@ func (h *Handler) RegisterUserHandler(ctx *fiber.Ctx) error {
 		}
 	})
 
-	return responses.CreatedResponse(ctx, map[string]interface{}{
-		"user": user,
-	}, "User created successfully")
+	return responses.CreatedResponse(ctx, ToUserResponse(user))
 }

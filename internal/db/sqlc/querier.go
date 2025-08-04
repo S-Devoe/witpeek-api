@@ -15,6 +15,7 @@ type Querier interface {
 	GetLatestTokenByUserID(ctx context.Context, arg GetLatestTokenByUserIDParams) (Token, error)
 	GetUserByFullPhoneNumber(ctx context.Context, fullPhoneNumber string) (User, error)
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error)
+	VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (User, error)
 }
 
 var _ Querier = (*Queries)(nil)

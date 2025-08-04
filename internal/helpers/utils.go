@@ -38,9 +38,9 @@ func StringToPGText(s string) pgtype.Text {
 	return pgtype.Text{String: s, Valid: true}
 }
 
-func PGTextToString(t pgtype.Text) string {
+func PGTextToStringOrNil(t pgtype.Text) *string {
 	if t.Valid {
-		return t.String
+		return &t.String
 	}
-	return ""
+	return nil
 }

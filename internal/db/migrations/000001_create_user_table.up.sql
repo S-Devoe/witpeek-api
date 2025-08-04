@@ -15,5 +15,5 @@ create table users (
 );
 
 create unique index users_phone_number_country_dial_code_key on users (phone_number, country_dial_code);
-create unique index users_full_phone_number_key on users (full_phone_number);
+create index idx_full_phone_number_key on users (full_phone_number);
 create index idx_users_name on users (name);

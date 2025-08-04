@@ -21,6 +21,7 @@ type TokenScope string
 
 const (
 	TokenScopeActivation TokenScope = "activation"
+	TokenScopeLogin      TokenScope = "login"
 	DefaultTokenTTL                 = 15 * time.Minute
 	DefaultTokenLength              = 4
 )
