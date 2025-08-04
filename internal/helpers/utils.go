@@ -44,3 +44,10 @@ func PGTextToStringOrNil(t pgtype.Text) *string {
 	}
 	return nil
 }
+
+func StringOrNilToPGText(s *string) pgtype.Text {
+	if s == nil {
+		return pgtype.Text{Valid: false}
+	}
+	return pgtype.Text{String: *s, Valid: true}
+}

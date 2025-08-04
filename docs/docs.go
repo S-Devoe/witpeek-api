@@ -177,6 +177,87 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/upload": {
+            "post": {
+                "description": "Uploads a file to the server and returns a signed upload URL",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "upload"
+                ],
+                "summary": "Upload a file",
+                "parameters": [
+                    {
+                        "description": "File name and type for upload",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/upload.UploadRequesParams"
+                        }
+                    }
+                ],
+                "responses": {}
+            }
+        },
+        "/users/profile": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieves the profile of the currently logged-in user",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Get Logged-in User",
+                "responses": {
+                    "200": {
+                        "description": "User profile retrieved successfully",
+                        "schema": {
+                            "$ref": "#/definitions/users.UserResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Updates the profile of the currently logged-in user",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Update logged-in user's name and image",
+                "responses": {
+                    "200": {
+                        "description": "User profile updated successfully",
+                        "schema": {
+                            "$ref": "#/definitions/users.UserResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -262,6 +343,35 @@ const docTemplate = `{
                 }
             }
         },
+        "cloudinary.ResourceType": {
+            "type": "string",
+            "enum": [
+                "image",
+                "video",
+                "raw"
+            ],
+            "x-enum-varnames": [
+                "ResourceImage",
+                "ResourceVideo",
+                "ResourceRaw"
+            ]
+        },
+        "upload.UploadRequesParams": {
+            "type": "object",
+            "properties": {
+                "fileName": {
+                    "type": "string"
+                },
+                "fileType": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/cloudinary.ResourceType"
+                        }
+                    ],
+                    "example": "can be one of image, video, raw(\"raw\" is for files that are not images or videos)"
+                }
+            }
+        },
         "users.CreateUserRequest": {
             "type": "object",
             "properties": {
@@ -317,6 +427,7 @@ const docTemplate = `{
     },
     "securityDefinitions": {
         "BearerAuth": {
+            "description": "Type \"Bearer\" followed by a space and your token.",
             "type": "apiKey",
             "name": "Authorization",
             "in": "header"

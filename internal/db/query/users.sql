@@ -19,3 +19,8 @@ UPDATE users
 SET is_phone_number_verified = true, updated_at = now()
 WHERE full_phone_number = $1
 RETURNING *;
+
+-- name: GetUserByID :one
+SELECT * FROM users
+WHERE id = $1
+LIMIT 1;

@@ -56,6 +56,26 @@ definitions:
         example: "8234567890"
         type: string
     type: object
+  cloudinary.ResourceType:
+    enum:
+    - image
+    - video
+    - raw
+    type: string
+    x-enum-varnames:
+    - ResourceImage
+    - ResourceVideo
+    - ResourceRaw
+  upload.UploadRequesParams:
+    properties:
+      fileName:
+        type: string
+      fileType:
+        allOf:
+        - $ref: '#/definitions/cloudinary.ResourceType'
+        example: can be one of image, video, raw("raw" is for files that are not images
+          or videos)
+    type: object
   users.CreateUserRequest:
     properties:
       country:
@@ -202,8 +222,60 @@ paths:
       summary: Verify Login OTP
       tags:
       - auth
+  /upload:
+    post:
+      consumes:
+      - application/json
+      description: Uploads a file to the server and returns a signed upload URL
+      parameters:
+      - description: File name and type for upload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/upload.UploadRequesParams'
+      produces:
+      - application/json
+      responses: {}
+      summary: Upload a file
+      tags:
+      - upload
+  /users/profile:
+    get:
+      consumes:
+      - application/json
+      description: Retrieves the profile of the currently logged-in user
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: User profile retrieved successfully
+          schema:
+            $ref: '#/definitions/users.UserResponse'
+      security:
+      - BearerAuth: []
+      summary: Get Logged-in User
+      tags:
+      - users
+    patch:
+      consumes:
+      - application/json
+      description: Updates the profile of the currently logged-in user
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: User profile updated successfully
+          schema:
+            $ref: '#/definitions/users.UserResponse'
+      security:
+      - BearerAuth: []
+      summary: Update logged-in user's name and image
+      tags:
+      - users
 securityDefinitions:
   BearerAuth:
+    description: Type "Bearer" followed by a space and your token.
     in: header
     name: Authorization
     type: apiKey

@@ -73,6 +73,31 @@ func (q *Queries) GetUserByFullPhoneNumber(ctx context.Context, fullPhoneNumber 
 	return i, err
 }
 
+const getUserByID = `-- name: GetUserByID :one
+SELECT id, name, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, created_at, updated_at FROM users
+WHERE id = $1
+LIMIT 1
+`
+
+func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByID, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.PhoneNumber,
+		&i.CountryDialCode,
+		&i.Country,
+		&i.IsPhoneNumberVerified,
+		&i.IsSuspended,
+		&i.ImageUrl,
+		&i.FullPhoneNumber,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateUserProfile = `-- name: UpdateUserProfile :one
 UPDATE users
 SET name = $2, image_url = $3, updated_at = now()

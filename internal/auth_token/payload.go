@@ -14,9 +14,8 @@ var (
 	ErrInvalidToken = errors.New("token is invalid")
 )
 
-// payload contains  the payload data of the token
 type Payload struct {
-	Sub       string    `json:"sub"`
+	Sub       string    `json:"sub"` // same as user ID
 	IssuedAt  time.Time `json:"issued_at"`
 	ExpiredAt time.Time `json:"expired_at"`
 	ID        ulid.ULID `json:"id"`
