@@ -14,6 +14,7 @@ import (
 // @Tags upload
 // @Produce json
 // @Param body body UploadRequesParams true "File name and type for upload"
+// @Security BearerAuth
 // @Router /upload [post]
 func (h *Handler) UploadFile(ctx *fiber.Ctx) error {
 

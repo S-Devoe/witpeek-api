@@ -19,6 +19,7 @@ import (
 // @Description Updates the profile of the currently logged-in user
 // @Tags users
 // @Produce json
+// @Param body body UpdateUserRequest true "User details for profile update"
 // @Success 200 {object} UserResponse "User profile updated successfully"
 // @Security BearerAuth
 // @Router /users/profile [patch]

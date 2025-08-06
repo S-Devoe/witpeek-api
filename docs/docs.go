@@ -180,6 +180,11 @@ const docTemplate = `{
         },
         "/upload": {
             "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "description": "Uploads a file to the server and returns a signed upload URL",
                 "consumes": [
                     "application/json"
@@ -249,6 +254,17 @@ const docTemplate = `{
                     "users"
                 ],
                 "summary": "Update logged-in user's name and image",
+                "parameters": [
+                    {
+                        "description": "User details for profile update",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/users.UpdateUserRequest"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "User profile updated successfully",
@@ -383,6 +399,19 @@ const docTemplate = `{
                 },
                 "phoneNumber": {
                     "type": "string"
+                }
+            }
+        },
+        "users.UpdateUserRequest": {
+            "type": "object",
+            "properties": {
+                "imageUrl": {
+                    "type": "string",
+                    "example": "https://example.com/image.jpg"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "John Doe"
                 }
             }
         },

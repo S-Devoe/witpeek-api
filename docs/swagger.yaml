@@ -85,6 +85,15 @@ definitions:
       phoneNumber:
         type: string
     type: object
+  users.UpdateUserRequest:
+    properties:
+      imageUrl:
+        example: https://example.com/image.jpg
+        type: string
+      name:
+        example: John Doe
+        type: string
+    type: object
   users.UserResponse:
     properties:
       country:
@@ -237,6 +246,8 @@ paths:
       produces:
       - application/json
       responses: {}
+      security:
+      - BearerAuth: []
       summary: Upload a file
       tags:
       - upload
@@ -261,6 +272,13 @@ paths:
       consumes:
       - application/json
       description: Updates the profile of the currently logged-in user
+      parameters:
+      - description: User details for profile update
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/users.UpdateUserRequest'
       produces:
       - application/json
       responses:
