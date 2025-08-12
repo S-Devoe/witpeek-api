@@ -76,5 +76,18 @@ func (h *Handler) RegisterUserHandler(ctx *fiber.Ctx) error {
 		}
 	})
 
-	return responses.CreatedResponse(ctx, ToUserResponse(user))
+	return responses.CreatedResponse(ctx, &UserResponse{
+		ID:                    user.ID,
+		Name:                  helpers.PGTextToStringOrNil(user.Name),
+		PhoneNumber:           user.PhoneNumber,
+		CountryDialCode:       user.CountryDialCode,
+		Country:               user.Country,
+		FullPhoneNumber:       user.FullPhoneNumber,
+		ImageUrl:              helpers.PGTextToStringOrNil(user.ImageUrl),
+		Email:                 helpers.PGTextToStringOrNil(user.Email),
+		IsPhoneNumberVerified: user.IsPhoneNumberVerified,
+		IsSuspended:           user.IsSuspended,
+		CreatedAt:             user.CreatedAt,
+		UpdatedAt:             user.UpdatedAt,
+	})
 }

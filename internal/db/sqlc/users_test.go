@@ -53,7 +53,13 @@ func TestGetUserByFullPhoneNumber(t *testing.T) {
 
 	fullPhoneNumber := fmt.Sprintf("%s%s", user.CountryDialCode, user.PhoneNumber)
 
-	retrievedUser, err := testStore.GetUserByFullPhoneNumber(context.Background(), fullPhoneNumber)
+	arg := GetUserByIdOrEmailorFullPhoneNumberParams{
+		ID:              "",
+		Email:           helpers.StringOrNilToPGText(nil),
+		FullPhoneNumber: fullPhoneNumber,
+	}
+
+	retrievedUser, err := testStore.GetUserByIdOrEmailorFullPhoneNumber(context.Background(), arg)
 	require.NoError(t, err)
 	require.NotEmpty(t, retrievedUser)
 	require.Equal(t, user.ID, retrievedUser.ID)
@@ -67,6 +73,73 @@ func TestGetUserByFullPhoneNumber(t *testing.T) {
 	require.Equal(t, user.UpdatedAt, retrievedUser.UpdatedAt)
 	require.Empty(t, retrievedUser.Name)
 	require.Empty(t, retrievedUser.ImageUrl)
+	require.NotEmpty(t, retrievedUser.ID)
+	require.NotEmpty(t, retrievedUser.FullPhoneNumber)
+}
+
+func TestGetUserById(t *testing.T) {
+	user := CreateRandomUserWithoutName(t)
+
+	require.NotEmpty(t, user)
+
+	arg := GetUserByIdOrEmailorFullPhoneNumberParams{
+		ID:              user.ID,
+		Email:           helpers.StringOrNilToPGText(nil),
+		FullPhoneNumber: "",
+	}
+
+	retrievedUser, err := testStore.GetUserByIdOrEmailorFullPhoneNumber(context.Background(), arg)
+	require.NoError(t, err)
+	require.NotEmpty(t, retrievedUser)
+	require.Equal(t, user.ID, retrievedUser.ID)
+	require.Equal(t, user.PhoneNumber, retrievedUser.PhoneNumber)
+	require.Equal(t, user.CountryDialCode, retrievedUser.CountryDialCode)
+	require.Equal(t, user.Country, retrievedUser.Country)
+	require.Equal(t, user.FullPhoneNumber, retrievedUser.FullPhoneNumber)
+	require.Equal(t, user.IsPhoneNumberVerified, retrievedUser.IsPhoneNumberVerified)
+	require.Equal(t, user.IsSuspended, retrievedUser.IsSuspended)
+	require.Equal(t, user.CreatedAt, retrievedUser.CreatedAt)
+	require.Equal(t, user.UpdatedAt, retrievedUser.UpdatedAt)
+	require.Empty(t, retrievedUser.Name)
+	require.Empty(t, retrievedUser.ImageUrl)
+	require.NotEmpty(t, retrievedUser.ID)
+	require.NotEmpty(t, retrievedUser.FullPhoneNumber)
+}
+
+func TestGetUserByEmail(t *testing.T) {
+	user := CreateRandomUserWithoutName(t)
+
+	require.NotEmpty(t, user)
+
+	update_arg := UpdateUserProfileParams{
+		ID:       user.ID,
+		Name:     helpers.StringToPGText(helpers.GenerateRandomName()),
+		ImageUrl: helpers.StringToPGText(helpers.GenerateRandomString(10)),
+		Email:    helpers.StringToPGText(helpers.GenerateRandomEmail()),
+	}
+
+	updatedUser, err := testStore.UpdateUserProfile(context.Background(), update_arg)
+
+	arg := GetUserByIdOrEmailorFullPhoneNumberParams{
+		ID:              "",
+		Email:           helpers.StringOrNilToPGText(&updatedUser.Email.String),
+		FullPhoneNumber: "",
+	}
+
+	retrievedUser, err := testStore.GetUserByIdOrEmailorFullPhoneNumber(context.Background(), arg)
+	require.NoError(t, err)
+	require.NotEmpty(t, retrievedUser)
+	require.Equal(t, user.ID, retrievedUser.ID)
+	require.Equal(t, user.PhoneNumber, retrievedUser.PhoneNumber)
+	require.Equal(t, user.CountryDialCode, retrievedUser.CountryDialCode)
+	require.Equal(t, user.Country, retrievedUser.Country)
+	require.Equal(t, user.FullPhoneNumber, retrievedUser.FullPhoneNumber)
+	require.Equal(t, user.IsPhoneNumberVerified, retrievedUser.IsPhoneNumberVerified)
+	require.Equal(t, user.IsSuspended, retrievedUser.IsSuspended)
+	require.Equal(t, user.CreatedAt, retrievedUser.CreatedAt)
+	require.Equal(t, updatedUser.UpdatedAt, retrievedUser.UpdatedAt)
+	require.NotEmpty(t, retrievedUser.Name)
+	require.NotEmpty(t, retrievedUser.ImageUrl)
 	require.NotEmpty(t, retrievedUser.ID)
 	require.NotEmpty(t, retrievedUser.FullPhoneNumber)
 }

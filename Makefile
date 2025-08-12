@@ -68,6 +68,27 @@ sqlc:
 test: 
 	go test -v -cover ./...
 
+## docker/compose/up: start the Docker Compose services
+# This target starts the Docker Compose services defined in the docker-compose.yml file.
+# It uses the `docker compose up` command with the `-d` flag to run the services in detached/background mode
+# and the `--build` flag to build images before starting the containers.
+# It will also print a message indicating that the services are starting.
+docker/compose/up:
+	@echo 'Starting Docker Compose...'
+	docker compose up -d --build
+
+## docker/compose/down: stop the Docker Compose services
+# This target stops the Docker Compose services defined in the docker-compose.yml file.
+docker/compose/down:
+	@echo 'Stopping Docker Compose...'
+	docker compose down
+
+## docker/compose/restart: restart the Docker Compose services
+# This target restarts the Docker Compose services defined in the docker-compose.yml file.
+docker/compose/restart:
+	@echo 'Restarting Docker Compose...'
+	docker compose restart
+
 swagger:
 	@echo 'Generating Swagger documentation...'
 	@swag init -g cmd/main.go --output ./docs

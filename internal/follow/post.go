@@ -1,0 +1,96 @@
+package follow
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/gofiber/fiber/v2"
+	tokenizer "github.com/witpeek/internal/auth_token"
+	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/helpers/constants"
+	"github.com/witpeek/internal/helpers/responses"
+	"github.com/witpeek/internal/helpers/validator"
+	"github.com/witpeek/internal/middleware"
+)
+
+type FollowUserResponse struct {
+	Message string `json:"message"`
+}
+
+// @Accept json
+// @Summary Follow a user
+// @Description Allows the logged-in user to follow another user by their ID
+// @Tags follow
+// @Produce json
+// @Param id path string true "ID of the user to follow"
+// @Success 200 {object} FollowUserResponse "User followed successfully"
+// @Security BearerAuth
+// @Router /follow/{id} [post]
+func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
+	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	// Logic to follow a user
+	followedID := c.Params("id")
+
+	v := validator.New()
+	validateFollowUserIDParam(v, c)
+	if !v.Valid() {
+		return responses.ValidationFailed(c, v.Errors)
+	}
+
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	arg := db.FollowUserParams{
+		FollowerID: accessTokenPayload.Sub,
+		FollowedID: followedID,
+	}
+	err := h.Deps.Store.FollowUser(goCtx, arg)
+	if err != nil {
+
+		if db.ErrorCode(err) == db.CheckViolation {
+			return responses.BadRequest(c, fmt.Errorf("You cannot follow yourself or a user you are already following."))
+
+		}
+		return responses.ServerError(c, err)
+	}
+
+	return responses.OKResponse(c, &FollowUserResponse{
+		Message: "User followed successfully",
+	})
+}
+
+// @Accept json
+// @Summary Unfollow a user
+// @Description Allows the logged-in user to unfollow another user by their ID
+// @Tags follow
+// @Produce json
+// @Param id path string true "ID of the user to unfollow"
+// @Success 200 {object} FollowUserResponse "User unfollowed successfully"
+// @Security BearerAuth
+// @Router /follow/remove/{id} [delete]
+func (h *Handler) UnfollowUserHandler(c *fiber.Ctx) error {
+	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	followedID := c.Params("id")
+
+	v := validator.New()
+	validateFollowUserIDParam(v, c)
+	if !v.Valid() {
+		return responses.ValidationFailed(c, v.Errors)
+	}
+
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	arg := db.UnfollowUserParams{
+		FollowerID: accessTokenPayload.Sub,
+		FollowedID: followedID,
+	}
+	err := h.Deps.Store.UnfollowUser(goCtx, arg)
+	if err != nil {
+		return responses.ServerError(c, err)
+	}
+
+	return responses.DeletedSuccessResponse(c, &FollowUserResponse{
+		Message: "User unfollowed successfully",
+	})
+}

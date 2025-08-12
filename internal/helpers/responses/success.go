@@ -25,3 +25,11 @@ func AcceptedResponse[T any](c *fiber.Ctx, data T, message ...string) error {
 	}
 	return SendSuccessResponse(c, data, finalMessage, fiber.StatusAccepted)
 }
+
+func DeletedSuccessResponse[T any](c *fiber.Ctx, data T, message ...string) error {
+	finalMessage := "resource deleted successfully"
+	if len(message) > 0 && message[0] != "" {
+		finalMessage = message[0]
+	}
+	return SendSuccessResponse(c, data, finalMessage, int(fiber.StatusNoContent))
+}

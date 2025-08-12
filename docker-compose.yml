@@ -1,0 +1,56 @@
+services:
+  # app:
+  #   container_name: witpeek-api
+  #   build:
+  #     context: .
+  #   volumes:
+  #     - ./cmd:/app/cmd
+  #     - ./internal:/app/internal
+  #     - ./docs:/app/docs
+  #     - ./config:/app/configs
+  #   depends_on:
+  #     - postgresdb
+  #   ports:
+  #     - "4000:4000"
+  #   networks:
+  #     - witpeek_network
+  #   restart: unless-stopped
+  #   environment:
+  #     DB_SOURCE: postgresql://${DB_USER}:${DB_PASSWORD}@postgresdb:5432/${DB_NAME}?sslmode=disable
+  #     SERVER_PORT: ${SERVER_PORT}
+  #     LIMITER_RPS: ${LIMITER_RPS}
+  #     LIMITER_BURST: ${LIMITER_BURST}
+  #     LIMITER_ENABLED: ${LIMITER_ENABLED}
+  #     ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET}
+  #     ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL}
+  #     REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL}
+  #     TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID}
+  #     TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN}
+  #     TWILIO_PHONE_NUMBER: ${TWILIO_PHONE_NUMBER}
+  #     CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
+  #     CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
+  #     CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET}
+
+  postgresdb:
+    image: postgis/postgis:17-3.5-alpine
+    platform: linux/amd64
+    container_name: postgres-container
+    restart: always
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    ports:
+      - "5432:5432"
+    networks:
+      - witpeek_network
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+####################### VOLUME AND NETWORKS #######################
+volumes:
+  pgdata:
+
+networks:
+  witpeek_network:
+    driver: bridge

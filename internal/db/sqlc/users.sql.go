@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -14,7 +15,7 @@ import (
 const createUserPartial = `-- name: CreateUserPartial :one
 INSERT INTO users (id, phone_number, country_dial_code, country)
 VALUES ($1, $2, $3, $4)
-RETURNING id, name, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, created_at, updated_at
+RETURNING id, name, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, email, created_at, updated_at, location, location_enabled
 `
 
 type CreateUserPartialParams struct {
@@ -42,39 +43,146 @@ func (q *Queries) CreateUserPartial(ctx context.Context, arg CreateUserPartialPa
 		&i.IsSuspended,
 		&i.ImageUrl,
 		&i.FullPhoneNumber,
+		&i.Email,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Location,
+		&i.LocationEnabled,
 	)
 	return i, err
 }
 
-const getUserByFullPhoneNumber = `-- name: GetUserByFullPhoneNumber :one
-SELECT id, name, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, created_at, updated_at FROM users
-WHERE full_phone_number = $1
-LIMIT 1
+const getAnotherUserProfile = `-- name: GetAnotherUserProfile :one
+SELECT
+    u.id,
+    u.name,
+    u.image_url,
+    EXISTS (
+        SELECT 1
+        FROM follows f
+        WHERE f.follower_id = $1
+          AND f.followed_id = u.id
+    ) AS is_following
+FROM users u
+WHERE u.id = $2
 `
 
-func (q *Queries) GetUserByFullPhoneNumber(ctx context.Context, fullPhoneNumber string) (User, error) {
-	row := q.db.QueryRow(ctx, getUserByFullPhoneNumber, fullPhoneNumber)
-	var i User
+type GetAnotherUserProfileParams struct {
+	FollowerID string `json:"followerId"`
+	ID         string `json:"id"`
+}
+
+type GetAnotherUserProfileRow struct {
+	ID          string      `json:"id"`
+	Name        pgtype.Text `json:"name"`
+	ImageUrl    pgtype.Text `json:"imageUrl"`
+	IsFollowing bool        `json:"isFollowing"`
+}
+
+func (q *Queries) GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error) {
+	row := q.db.QueryRow(ctx, getAnotherUserProfile, arg.FollowerID, arg.ID)
+	var i GetAnotherUserProfileRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
-		&i.PhoneNumber,
-		&i.CountryDialCode,
-		&i.Country,
-		&i.IsPhoneNumberVerified,
-		&i.IsSuspended,
 		&i.ImageUrl,
-		&i.FullPhoneNumber,
-		&i.CreatedAt,
-		&i.UpdatedAt,
+		&i.IsFollowing,
 	)
 	return i, err
 }
 
+const getNearbyUsers = `-- name: GetNearbyUsers :many
+SELECT 
+  id,
+  name,
+  image_url,
+  country
+FROM users
+WHERE location IS NOT NULL
+AND location_enabled = true
+AND ST_DWithin(location, ST_MakePoint($3::float8, $4::float8)::geography, $5::float8)
+AND id != $6
+ORDER BY ST_Distance(location, ST_MakePoint($3::float8, $4::float8)::geography)
+LIMIT $1 OFFSET $2
+`
+
+type GetNearbyUsersParams struct {
+	Limit         int32   `json:"limit"`
+	Offset        int32   `json:"offset"`
+	Longitude     float64 `json:"longitude"`
+	Latitude      float64 `json:"latitude"`
+	Radius        float64 `json:"radius"`
+	CurrentUserID string  `json:"currentUserId"`
+}
+
+type GetNearbyUsersRow struct {
+	ID       string      `json:"id"`
+	Name     pgtype.Text `json:"name"`
+	ImageUrl pgtype.Text `json:"imageUrl"`
+	Country  string      `json:"country"`
+}
+
+func (q *Queries) GetNearbyUsers(ctx context.Context, arg GetNearbyUsersParams) ([]GetNearbyUsersRow, error) {
+	rows, err := q.db.Query(ctx, getNearbyUsers,
+		arg.Limit,
+		arg.Offset,
+		arg.Longitude,
+		arg.Latitude,
+		arg.Radius,
+		arg.CurrentUserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetNearbyUsersRow{}
+	for rows.Next() {
+		var i GetNearbyUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ImageUrl,
+			&i.Country,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getNearbyUsersCount = `-- name: GetNearbyUsersCount :one
+SELECT COUNT(*) FROM users
+WHERE location IS NOT NULL
+AND location_enabled = true
+AND ST_DWithin(location, ST_MakePoint($1::float8, $2::float8)::geography, $3::float8)
+AND id != $4
+`
+
+type GetNearbyUsersCountParams struct {
+	Longitude     float64 `json:"longitude"`
+	Latitude      float64 `json:"latitude"`
+	Radius        float64 `json:"radius"`
+	CurrentUserID string  `json:"currentUserId"`
+}
+
+func (q *Queries) GetNearbyUsersCount(ctx context.Context, arg GetNearbyUsersCountParams) (int64, error) {
+	row := q.db.QueryRow(ctx, getNearbyUsersCount,
+		arg.Longitude,
+		arg.Latitude,
+		arg.Radius,
+		arg.CurrentUserID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, name, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, created_at, updated_at FROM users
+SELECT id, name, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, email, created_at, updated_at, location, location_enabled FROM users
 WHERE id = $1
 LIMIT 1
 `
@@ -92,38 +200,180 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.IsSuspended,
 		&i.ImageUrl,
 		&i.FullPhoneNumber,
+		&i.Email,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Location,
+		&i.LocationEnabled,
 	)
 	return i, err
 }
 
-const updateUserProfile = `-- name: UpdateUserProfile :one
-UPDATE users
-SET name = $2, image_url = $3, updated_at = now()
-WHERE id = $1
-RETURNING id, name, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, created_at, updated_at
+const getUserByIdOrEmailorFullPhoneNumber = `-- name: GetUserByIdOrEmailorFullPhoneNumber :one
+SELECT  
+  id,
+  name,
+  phone_number,
+  country_dial_code,
+  country,
+  full_phone_number,
+  image_url,
+  email,
+  is_phone_number_verified,
+  location_enabled,
+  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
+  is_suspended,
+  created_at,
+  updated_at FROM users
+WHERE id = $1 OR email = $2 OR full_phone_number = $3
+LIMIT 1
 `
 
-type UpdateUserProfileParams struct {
-	ID       string      `json:"id"`
-	Name     pgtype.Text `json:"name"`
-	ImageUrl pgtype.Text `json:"imageUrl"`
+type GetUserByIdOrEmailorFullPhoneNumberParams struct {
+	ID              string      `json:"id"`
+	Email           pgtype.Text `json:"email"`
+	FullPhoneNumber string      `json:"fullPhoneNumber"`
 }
 
-func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error) {
-	row := q.db.QueryRow(ctx, updateUserProfile, arg.ID, arg.Name, arg.ImageUrl)
-	var i User
+type GetUserByIdOrEmailorFullPhoneNumberRow struct {
+	ID                    string      `json:"id"`
+	Name                  pgtype.Text `json:"name"`
+	PhoneNumber           string      `json:"phoneNumber"`
+	CountryDialCode       string      `json:"countryDialCode"`
+	Country               string      `json:"country"`
+	FullPhoneNumber       string      `json:"fullPhoneNumber"`
+	ImageUrl              pgtype.Text `json:"imageUrl"`
+	Email                 pgtype.Text `json:"email"`
+	IsPhoneNumberVerified bool        `json:"isPhoneNumberVerified"`
+	LocationEnabled       bool        `json:"locationEnabled"`
+	Latitude              float64     `json:"latitude"`
+	Longitude             float64     `json:"longitude"`
+	IsSuspended           bool        `json:"isSuspended"`
+	CreatedAt             time.Time   `json:"createdAt"`
+	UpdatedAt             time.Time   `json:"updatedAt"`
+}
+
+func (q *Queries) GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg GetUserByIdOrEmailorFullPhoneNumberParams) (GetUserByIdOrEmailorFullPhoneNumberRow, error) {
+	row := q.db.QueryRow(ctx, getUserByIdOrEmailorFullPhoneNumber, arg.ID, arg.Email, arg.FullPhoneNumber)
+	var i GetUserByIdOrEmailorFullPhoneNumberRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.PhoneNumber,
 		&i.CountryDialCode,
 		&i.Country,
-		&i.IsPhoneNumberVerified,
-		&i.IsSuspended,
-		&i.ImageUrl,
 		&i.FullPhoneNumber,
+		&i.ImageUrl,
+		&i.Email,
+		&i.IsPhoneNumberVerified,
+		&i.LocationEnabled,
+		&i.Latitude,
+		&i.Longitude,
+		&i.IsSuspended,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const toggleUserLocationEnabled = `-- name: ToggleUserLocationEnabled :exec
+UPDATE users
+SET location_enabled = NOT location_enabled
+WHERE id = $1
+`
+
+func (q *Queries) ToggleUserLocationEnabled(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, toggleUserLocationEnabled, id)
+	return err
+}
+
+const updateUserLocation = `-- name: UpdateUserLocation :exec
+UPDATE users
+SET location = ST_MakePoint($1::float8, $2::float8)::geography
+WHERE id = $3
+`
+
+type UpdateUserLocationParams struct {
+	Longitude float64 `json:"longitude"`
+	Latitude  float64 `json:"latitude"`
+	ID        string  `json:"id"`
+}
+
+func (q *Queries) UpdateUserLocation(ctx context.Context, arg UpdateUserLocationParams) error {
+	_, err := q.db.Exec(ctx, updateUserLocation, arg.Longitude, arg.Latitude, arg.ID)
+	return err
+}
+
+const updateUserProfile = `-- name: UpdateUserProfile :one
+UPDATE users
+SET name = COALESCE($2, name), image_url = COALESCE($3, image_url), email = COALESCE($4, email), updated_at = now()
+WHERE id = $1
+RETURNING 
+  id,
+  name,
+  phone_number,
+  country_dial_code,
+  country,
+  full_phone_number,
+  image_url,
+  email,
+  is_phone_number_verified,
+  location_enabled,
+  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
+  is_suspended,
+  created_at,
+  updated_at
+`
+
+type UpdateUserProfileParams struct {
+	ID       string      `json:"id"`
+	Name     pgtype.Text `json:"name"`
+	ImageUrl pgtype.Text `json:"imageUrl"`
+	Email    pgtype.Text `json:"email"`
+}
+
+type UpdateUserProfileRow struct {
+	ID                    string      `json:"id"`
+	Name                  pgtype.Text `json:"name"`
+	PhoneNumber           string      `json:"phoneNumber"`
+	CountryDialCode       string      `json:"countryDialCode"`
+	Country               string      `json:"country"`
+	FullPhoneNumber       string      `json:"fullPhoneNumber"`
+	ImageUrl              pgtype.Text `json:"imageUrl"`
+	Email                 pgtype.Text `json:"email"`
+	IsPhoneNumberVerified bool        `json:"isPhoneNumberVerified"`
+	LocationEnabled       bool        `json:"locationEnabled"`
+	Latitude              float64     `json:"latitude"`
+	Longitude             float64     `json:"longitude"`
+	IsSuspended           bool        `json:"isSuspended"`
+	CreatedAt             time.Time   `json:"createdAt"`
+	UpdatedAt             time.Time   `json:"updatedAt"`
+}
+
+func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error) {
+	row := q.db.QueryRow(ctx, updateUserProfile,
+		arg.ID,
+		arg.Name,
+		arg.ImageUrl,
+		arg.Email,
+	)
+	var i UpdateUserProfileRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.PhoneNumber,
+		&i.CountryDialCode,
+		&i.Country,
+		&i.FullPhoneNumber,
+		&i.ImageUrl,
+		&i.Email,
+		&i.IsPhoneNumberVerified,
+		&i.LocationEnabled,
+		&i.Latitude,
+		&i.Longitude,
+		&i.IsSuspended,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -134,22 +384,50 @@ const verifyUserByPhoneNumber = `-- name: VerifyUserByPhoneNumber :one
 UPDATE users
 SET is_phone_number_verified = true, updated_at = now()
 WHERE full_phone_number = $1
-RETURNING id, name, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, created_at, updated_at
+RETURNING 
+  id,
+  name,
+  phone_number,
+  country_dial_code,
+  country,
+  full_phone_number,
+  image_url,
+  email,
+  is_phone_number_verified,
+  is_suspended,
+  created_at,
+  updated_at
 `
 
-func (q *Queries) VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (User, error) {
+type VerifyUserByPhoneNumberRow struct {
+	ID                    string      `json:"id"`
+	Name                  pgtype.Text `json:"name"`
+	PhoneNumber           string      `json:"phoneNumber"`
+	CountryDialCode       string      `json:"countryDialCode"`
+	Country               string      `json:"country"`
+	FullPhoneNumber       string      `json:"fullPhoneNumber"`
+	ImageUrl              pgtype.Text `json:"imageUrl"`
+	Email                 pgtype.Text `json:"email"`
+	IsPhoneNumberVerified bool        `json:"isPhoneNumberVerified"`
+	IsSuspended           bool        `json:"isSuspended"`
+	CreatedAt             time.Time   `json:"createdAt"`
+	UpdatedAt             time.Time   `json:"updatedAt"`
+}
+
+func (q *Queries) VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (VerifyUserByPhoneNumberRow, error) {
 	row := q.db.QueryRow(ctx, verifyUserByPhoneNumber, fullPhoneNumber)
-	var i User
+	var i VerifyUserByPhoneNumberRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.PhoneNumber,
 		&i.CountryDialCode,
 		&i.Country,
+		&i.FullPhoneNumber,
+		&i.ImageUrl,
+		&i.Email,
 		&i.IsPhoneNumberVerified,
 		&i.IsSuspended,
-		&i.ImageUrl,
-		&i.FullPhoneNumber,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

@@ -17,9 +17,9 @@ import (
 )
 
 type LoginResponse struct {
-	AccessToken  string             `json:"accessToken"`
-	RefreshToken string             `json:"refreshToken"`
-	User         users.UserResponse `json:"user"`
+	AccessToken  string                         `json:"accessToken"`
+	RefreshToken string                         `json:"refreshToken"`
+	User         users.UserResponseWithLocation `json:"user"`
 }
 
 // @Accept json
@@ -52,7 +52,7 @@ func (h *Handler) ValidateLoginOtpHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	isValid, err := tokens.IsTokenValid(h.Deps.Store, user.ID, helpers.TokenScopeLogin, req.Otp, false)
+	isValid, err := tokens.IsTokenValid(h.Deps.Store, user.ID, helpers.TokenScopeLogin, req.Otp)
 	if !isValid || err != nil {
 		h.Deps.Logger.PrintInfo("Error validating OTP", map[string]string{
 			"error":   err.Error(),
@@ -72,7 +72,7 @@ func (h *Handler) ValidateLoginOtpHandler(ctx *fiber.Ctx) error {
 	return responses.OKResponse(ctx, &LoginResponse{
 		AccessToken:  aToken,
 		RefreshToken: "",
-		User:         users.ToUserResponse(user),
+		User:         user,
 	})
 }
 
@@ -129,21 +129,29 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 			"error":   err.Error(),
 			"message": "error generating login OTP token",
 		})
+		return responses.RateLimitExceeded(ctx, err.Error())
 	}
+	fmt.Printf("Generated OTP: %s for user %s", token.Plaintext, existingUser.ID)
 
-	twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
-	if twilioErr != nil {
-		h.Deps.Logger.PrintError(twilioErr, map[string]string{
-			"error":   twilioErr.Error(),
-			"message": "error sending OTP via Twilio",
-		})
-		return responses.ServerError(ctx, twilioErr)
-	}
+	// twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
+	// if twilioErr != nil {
+	// 	h.Deps.Logger.PrintError(twilioErr, map[string]string{
+	// 		"error":   twilioErr.Error(),
+	// 		"message": "error sending OTP via Twilio",
+	// 	})
+	// 	return responses.ServerError(ctx, twilioErr)
+	// }
 
 	return responses.OKResponse(ctx,
 		&RequestLoginOtpResponse{
 			Message: fmt.Sprintf("Login OTP sent successfully to %s", fullPhoneNumber),
 		})
+}
+
+type VerifyUserPhoneNumberResponse struct {
+	AccessToken  string             `json:"accessToken"`
+	RefreshToken string             `json:"refreshToken"`
+	User         users.UserResponse `json:"user"`
 }
 
 // @Accept json
@@ -209,9 +217,22 @@ func (h *Handler) VerifyUserByPhoneNumberHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	return responses.OKResponse(ctx, &LoginResponse{
+	return responses.OKResponse(ctx, &VerifyUserPhoneNumberResponse{
 		AccessToken:  aToken,
 		RefreshToken: "",
-		User:         users.ToUserResponse(user),
+		User: users.UserResponse{
+			ID:                    user.ID,
+			Name:                  helpers.PGTextToStringOrNil(user.Name),
+			PhoneNumber:           user.PhoneNumber,
+			CountryDialCode:       user.CountryDialCode,
+			Country:               user.Country,
+			FullPhoneNumber:       user.FullPhoneNumber,
+			ImageUrl:              helpers.PGTextToStringOrNil(user.ImageUrl),
+			Email:                 helpers.PGTextToStringOrNil(user.Email),
+			IsPhoneNumberVerified: user.IsPhoneNumberVerified,
+			IsSuspended:           user.IsSuspended,
+			CreatedAt:             user.CreatedAt,
+			UpdatedAt:             user.UpdatedAt,
+		},
 	})
 }

@@ -18,6 +18,26 @@ type UserResponse struct {
 	IsSuspended           bool      `json:"isSuspended"`
 	ImageUrl              *string   `json:"imageUrl"`
 	FullPhoneNumber       string    `json:"fullPhoneNumber"`
+	Email                 *string   `json:"email"`
+	LocationEnabled       bool      `json:"locationEnabled"`
+	CreatedAt             time.Time `json:"createdAt"`
+	UpdatedAt             time.Time `json:"updatedAt"`
+}
+
+type UserResponseWithLocation struct {
+	ID                    string    `json:"id"`
+	Name                  *string   `json:"name"`
+	PhoneNumber           string    `json:"phoneNumber"`
+	CountryDialCode       string    `json:"countryDialCode"`
+	Country               string    `json:"country"`
+	IsPhoneNumberVerified bool      `json:"isPhoneNumberVerified"`
+	IsSuspended           bool      `json:"isSuspended"`
+	ImageUrl              *string   `json:"imageUrl"`
+	FullPhoneNumber       string    `json:"fullPhoneNumber"`
+	Email                 *string   `json:"email"`
+	LocationEnabled       bool      `json:"locationEnabled"`
+	Latitude              float64   `json:"latitude"`
+	Longitude             float64   `json:"longitude"`
 	CreatedAt             time.Time `json:"createdAt"`
 	UpdatedAt             time.Time `json:"updatedAt"`
 }
@@ -44,8 +64,11 @@ func ToUserResponse(u db.User) UserResponse {
 		IsSuspended:           u.IsSuspended,
 		ImageUrl:              helpers.PGTextToStringOrNil(u.ImageUrl),
 		FullPhoneNumber:       u.FullPhoneNumber,
-		CreatedAt:             u.CreatedAt,
-		UpdatedAt:             u.UpdatedAt,
+		Email:                 helpers.PGTextToStringOrNil(u.Email),
+		LocationEnabled:       u.LocationEnabled,
+
+		CreatedAt: u.CreatedAt,
+		UpdatedAt: u.UpdatedAt,
 	}
 }
 
@@ -58,6 +81,26 @@ func ToPublicUserResponse(u db.User) PublicUserResponse {
 		ImageUrl:    helpers.PGTextToStringOrNil(u.ImageUrl),
 		CreatedAt:   u.CreatedAt,
 		UpdatedAt:   u.UpdatedAt,
+	}
+}
+
+func ToLoggedInUserResponse(u db.GetUserByIdOrEmailorFullPhoneNumberRow) UserResponseWithLocation {
+	return UserResponseWithLocation{
+		ID:                    u.ID,
+		Name:                  helpers.PGTextToStringOrNil(u.Name),
+		PhoneNumber:           u.PhoneNumber,
+		CountryDialCode:       u.CountryDialCode,
+		Country:               u.Country,
+		IsPhoneNumberVerified: u.IsPhoneNumberVerified,
+		IsSuspended:           u.IsSuspended,
+		ImageUrl:              helpers.PGTextToStringOrNil(u.ImageUrl),
+		FullPhoneNumber:       u.FullPhoneNumber,
+		Email:                 helpers.PGTextToStringOrNil(u.Email),
+		CreatedAt:             u.CreatedAt,
+		UpdatedAt:             u.UpdatedAt,
+		LocationEnabled:       u.LocationEnabled,
+		Latitude:              u.Latitude,
+		Longitude:             u.Longitude,
 	}
 }
 

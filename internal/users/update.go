@@ -2,6 +2,7 @@ package users
 
 import (
 	"context"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	tokenizer "github.com/witpeek/internal/auth_token"
@@ -20,9 +21,9 @@ import (
 // @Tags users
 // @Produce json
 // @Param body body UpdateUserRequest true "User details for profile update"
-// @Success 200 {object} UserResponse "User profile updated successfully"
+// @Success 200 {object} UserResponseWithLocation "User profile updated successfully"
 // @Security BearerAuth
-// @Router /users/profile [patch]
+// @Router /users/me [patch]
 func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	var req UpdateUserRequest
@@ -41,6 +42,7 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 		ID:       accessTokenPayload.Sub,
 		Name:     helpers.StringOrNilToPGText(req.Name),
 		ImageUrl: helpers.StringOrNilToPGText(req.ImageUrl),
+		Email:    helpers.StringOrNilToPGText(req.Email),
 	}
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
@@ -51,5 +53,103 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	return responses.OKResponse(ctx, ToUserResponse(updatedUser))
+	return responses.OKResponse(ctx, &UserResponseWithLocation{
+		ID:                    updatedUser.ID,
+		Name:                  helpers.PGTextToStringOrNil(updatedUser.Name),
+		PhoneNumber:           updatedUser.PhoneNumber,
+		CountryDialCode:       updatedUser.CountryDialCode,
+		Country:               updatedUser.Country,
+		FullPhoneNumber:       updatedUser.FullPhoneNumber,
+		ImageUrl:              helpers.PGTextToStringOrNil(updatedUser.ImageUrl),
+		Email:                 helpers.PGTextToStringOrNil(updatedUser.Email),
+		IsPhoneNumberVerified: updatedUser.IsPhoneNumberVerified,
+		IsSuspended:           updatedUser.IsSuspended,
+		LocationEnabled:       updatedUser.LocationEnabled,
+		Latitude:              updatedUser.Latitude,
+		Longitude:             updatedUser.Longitude,
+		CreatedAt:             updatedUser.CreatedAt,
+		UpdatedAt:             updatedUser.UpdatedAt,
+	})
+}
+
+// @Accept json
+// @Summary Update logged-in user's location
+// @Description Updates the location of the currently logged-in user
+// @Tags users
+// @Produce json
+// @Param body body UpdateUserLocationRequest true "User location details"
+// @Success 200 {object} UpdateUserLocationResponse "User location updated successfully"
+// @Security BearerAuth
+// @Router /users/location [patch]
+func (h *Handler) UpdateUserLocationHandler(ctx *fiber.Ctx) error {
+	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	var req UpdateUserLocationRequest
+
+	if err := validations.ReadJSON(ctx, &req); err != nil {
+		return responses.BadRequest(ctx, err)
+	}
+
+	v := validator.New()
+	validateUpdateUserLocationRequest(v, &req)
+	if !v.Valid() {
+		return responses.ValidationFailed(ctx, v.Errors)
+	}
+
+	_, err := GetUserByIdOrEmailHelper(h.Deps.Store, accessTokenPayload.Sub, nil)
+	if err != nil {
+		if err.Error() == UserNotFoundConst {
+			return responses.NotFound(ctx, "user not found")
+		}
+		return responses.ServerError(ctx, err)
+	}
+
+	arg := db.UpdateUserLocationParams{
+		ID:        accessTokenPayload.Sub,
+		Latitude:  req.Latitude,
+		Longitude: req.Longitude,
+	}
+	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	if err := h.Deps.Store.UpdateUserLocation(goCtx, arg); err != nil {
+		return responses.ServerError(ctx, err)
+	}
+
+	return responses.OKResponse(ctx, UpdateUserLocationResponse{
+		Message: "user location updated successfully",
+	})
+}
+
+type ToggleUserLocationResponse struct {
+	Message string `json:"message" example:"Location sharing toggled successfully"`
+}
+
+// @Summary Toggle user location sharing
+// @Description Toggles the location sharing setting for the currently logged-in user
+// @Tags users
+// @Produce json
+// @Success 200 {object} ToggleUserLocationResponse "Location sharing toggled successfully"
+// @Security BearerAuth
+// @Router /users/location/toggle [patch]
+func (h *Handler) ToggleUserLocationSharingHandler(ctx *fiber.Ctx) error {
+	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+
+	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	_, err := GetUserByIdOrEmailHelper(h.Deps.Store, accessTokenPayload.Sub, nil)
+	if err != nil {
+		if strings.HasPrefix(err.Error(), UserNotFoundConst) {
+			return responses.NotFound(ctx, "user not found")
+		}
+		return responses.ServerError(ctx, err)
+	}
+
+	if err := h.Deps.Store.ToggleUserLocationEnabled(goCtx, accessTokenPayload.Sub); err != nil {
+		return responses.ServerError(ctx, err)
+	}
+
+	return responses.OKResponse(ctx, ToggleUserLocationResponse{
+		Message: "location sharing toggled successfully",
+	})
 }

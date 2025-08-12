@@ -12,11 +12,18 @@ type Querier interface {
 	CreateToken(ctx context.Context, arg CreateTokenParams) (Token, error)
 	CreateUserPartial(ctx context.Context, arg CreateUserPartialParams) (User, error)
 	DeleteTokenByUserId(ctx context.Context, userID string) error
+	FollowUser(ctx context.Context, arg FollowUserParams) error
+	GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error)
 	GetLatestTokenByUserID(ctx context.Context, arg GetLatestTokenByUserIDParams) (Token, error)
-	GetUserByFullPhoneNumber(ctx context.Context, fullPhoneNumber string) (User, error)
+	GetNearbyUsers(ctx context.Context, arg GetNearbyUsersParams) ([]GetNearbyUsersRow, error)
+	GetNearbyUsersCount(ctx context.Context, arg GetNearbyUsersCountParams) (int64, error)
 	GetUserByID(ctx context.Context, id string) (User, error)
-	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error)
-	VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (User, error)
+	GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg GetUserByIdOrEmailorFullPhoneNumberParams) (GetUserByIdOrEmailorFullPhoneNumberRow, error)
+	ToggleUserLocationEnabled(ctx context.Context, id string) error
+	UnfollowUser(ctx context.Context, arg UnfollowUserParams) error
+	UpdateUserLocation(ctx context.Context, arg UpdateUserLocationParams) error
+	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error)
+	VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (VerifyUserByPhoneNumberRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

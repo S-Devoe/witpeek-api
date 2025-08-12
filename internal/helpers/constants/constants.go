@@ -4,4 +4,5 @@ import "time"
 
 const (
 	DefaultContextTimeout = 8 * time.Second
+	DefaultRadiusRange    = 50000 // in meters
 )
