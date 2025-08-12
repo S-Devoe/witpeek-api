@@ -6,20 +6,74 @@ import (
 	"fmt"
 
 	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/helpers"
 	"github.com/witpeek/internal/helpers/constants"
 )
 
 const UserNotFoundConst = "not-found"
 
-func GetUserByFullPhoneNumberHelper(store db.Store, fullPhoneNumber string) (db.User, error) {
+func GetUserByFullPhoneNumberHelper(store db.Store, fullPhoneNumber string) (UserResponseWithLocation, error) {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
-	user, err := store.GetUserByFullPhoneNumber(goCtx, fullPhoneNumber)
+	user, err := store.GetUserByIdOrEmailorFullPhoneNumber(goCtx, db.GetUserByIdOrEmailorFullPhoneNumberParams{
+		FullPhoneNumber: fullPhoneNumber,
+	})
 	if err != nil {
 		if errors.Is(err, db.ErrRecordNotFound) {
-			return db.User{}, fmt.Errorf("%s", UserNotFoundConst)
+			return UserResponseWithLocation{}, fmt.Errorf("%s", UserNotFoundConst)
 		}
-		return db.User{}, err
+		return UserResponseWithLocation{}, err
 	}
-	return user, nil
+
+	return UserResponseWithLocation{
+		ID:                    user.ID,
+		Name:                  helpers.PGTextToStringOrNil(user.Name),
+		PhoneNumber:           user.PhoneNumber,
+		CountryDialCode:       user.CountryDialCode,
+		Country:               user.Country,
+		IsPhoneNumberVerified: user.IsPhoneNumberVerified,
+		IsSuspended:           user.IsSuspended,
+		ImageUrl:              helpers.PGTextToStringOrNil(user.ImageUrl),
+		FullPhoneNumber:       user.FullPhoneNumber,
+		Email:                 helpers.PGTextToStringOrNil(user.Email),
+		CreatedAt:             user.CreatedAt,
+		UpdatedAt:             user.UpdatedAt,
+		LocationEnabled:       user.LocationEnabled,
+		Latitude:              user.Latitude,
+		Longitude:             user.Longitude,
+	}, nil
+}
+
+func GetUserByIdOrEmailHelper(store db.Store, id string, email *string) (UserResponseWithLocation, error) {
+	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
+	arg := db.GetUserByIdOrEmailorFullPhoneNumberParams{
+		ID:    id,
+		Email: helpers.StringOrNilToPGText(email),
+	}
+
+	user, err := store.GetUserByIdOrEmailorFullPhoneNumber(goCtx, arg)
+	if err != nil {
+		if errors.Is(err, db.ErrRecordNotFound) {
+			return UserResponseWithLocation{}, fmt.Errorf("%s", UserNotFoundConst)
+		}
+		return UserResponseWithLocation{}, err
+	}
+	return UserResponseWithLocation{
+		ID:                    user.ID,
+		Name:                  helpers.PGTextToStringOrNil(user.Name),
+		PhoneNumber:           user.PhoneNumber,
+		CountryDialCode:       user.CountryDialCode,
+		Country:               user.Country,
+		IsPhoneNumberVerified: user.IsPhoneNumberVerified,
+		IsSuspended:           user.IsSuspended,
+		ImageUrl:              helpers.PGTextToStringOrNil(user.ImageUrl),
+		FullPhoneNumber:       user.FullPhoneNumber,
+		Email:                 helpers.PGTextToStringOrNil(user.Email),
+		CreatedAt:             user.CreatedAt,
+		UpdatedAt:             user.UpdatedAt,
+		LocationEnabled:       user.LocationEnabled,
+		Latitude:              user.Latitude,
+		Longitude:             user.Longitude,
+	}, nil
 }

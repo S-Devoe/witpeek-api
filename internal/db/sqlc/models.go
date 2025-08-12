@@ -8,7 +8,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/witpeek/internal/types"
 )
+
+type Follow struct {
+	FollowerID string    `json:"followerId"`
+	FollowedID string    `json:"followedId"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
 
 type Token struct {
 	ID             string    `json:"id"`
@@ -20,15 +27,18 @@ type Token struct {
 }
 
 type User struct {
-	ID                    string      `json:"id"`
-	Name                  pgtype.Text `json:"name"`
-	PhoneNumber           string      `json:"phoneNumber"`
-	CountryDialCode       string      `json:"countryDialCode"`
-	Country               string      `json:"country"`
-	IsPhoneNumberVerified bool        `json:"isPhoneNumberVerified"`
-	IsSuspended           bool        `json:"isSuspended"`
-	ImageUrl              pgtype.Text `json:"imageUrl"`
-	FullPhoneNumber       string      `json:"fullPhoneNumber"`
-	CreatedAt             time.Time   `json:"createdAt"`
-	UpdatedAt             time.Time   `json:"updatedAt"`
+	ID                    string               `json:"id"`
+	Name                  pgtype.Text          `json:"name"`
+	PhoneNumber           string               `json:"phoneNumber"`
+	CountryDialCode       string               `json:"countryDialCode"`
+	Country               string               `json:"country"`
+	IsPhoneNumberVerified bool                 `json:"isPhoneNumberVerified"`
+	IsSuspended           bool                 `json:"isSuspended"`
+	ImageUrl              pgtype.Text          `json:"imageUrl"`
+	FullPhoneNumber       string               `json:"fullPhoneNumber"`
+	Email                 pgtype.Text          `json:"email"`
+	CreatedAt             time.Time            `json:"createdAt"`
+	UpdatedAt             time.Time            `json:"updatedAt"`
+	Location              types.GeographyBytes `json:"location"`
+	LocationEnabled       bool                 `json:"locationEnabled"`
 }

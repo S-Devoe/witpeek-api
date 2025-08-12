@@ -13,6 +13,7 @@ const (
 	TransactionFailed   = "25P02"
 	DeadlockDetected    = "40P01"
 	TooManyConnections  = "53300"
+	CheckViolation      = "23514"
 )
 
 var (
@@ -31,6 +32,9 @@ var (
 	}
 	ErrTooManyConnections = &pgconn.PgError{
 		Code: TooManyConnections,
+	}
+	ErrCheckViolation = &pgconn.PgError{
+		Code: CheckViolation,
 	}
 )
 
