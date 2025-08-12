@@ -13,7 +13,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17
+        image: postgis/postgis:17-3.4
 
         env:
           POSTGRES_PASSWORD: deevoe1234
