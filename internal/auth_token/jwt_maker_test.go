@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"github.com/witpeek/internal/helpers"
+	"github.com/witpeek/helpers"
 )
 
 func TestJWTMaker(t *testing.T) {

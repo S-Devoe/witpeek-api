@@ -6,16 +6,19 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/swagger"
+	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/internal/auth"
 	"github.com/witpeek/internal/deps"
 	"github.com/witpeek/internal/follow"
-	"github.com/witpeek/internal/helpers/responses"
 	"github.com/witpeek/internal/middleware"
 	"github.com/witpeek/internal/upload"
 	"github.com/witpeek/internal/users"
 )
 
 func SetUpRoutes(appDeps *deps.Dependencies) {
+	// Inject logger into responses package
+	responses.InjectLogger(appDeps.Logger)
+
 	appDeps.App.Use(cors.New(cors.Config{
 		AllowOrigins: "https://*.witpeek.com, http://localhost:3000, http://localhost:5173",
 		AllowMethods: "GET, POST, PUT, PATCH, DELETE, OPTIONS",

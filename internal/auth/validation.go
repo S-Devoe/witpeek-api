@@ -1,8 +1,8 @@
 package auth
 
 import (
-	"github.com/witpeek/internal/helpers/validations"
-	"github.com/witpeek/internal/helpers/validator"
+	"github.com/witpeek/helpers/validations"
+	"github.com/witpeek/helpers/validator"
 )
 
 type ResendActivationTokenRequest struct {

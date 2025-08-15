@@ -7,11 +7,12 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/witpeek/internal/helpers"
-	"github.com/witpeek/internal/helpers/constants"
-	"github.com/witpeek/internal/helpers/responses"
-	"github.com/witpeek/internal/helpers/validations"
-	"github.com/witpeek/internal/helpers/validator"
+	"github.com/witpeek/helpers"
+	"github.com/witpeek/helpers/constants"
+	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validations"
+	"github.com/witpeek/helpers/validator"
+
 	"github.com/witpeek/internal/tokens"
 	"github.com/witpeek/internal/users"
 )
@@ -54,8 +55,14 @@ func (h *Handler) ValidateLoginOtpHandler(ctx *fiber.Ctx) error {
 
 	isValid, err := tokens.IsTokenValid(h.Deps.Store, user.ID, helpers.TokenScopeLogin, req.Otp)
 	if !isValid || err != nil {
+		errMsg := ""
+		if err != nil {
+			errMsg = err.Error()
+		} else {
+			errMsg = "no error returned but token invalid"
+		}
 		h.Deps.Logger.PrintInfo("Error validating OTP", map[string]string{
-			"error":   err.Error(),
+			"error":   errMsg,
 			"message": fmt.Sprintf("%s provided an invalid or expired OTP for login", user.FullPhoneNumber),
 		})
 		return responses.BadRequest(ctx, errors.New("Invalid or expired OTP"))

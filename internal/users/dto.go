@@ -3,8 +3,8 @@ package users
 import (
 	"time"
 
+	"github.com/witpeek/helpers"
 	db "github.com/witpeek/internal/db/sqlc"
-	"github.com/witpeek/internal/helpers"
 )
 
 // Struct shown to the user themselves

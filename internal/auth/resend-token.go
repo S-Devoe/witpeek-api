@@ -4,10 +4,10 @@ import (
 	"fmt"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/witpeek/internal/helpers"
-	"github.com/witpeek/internal/helpers/responses"
-	"github.com/witpeek/internal/helpers/validations"
-	"github.com/witpeek/internal/helpers/validator"
+	"github.com/witpeek/helpers"
+	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validations"
+	"github.com/witpeek/helpers/validator"
 	"github.com/witpeek/internal/tokens"
 	"github.com/witpeek/internal/users"
 )

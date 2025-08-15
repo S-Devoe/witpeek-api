@@ -14,7 +14,6 @@ require (
 	github.com/stretchr/testify v1.10.0
 	github.com/swaggo/swag v1.16.6
 	github.com/twilio/twilio-go v1.27.0
-	github.com/twpayne/go-geos v0.20.1
 )
 
 require (

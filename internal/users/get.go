@@ -6,12 +6,12 @@ import (
 	"fmt"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/witpeek/helpers"
+	"github.com/witpeek/helpers/constants"
+	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validator"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
-	"github.com/witpeek/internal/helpers"
-	"github.com/witpeek/internal/helpers/constants"
-	"github.com/witpeek/internal/helpers/responses"
-	"github.com/witpeek/internal/helpers/validator"
 	"github.com/witpeek/internal/middleware"
 )
 

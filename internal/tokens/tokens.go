@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
+	"github.com/witpeek/helpers"
+	"github.com/witpeek/helpers/constants"
 	db "github.com/witpeek/internal/db/sqlc"
-	"github.com/witpeek/internal/helpers"
-	"github.com/witpeek/internal/helpers/constants"
 )
 
 func createNewToken(dbStore db.Store, userId string, ttl time.Duration, scope helpers.TokenScope, tokenLength int) (*helpers.Token, error) {
@@ -71,13 +72,13 @@ func ResendToken(dbStore db.Store, userId string, ttl time.Duration, scope helpe
 	return token, nil
 }
 
-func IsTokenValid(dbStore db.Store, userId string, scope helpers.TokenScope, otpPlaintext string, deleteAfterUse ...bool) (bool, error) {
+func IsTokenValid(dbStore db.Store, userID string, scope helpers.TokenScope, otpPlaintext string, deleteAfterUse ...bool) (bool, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 	token, err := dbStore.GetLatestTokenByUserID(ctx, db.GetLatestTokenByUserIDParams{
 		Scope:  string(scope),
-		UserID: userId,
+		UserID: userID,
 	})
 
 	if err != nil {
@@ -99,7 +100,15 @@ func IsTokenValid(dbStore db.Store, userId string, scope helpers.TokenScope, otp
 	}
 
 	if shouldDelete {
-		defer dbStore.DeleteTokenByUserId(ctx, userId)
+		go func() {
+
+			bgCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+
+			if err := dbStore.DeleteTokenByUserId(bgCtx, userID); err != nil {
+				log.Printf("failed to delete token for user %s: %v", userID, err)
+			}
+		}()
 	}
 
 	return true, nil
