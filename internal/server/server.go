@@ -10,7 +10,7 @@ import (
 	"github.com/witpeek/internal/router"
 	twiliosender "github.com/witpeek/internal/twilio"
 
-	"github.com/witpeek/internal/helpers/responses"
+	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/internal/jsonlog"
 )
 

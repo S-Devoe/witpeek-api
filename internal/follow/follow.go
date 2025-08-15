@@ -3,14 +3,16 @@ package follow
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/witpeek/helpers/constants"
+	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validator"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
-	"github.com/witpeek/internal/helpers/constants"
-	"github.com/witpeek/internal/helpers/responses"
-	"github.com/witpeek/internal/helpers/validator"
 	"github.com/witpeek/internal/middleware"
+	"github.com/witpeek/internal/users"
 )
 
 type FollowUserResponse struct {
@@ -39,6 +41,14 @@ func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
 
 	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
+
+	_, uErr := users.GetUserByIdOrEmailHelper(h.Deps.Store, followedID, nil)
+	if uErr != nil {
+		if strings.HasPrefix(uErr.Error(), users.UserNotFoundConst) {
+			return responses.NotFound(c, "User not found")
+		}
+		return responses.ServerError(c, uErr)
+	}
 
 	arg := db.FollowUserParams{
 		FollowerID: accessTokenPayload.Sub,
@@ -80,6 +90,14 @@ func (h *Handler) UnfollowUserHandler(c *fiber.Ctx) error {
 
 	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
+
+	_, uErr := users.GetUserByIdOrEmailHelper(h.Deps.Store, followedID, nil)
+	if uErr != nil {
+		if strings.HasPrefix(uErr.Error(), users.UserNotFoundConst) {
+			return responses.NotFound(c, "User not found")
+		}
+		return responses.ServerError(c, uErr)
+	}
 
 	arg := db.UnfollowUserParams{
 		FollowerID: accessTokenPayload.Sub,

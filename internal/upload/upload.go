@@ -2,10 +2,10 @@ package upload
 
 import (
 	"github.com/gofiber/fiber/v2"
+	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validations"
+	"github.com/witpeek/helpers/validator"
 	"github.com/witpeek/internal/cloudinary"
-	"github.com/witpeek/internal/helpers/responses"
-	"github.com/witpeek/internal/helpers/validations"
-	"github.com/witpeek/internal/helpers/validator"
 )
 
 // @Accept json

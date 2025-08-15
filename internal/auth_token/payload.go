@@ -6,7 +6,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/oklog/ulid"
-	"github.com/witpeek/internal/helpers"
+	"github.com/witpeek/helpers"
 )
 
 var (

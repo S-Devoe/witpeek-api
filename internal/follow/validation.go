@@ -3,7 +3,7 @@ package follow
 import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/oklog/ulid"
-	"github.com/witpeek/internal/helpers/validator"
+	"github.com/witpeek/helpers/validator"
 )
 
 func validateFollowUserIDParam(v *validator.Validator, c *fiber.Ctx) {

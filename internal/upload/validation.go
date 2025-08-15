@@ -1,8 +1,8 @@
 package upload
 
 import (
+	"github.com/witpeek/helpers/validator"
 	"github.com/witpeek/internal/cloudinary"
-	"github.com/witpeek/internal/helpers/validator"
 )
 
 type UploadRequesParams struct {

@@ -3,8 +3,8 @@ package users
 import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/oklog/ulid"
-	"github.com/witpeek/internal/helpers/validations"
-	"github.com/witpeek/internal/helpers/validator"
+	"github.com/witpeek/helpers/validations"
+	"github.com/witpeek/helpers/validator"
 )
 
 func ValidateEmail(v *validator.Validator, email string) {
@@ -56,8 +56,6 @@ type UpdateUserLocationResponse struct {
 }
 
 func validateUpdateUserLocationRequest(v *validator.Validator, user *UpdateUserLocationRequest) {
-	v.Check(user.Latitude != 0, "latitude must not be empty")
-	v.Check(user.Longitude != 0, "longitude must not be empty")
 	v.Check(user.Latitude >= -90 && user.Latitude <= 90, "latitude must be between -90 and 90")
 	v.Check(user.Longitude >= -180 && user.Longitude <= 180, "longitude must be between -180 and 180")
 }
@@ -70,8 +68,6 @@ type GetNearbyUsersQuery struct {
 }
 
 func validateGetUsersByLocationQuery(v *validator.Validator, query *GetNearbyUsersQuery) {
-	v.Check(query.Latitude != 0, "latitude must not be empty")
-	v.Check(query.Longitude != 0, "longitude must not be empty")
 	v.Check(query.Latitude >= -90 && query.Latitude <= 90, "latitude must be between -90 and 90")
 	v.Check(query.Longitude >= -180 && query.Longitude <= 180, "longitude must be between -180 and 180")
 	v.Check(query.Limit > 0, "limit must be a positive integer")
@@ -82,9 +78,7 @@ func validateGetUsersByLocationQuery(v *validator.Validator, query *GetNearbyUse
 	if query.Page > 100 {
 		v.Check(false, "page cannot exceed 100")
 	}
-	if query.Limit < 1 || query.Page < 1 {
-		v.Check(false, "limit and page must be greater than 0")
-	}
+
 }
 
 func validateUserIDParam(v *validator.Validator, c *fiber.Ctx) {

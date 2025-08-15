@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/witpeek/helpers"
+	"github.com/witpeek/helpers/constants"
 	db "github.com/witpeek/internal/db/sqlc"
-	"github.com/witpeek/internal/helpers"
-	"github.com/witpeek/internal/helpers/constants"
 )
 
 const UserNotFoundConst = "not-found"

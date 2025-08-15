@@ -4,9 +4,9 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validator"
 	tokenizer "github.com/witpeek/internal/auth_token"
-	"github.com/witpeek/internal/helpers/responses"
-	"github.com/witpeek/internal/helpers/validator"
 )
 
 const (
