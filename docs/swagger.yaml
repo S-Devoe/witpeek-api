@@ -343,6 +343,17 @@ paths:
       summary: Unfollow a user
       tags:
       - follow
+  /news:
+    get:
+      description: Fetches news articles related to theft or robbery
+      produces:
+      - application/json
+      responses: {}
+      security:
+      - ApiKeyAuth: []
+      summary: Get News
+      tags:
+      - news
   /upload:
     post:
       consumes:

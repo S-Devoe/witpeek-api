@@ -11,6 +11,7 @@ import (
 	"github.com/witpeek/internal/deps"
 	"github.com/witpeek/internal/follow"
 	"github.com/witpeek/internal/middleware"
+	"github.com/witpeek/internal/news"
 	"github.com/witpeek/internal/upload"
 	"github.com/witpeek/internal/users"
 )
@@ -41,6 +42,7 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	upload.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	users.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	follow.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
+	news.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 
 	// Catch-all 404 (must come last)
 	appDeps.App.Use("*", func(c *fiber.Ctx) error {

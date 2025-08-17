@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/witpeek/config"
 	_ "github.com/witpeek/docs"
+	jsonlog "github.com/witpeek/helpers/logger"
 	db "github.com/witpeek/internal/db/sqlc"
-	"github.com/witpeek/internal/jsonlog"
 	"github.com/witpeek/internal/server"
 )
 

@@ -5,7 +5,7 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
-	"github.com/witpeek/internal/cloudinary"
+	"github.com/witpeek/infra/cloudinary"
 )
 
 // @Accept json

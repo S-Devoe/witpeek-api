@@ -1,6 +1,6 @@
 package responses
 
-import "github.com/witpeek/internal/jsonlog"
+import jsonlog "github.com/witpeek/helpers/logger"
 
 var logger *jsonlog.Logger
 

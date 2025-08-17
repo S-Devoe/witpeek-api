@@ -252,6 +252,24 @@ const docTemplate = `{
                 }
             }
         },
+        "/news": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Fetches news articles related to theft or robbery",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "news"
+                ],
+                "summary": "Get News",
+                "responses": {}
+            }
+        },
         "/upload": {
             "post": {
                 "security": [
