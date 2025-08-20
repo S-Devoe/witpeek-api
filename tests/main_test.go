@@ -15,13 +15,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/witpeek/config"
 	"github.com/witpeek/helpers"
+	jsonlog "github.com/witpeek/helpers/logger"
+	"github.com/witpeek/infra/cloudinary"
+	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
-	"github.com/witpeek/internal/cloudinary"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
-	"github.com/witpeek/internal/jsonlog"
 	"github.com/witpeek/internal/router"
-	twiliosender "github.com/witpeek/internal/twilio"
 )
 
 var testDeps *deps.Dependencies

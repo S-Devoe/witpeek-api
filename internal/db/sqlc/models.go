@@ -5,16 +5,172 @@
 package db
 
 import (
+	"database/sql/driver"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/witpeek/internal/types"
 )
 
+type MessageState string
+
+const (
+	MessageStateSent      MessageState = "sent"
+	MessageStateDelivered MessageState = "delivered"
+	MessageStateRead      MessageState = "read"
+)
+
+func (e *MessageState) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MessageState(s)
+	case string:
+		*e = MessageState(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MessageState: %T", src)
+	}
+	return nil
+}
+
+type NullMessageState struct {
+	MessageState MessageState `json:"messageState"`
+	Valid        bool         `json:"valid"` // Valid is true if MessageState is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMessageState) Scan(value interface{}) error {
+	if value == nil {
+		ns.MessageState, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MessageState.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMessageState) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MessageState), nil
+}
+
+func (e MessageState) Valid() bool {
+	switch e {
+	case MessageStateSent,
+		MessageStateDelivered,
+		MessageStateRead:
+		return true
+	}
+	return false
+}
+
+type MessageType string
+
+const (
+	MessageTypeText  MessageType = "text"
+	MessageTypeFile  MessageType = "file"
+	MessageTypeImage MessageType = "image"
+	MessageTypeVideo MessageType = "video"
+	MessageTypeAudio MessageType = "audio"
+)
+
+func (e *MessageType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MessageType(s)
+	case string:
+		*e = MessageType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MessageType: %T", src)
+	}
+	return nil
+}
+
+type NullMessageType struct {
+	MessageType MessageType `json:"messageType"`
+	Valid       bool        `json:"valid"` // Valid is true if MessageType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMessageType) Scan(value interface{}) error {
+	if value == nil {
+		ns.MessageType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MessageType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMessageType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MessageType), nil
+}
+
+func (e MessageType) Valid() bool {
+	switch e {
+	case MessageTypeText,
+		MessageTypeFile,
+		MessageTypeImage,
+		MessageTypeVideo,
+		MessageTypeAudio:
+		return true
+	}
+	return false
+}
+
+type Chat struct {
+	ID          string      `json:"id"`
+	Type        string      `json:"type"`
+	Name        pgtype.Text `json:"name"`
+	Description pgtype.Text `json:"description"`
+	ImageUrl    pgtype.Text `json:"imageUrl"`
+	CreatedBy   pgtype.Text `json:"createdBy"`
+	CreatedAt   time.Time   `json:"createdAt"`
+	UpdatedAt   time.Time   `json:"updatedAt"`
+}
+
+type ChatParticipant struct {
+	ChatID    string             `json:"chatId"`
+	UserID    string             `json:"userId"`
+	Role      string             `json:"role"`
+	JoinedAt  time.Time          `json:"joinedAt"`
+	LeftAt    pgtype.Timestamptz `json:"leftAt"`
+	IsActive  bool               `json:"isActive"`
+	CreatedAt time.Time          `json:"createdAt"`
+	UpdatedAt time.Time          `json:"updatedAt"`
+}
+
 type Follow struct {
 	FollowerID string    `json:"followerId"`
 	FollowedID string    `json:"followedId"`
 	CreatedAt  time.Time `json:"createdAt"`
+}
+
+type Message struct {
+	ID               string             `json:"id"`
+	ChatID           string             `json:"chatId"`
+	SenderID         string             `json:"senderId"`
+	Content          pgtype.Text        `json:"content"`
+	Mtype            MessageType        `json:"mtype"`
+	FileData         []byte             `json:"fileData"`
+	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
+	IsEdited         bool               `json:"isEdited"`
+	EditedAt         pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt        time.Time          `json:"createdAt"`
+	UpdatedAt        time.Time          `json:"updatedAt"`
+}
+
+type MessageStatus struct {
+	MessageID string       `json:"messageId"`
+	UserID    string       `json:"userId"`
+	State     MessageState `json:"state"`
+	At        time.Time    `json:"at"`
+	CreatedAt time.Time    `json:"createdAt"`
 }
 
 type Token struct {

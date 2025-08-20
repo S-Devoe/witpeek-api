@@ -1,0 +1,1824 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>WebSocket Chat Test</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          sans-serif;
+        background-color: #f0f2f5;
+        height: 100vh;
+        overflow: hidden;
+      }
+
+      .whatsapp-container {
+        display: flex;
+        height: 100vh;
+        max-width: 1400px;
+        margin: 0 auto;
+        background: white;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+      }
+
+      /* Chat List Sidebar */
+      .chat-sidebar {
+        width: 350px;
+        background: white;
+        border-right: 1px solid #e9edef;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .sidebar-header {
+        padding: 15px 20px;
+        background: #f0f2f5;
+        border-bottom: 1px solid #e9edef;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .sidebar-header h3 {
+        color: #111b21;
+        font-size: 18px;
+        font-weight: 600;
+      }
+
+      .connection-status {
+        background: #25d366;
+        color: white;
+        padding: 4px 8px;
+        border-radius: 12px;
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      .connection-status.disconnected {
+        background: #ff6b6b;
+      }
+
+      .connection-status.connecting {
+        background: #ffa726;
+      }
+
+      .search-container {
+        padding: 8px 12px;
+        background: white;
+        border-bottom: 1px solid #e9edef;
+      }
+
+      .search-box {
+        display: flex;
+        align-items: center;
+        background: #f0f2f5;
+        border-radius: 8px;
+        padding: 8px 12px;
+      }
+
+      .search-box input {
+        border: none;
+        background: none;
+        outline: none;
+        width: 100%;
+        margin-left: 8px;
+        font-size: 14px;
+        color: #111b21;
+      }
+
+      /* Add User Section */
+      .add-user-container {
+        padding: 8px 12px;
+        background: white;
+        border-bottom: 1px solid #e9edef;
+      }
+
+      .add-user-box {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .add-user-box input {
+        flex: 1;
+        border: 1px solid #ddd;
+        background: white;
+        outline: none;
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-size: 14px;
+        color: #111b21;
+      }
+
+      .add-user-box input:focus {
+        border-color: #25d366;
+      }
+
+      .add-user-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 8px;
+        background: #25d366;
+        border: none;
+        color: white;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.1s ease;
+      }
+
+      .add-user-btn:hover {
+        background: #128c7e;
+      }
+
+      .chat-list {
+        flex: 1;
+        overflow-y: auto;
+        background: white;
+      }
+
+      .chat-item {
+        padding: 12px 16px;
+        border-bottom: 1px solid #f0f2f5;
+        cursor: pointer;
+        transition: background-color 0.1s ease;
+        display: flex;
+        align-items: center;
+      }
+
+      .chat-item:hover {
+        background: #f5f6f6;
+      }
+
+      .chat-item.active {
+        background: #e7f3ff;
+        border-right: 3px solid #25d366;
+      }
+
+      .chat-avatar {
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        background: #25d366;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-weight: 600;
+        font-size: 18px;
+        margin-right: 12px;
+        position: relative;
+      }
+
+      .chat-info {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .chat-name {
+        font-weight: 500;
+        color: #111b21;
+        font-size: 16px;
+        margin-bottom: 2px;
+      }
+
+      .chat-last-message {
+        color: #667781;
+        font-size: 14px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .chat-meta {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        margin-left: 8px;
+      }
+
+      .chat-time {
+        color: #667781;
+        font-size: 12px;
+        margin-bottom: 4px;
+      }
+
+      .status-indicator {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        position: absolute;
+        bottom: 0;
+        right: 0;
+        border: 2px solid white;
+      }
+
+      .status-online {
+        background-color: #25d366;
+      }
+
+      .status-offline {
+        background-color: #8696a0;
+      }
+
+      /* Main Chat Area */
+      .chat-main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        background: #efeae2;
+      }
+
+      .chat-header {
+        padding: 10px 20px;
+        background: #f0f2f5;
+        border-bottom: 1px solid #e9edef;
+        display: flex;
+        align-items: center;
+      }
+
+      .chat-header-info {
+        margin-left: 12px;
+      }
+
+      .chat-header-name {
+        font-weight: 500;
+        color: #111b21;
+        font-size: 16px;
+      }
+
+      .chat-header-status {
+        color: #667781;
+        font-size: 13px;
+      }
+
+      /* Typing indicator in bottom left corner */
+      .typing-indicator-container {
+        padding: 8px 20px;
+        background: #efeae2;
+        border-top: 1px solid rgba(0, 0, 0, 0.05);
+        min-height: 40px;
+        display: flex;
+        align-items: center;
+      }
+
+      .bottom-typing-indicator {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        background: white;
+        border-radius: 18px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+        font-size: 14px;
+        color: #667781;
+        animation: slideInUp 0.2s ease-out;
+      }
+
+      @keyframes slideInUp {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .typing-indicator {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .typing-dots {
+        display: inline-flex;
+        gap: 2px;
+        margin-left: 4px;
+      }
+
+      .typing-dot {
+        width: 4px;
+        height: 4px;
+        background-color: #25d366;
+        border-radius: 50%;
+        animation: typingDots 1.4s infinite ease-in-out;
+      }
+
+      .typing-dot:nth-child(1) {
+        animation-delay: -0.32s;
+      }
+
+      .typing-dot:nth-child(2) {
+        animation-delay: -0.16s;
+      }
+
+      @keyframes typingDots {
+        0%,
+        80%,
+        100% {
+          opacity: 0.3;
+          transform: scale(1);
+        }
+        40% {
+          opacity: 1;
+          transform: scale(1.2);
+        }
+      }
+
+      .messages-container {
+        flex: 1;
+        overflow-y: auto;
+        padding: 8px 12px 12px 12px;
+        background: #efeae2;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill-opacity='0.03'%3E%3Cpolygon fill='%23000' points='50 0 60 40 100 50 60 60 50 100 40 60 0 50 40 40'/%3E%3C/g%3E%3C/svg%3E");
+      }
+
+      .message-wrapper {
+        display: flex;
+        width: 100%;
+        margin-bottom: 2px;
+        animation: fadeInUp 0.2s ease-out;
+      }
+
+      @keyframes fadeInUp {
+        from {
+          opacity: 0;
+          transform: translateY(5px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .message-wrapper.sent {
+        justify-content: flex-end;
+      }
+
+      .message-wrapper.received {
+        justify-content: flex-start;
+      }
+
+      .message-bubble {
+        max-width: 70%;
+        padding: 8px 12px;
+        border-radius: 18px;
+        word-wrap: break-word;
+        position: relative;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+        transition: all 0.2s ease;
+      }
+
+      .message-bubble.sent {
+        background: #000;
+        color: white;
+        margin-left: auto;
+        border-bottom-right-radius: 4px;
+      }
+      .message-bubble.sent .message-time {
+        color: white;
+      }
+
+      .message-bubble.received {
+        background: #f0f0f0;
+        color: #333;
+        margin-right: auto;
+        border-bottom-left-radius: 4px;
+      }
+
+      /* Group message styling */
+      .message-bubble.group-start {
+        border-bottom-left-radius: 18px !important;
+        border-bottom-right-radius: 18px !important;
+      }
+
+      .message-bubble.group-middle {
+        border-radius: 18px !important;
+      }
+
+      .message-bubble.group-end.sent {
+        border-bottom-right-radius: 4px !important;
+      }
+
+      .message-bubble.group-end.received {
+        border-bottom-left-radius: 4px !important;
+      }
+
+      .message-content {
+        font-size: 14px;
+        line-height: 19px;
+        margin-bottom: 2px;
+        word-break: break-word;
+        white-space: pre-wrap;
+      }
+
+      .message-time {
+        font-size: 11px;
+        color: #667781;
+        text-align: right;
+        margin-top: 4px;
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 3px;
+        opacity: 0.8;
+      }
+
+      .message-status {
+        width: 16px;
+        height: 11px;
+        opacity: 0.6;
+      }
+
+      /* Message status icons */
+      .message-status.sent {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='11' viewBox='0 0 16 11'%3E%3Cpath fill='%23667781' d='M11.071 0.929a1 1 0 0 1 1.414 0l3.5 3.5a1 1 0 0 1 0 1.414l-8.5 8.5a1 1 0 0 1-1.414 0l-4.5-4.5a1 1 0 1 1 1.414-1.414L6 11.414l7.071-7.071a1 1 0 0 1 1.414 0z'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: center;
+      }
+
+      .message-status.delivered {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='11' viewBox='0 0 16 11'%3E%3Cpath fill='%23667781' d='M6.071 0.929a1 1 0 0 1 1.414 0l3.5 3.5a1 1 0 0 1 0 1.414l-8.5 8.5a1 1 0 0 1-1.414 0l-4.5-4.5a1 1 0 1 1 1.414-1.414L1 11.414l7.071-7.071a1 1 0 0 1 1.414 0z'/%3E%3Cpath fill='%23667781' d='M11.071 0.929a1 1 0 0 1 1.414 0l3.5 3.5a1 1 0 0 1 0 1.414l-8.5 8.5a1 1 0 0 1-1.414 0l-4.5-4.5a1 1 0 1 1 1.414-1.414L6 11.414l7.071-7.071a1 1 0 0 1 1.414 0z'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: center;
+      }
+
+      .message-input-container {
+        padding: 10px 20px;
+        background: #f0f2f5;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .message-input {
+        flex: 1;
+        border: none;
+        outline: none;
+        padding: 10px 15px;
+        border-radius: 20px;
+        background: white;
+        font-size: 14px;
+        resize: none;
+        max-height: 100px;
+      }
+
+      .send-button {
+        width: 45px;
+        height: 45px;
+        border-radius: 50%;
+        background: #25d366;
+        border: none;
+        color: white;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.1s ease;
+      }
+
+      .send-button:hover {
+        background: #128c7e;
+      }
+
+      .send-button:disabled {
+        background: #8696a0;
+        cursor: not-allowed;
+      }
+
+      .welcome-screen {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+        color: #667781;
+        text-align: center;
+        padding: 40px;
+      }
+
+      .welcome-screen h2 {
+        color: #111b21;
+        margin-bottom: 8px;
+      }
+
+      /* Connection Panel */
+      .connection-panel {
+        padding: 20px;
+        background: #fff3cd;
+        border-bottom: 1px solid #e9edef;
+        text-align: center;
+      }
+
+      .connection-panel input {
+        width: 100%;
+        max-width: 400px;
+        padding: 8px 12px;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        margin: 8px 0;
+        font-size: 14px;
+      }
+
+      .connection-panel button {
+        background: #25d366;
+        color: white;
+        border: none;
+        padding: 8px 16px;
+        border-radius: 4px;
+        cursor: pointer;
+        margin: 0 4px;
+        font-size: 14px;
+      }
+
+      .connection-panel button:hover {
+        background: #128c7e;
+      }
+
+      .connection-panel button.disconnect {
+        background: #ff6b6b;
+      }
+
+      .connection-panel button.disconnect:hover {
+        background: #ee5a52;
+      }
+
+      /* Scrollbar Styling */
+      .chat-list::-webkit-scrollbar,
+      .messages-container::-webkit-scrollbar {
+        width: 6px;
+      }
+
+      .chat-list::-webkit-scrollbar-track,
+      .messages-container::-webkit-scrollbar-track {
+        background: #f1f1f1;
+      }
+
+      .chat-list::-webkit-scrollbar-thumb,
+      .messages-container::-webkit-scrollbar-thumb {
+        background: #c1c1c1;
+        border-radius: 3px;
+      }
+
+      .chat-list::-webkit-scrollbar-thumb:hover,
+      .messages-container::-webkit-scrollbar-thumb:hover {
+        background: #a1a1a1;
+      }
+      .chat-list::-webkit-scrollbar-thumb:hover,
+      .messages-container::-webkit-scrollbar-thumb:hover {
+        background: #a1a1a1;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="whatsapp-container">
+      <!-- Chat Sidebar -->
+      <div class="chat-sidebar">
+        <!-- Connection Panel -->
+        <div class="connection-panel">
+          <input
+            type="text"
+            id="token"
+            placeholder="Enter your JWT token"
+            style="margin-bottom: 8px"
+          />
+          <div>
+            <button onclick="connect()">Connect</button>
+            <button onclick="disconnect()" class="disconnect">
+              Disconnect
+            </button>
+          </div>
+        </div>
+
+        <!-- Sidebar Header -->
+        <div class="sidebar-header">
+          <h3>Chats</h3>
+          <div id="connection-status" class="connection-status disconnected">
+            Disconnected
+          </div>
+        </div>
+
+        <!-- Search -->
+        <div class="search-container">
+          <div class="search-box">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="#8696a0">
+              <path
+                d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
+              />
+            </svg>
+            <input
+              type="text"
+              placeholder="Search chats"
+              id="search-input"
+              onkeyup="filterChats()"
+            />
+          </div>
+        </div>
+
+        <!-- Add User Section -->
+        <div class="add-user-container">
+          <div class="add-user-box">
+            <input
+              type="text"
+              placeholder="Enter User ID to chat"
+              id="add-user-input"
+              onkeypress="handleAddUserKeyPress(event)"
+            />
+            <button onclick="addUserToChat()" class="add-user-btn">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+              >
+                <path d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Chat List -->
+        <div class="chat-list" id="chat-list">
+          <!-- Chat items will be populated here -->
+        </div>
+      </div>
+
+      <!-- Main Chat Area -->
+      <div class="chat-main">
+        <div id="welcome-screen" class="welcome-screen">
+          <h2>WhatsApp Web Clone</h2>
+          <p>Select a chat to start messaging</p>
+          <p style="margin-top: 20px; font-size: 14px">
+            Connect to WebSocket to see available users
+          </p>
+        </div>
+
+        <!-- Chat Header (Hidden initially) -->
+        <div id="chat-header" class="chat-header" style="display: none">
+          <div class="chat-avatar" id="chat-header-avatar">U</div>
+          <div class="chat-header-info">
+            <div class="chat-header-name" id="chat-header-name">User Name</div>
+            <div class="chat-header-status" id="chat-header-status">Online</div>
+          </div>
+        </div>
+
+        <!-- Messages Container (Hidden initially) -->
+        <div
+          id="messages-container"
+          class="messages-container"
+          style="display: none"
+        >
+          <!-- Messages will be populated here -->
+        </div>
+
+        <!-- Typing Indicator (Hidden initially) -->
+        <div
+          id="typing-indicator-container"
+          class="typing-indicator-container"
+          style="display: none"
+        >
+          <!-- Typing indicator will appear here -->
+        </div>
+
+        <!-- Message Input (Hidden initially) -->
+        <div
+          id="message-input-container"
+          class="message-input-container"
+          style="display: none"
+        >
+          <textarea
+            id="message-input"
+            class="message-input"
+            placeholder="Type a message"
+            rows="1"
+            onkeypress="handleMessageKeyPress(event)"
+          ></textarea>
+          <button
+            id="send-button"
+            class="send-button"
+            onclick="sendCurrentMessage()"
+            disabled
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M2,21L23,12L2,3V10L17,12L2,14V21Z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // Configuration
+      const SERVER_URL = "http://localhost:4000";
+      const WS_URL = "ws://localhost:4000";
+
+      let ws = null;
+      let currentChatUser = null;
+      let currentChatName = null;
+      let onlineUsers = new Map(); // Track online users
+      let chatHistory = new Map(); // Store chat history for each user
+      let userProfiles = new Map(); // Store user profile information
+
+      // Typing indicator state
+      let typingUsers = new Map(); // Track who is typing
+      let typingTimeout = null; // Timeout for stopping typing indicator
+      let isTyping = false; // Track if current user is typing
+
+      // Mock user profiles for demo - in real app, fetch from API
+      //   const mockUserProfiles = {
+      //     "01ARZ3NDEKTSV4RRFFQ69G5FAV": {
+      //       name: "John Doe",
+      //       phoneNumber: "+1234567890",
+      //       imageUrl: null,
+      //     },
+      //     "01K2MTX9R5BQAB4A650AHMJMZ6": {
+      //       name: "Jane Smith",
+      //       phoneNumber: "+0987654321",
+      //       imageUrl: null,
+      //     },
+      //   };
+
+      function connect() {
+        const token = document.getElementById("token").value;
+        if (!token) {
+          alert("Please enter a JWT token");
+          return;
+        }
+
+        // Close existing connection
+        if (ws) {
+          ws.close();
+        }
+
+        // Show connecting status
+        updateConnectionStatus("connecting", "Connecting...");
+
+        try {
+          // Connect directly to WebSocket
+          ws = new WebSocket(`${WS_URL}/ws?token=${token}`);
+
+          ws.onopen = function () {
+            updateConnectionStatus("connected", "Connected");
+            console.log("Connected to WebSocket server");
+
+            // Request initial user list
+            loadOnlineUsers();
+          };
+
+          ws.onmessage = function (event) {
+            try {
+              const message = JSON.parse(event.data);
+              handleIncomingMessage(message);
+            } catch (e) {
+              console.error("Failed to parse message:", event.data);
+            }
+          };
+
+          ws.onclose = function (event) {
+            updateConnectionStatus("disconnected", "Disconnected");
+
+            let reason = "Connection closed";
+            if (event.code === 1000) {
+              reason = "Normal closure";
+            } else if (event.code === 1001) {
+              reason = "Going away";
+            } else if (event.code === 1006) {
+              reason = "Connection lost / Authentication failed";
+            } else if (event.code === 1002) {
+              reason = "Protocol error";
+            } else if (event.code === 1003) {
+              reason = "Unsupported data";
+            } else if (event.code === 1011) {
+              reason = "Server error";
+            } else if (event.reason) {
+              reason = event.reason;
+            }
+
+            console.log(`Disconnected: ${reason} (Code: ${event.code})`);
+          };
+
+          ws.onerror = function (error) {
+            console.error("WebSocket error:", error);
+            updateConnectionStatus("disconnected", "Connection Error");
+          };
+        } catch (error) {
+          console.error("Failed to create WebSocket:", error);
+          updateConnectionStatus("disconnected", "Failed to Connect");
+        }
+      }
+
+      function disconnect() {
+        if (ws) {
+          ws.close();
+          ws = null;
+        }
+        updateConnectionStatus("disconnected", "Disconnected");
+      }
+
+      function updateConnectionStatus(status, text) {
+        const statusElement = document.getElementById("connection-status");
+        statusElement.textContent = text;
+        statusElement.className = `connection-status ${status}`;
+      }
+
+      function handleIncomingMessage(message) {
+        console.log("Received message:", message);
+
+        switch (message.type) {
+          case "userOnline":
+            handleUserStatusChange(message.from, true);
+            break;
+          case "userOffline":
+            handleUserStatusChange(message.from, false);
+            break;
+          case "chat":
+            handleChatMessage(message);
+            break;
+          case "file":
+            handleFileMessage(message);
+            break;
+          case "typing":
+            handleTypingIndicator(message);
+            break;
+          case "stopTyping":
+            handleStopTyping(message);
+            break;
+          default:
+            console.log("Unknown message type:", message.type);
+        }
+      }
+
+      function handleUserStatusChange(userId, isOnline) {
+        const currentUserId = getCurrentUserId();
+
+        // Don't add the current user to their own chat list
+        if (userId === currentUserId) {
+          console.log("Ignoring status change for current user:", userId);
+          return;
+        }
+
+        if (isOnline) {
+          // If user is coming online and we don't have their profile, fetch it
+          if (!onlineUsers.has(userId)) {
+            fetchUserProfile(userId).then((profile) => {
+              if (profile) {
+                onlineUsers.set(userId, {
+                  id: profile.id,
+                  status: "online",
+                  lastSeen: new Date(),
+                  name: profile.name,
+                  phoneNumber: profile.phoneNumber,
+                  imageUrl: profile.imageUrl,
+                });
+                updateChatList();
+              }
+            });
+          } else {
+            // Update existing user status
+            const user = onlineUsers.get(userId);
+            user.status = "online";
+            user.lastSeen = new Date();
+            updateChatList();
+          }
+        } else {
+          const user = onlineUsers.get(userId);
+          if (user) {
+            user.status = "offline";
+            user.lastSeen = new Date();
+            updateChatList();
+          }
+
+          // Clear typing indicator if user goes offline
+          if (typingUsers.has(userId)) {
+            typingUsers.delete(userId);
+            if (currentChatUser === userId) {
+              updateChatHeader();
+              updateTypingIndicator();
+            }
+          }
+        }
+
+        // Update current chat header if this is the active user
+        if (currentChatUser === userId) {
+          updateChatHeader();
+        }
+      }
+
+      function handleTypingIndicator(message) {
+        console.log("Received typing indicator:", message);
+        const fromUser = message.from;
+        const toUser = message.to;
+        const currentUserId = getCurrentUserId();
+
+        console.log("Typing check:", {
+          fromUser,
+          toUser,
+          currentUserId,
+          isForMe: toUser === currentUserId,
+          isCurrentChat: currentChatUser === fromUser,
+        });
+
+        // Only show typing indicator if the message is for us
+        if (toUser === currentUserId) {
+          typingUsers.set(fromUser, {
+            timestamp: new Date(),
+            timeout: setTimeout(() => {
+              console.log("Auto-clearing typing indicator for:", fromUser);
+              typingUsers.delete(fromUser);
+              if (currentChatUser === fromUser) {
+                updateTypingIndicator();
+              }
+            }, 3000), // Auto-clear after 3 seconds
+          });
+
+          // Update typing indicator if this is the current active chat
+          if (currentChatUser === fromUser) {
+            console.log("Updating typing indicator for current chat");
+            updateTypingIndicator();
+          }
+        }
+      }
+
+      function handleStopTyping(message) {
+        console.log("Received stop typing:", message);
+        const fromUser = message.from;
+
+        if (typingUsers.has(fromUser)) {
+          const typingData = typingUsers.get(fromUser);
+          if (typingData.timeout) {
+            clearTimeout(typingData.timeout);
+          }
+          typingUsers.delete(fromUser);
+
+          // Update typing indicator if this is the current active chat
+          if (currentChatUser === fromUser) {
+            console.log("Clearing typing indicator for current chat");
+            updateTypingIndicator();
+          }
+        }
+      }
+
+      function fetchUserProfile(userId) {
+        return fetch(`${SERVER_URL}/api/v1/chat/users/profile/${userId}`, {
+          headers: {
+            Authorization: `Bearer ${document.getElementById("token").value}`,
+          },
+        })
+          .then((response) => {
+            if (response.ok) {
+              return response.json();
+            }
+            return null;
+          })
+          .catch((error) => {
+            console.error("Failed to fetch user profile:", error);
+            return null;
+          });
+      }
+
+      function handleChatMessage(message) {
+        const fromUser = message.from;
+        const toUser = message.to;
+        const currentUserId = getCurrentUserId();
+
+        // Determine which user this chat is with
+        let chatUserId;
+        if (fromUser === currentUserId) {
+          chatUserId = toUser;
+        } else {
+          chatUserId = fromUser;
+        }
+
+        // Don't add the current user to their own chat list
+        if (chatUserId === currentUserId) {
+          console.log("Ignoring message to/from self:", message);
+          return;
+        }
+
+        // If we don't have this user in our chat list, add them
+        if (!onlineUsers.has(chatUserId)) {
+          // Try to fetch their profile first
+          fetchUserProfile(chatUserId).then((profile) => {
+            let userName,
+              phoneNumber,
+              isOnline = false;
+
+            if (profile) {
+              userName = profile.name;
+              phoneNumber = profile.phoneNumber;
+              isOnline = profile.isOnline;
+            } else {
+              // Create placeholder if not found
+              userName = `User ${chatUserId.substring(0, 8)}`;
+              phoneNumber = "Unknown";
+            }
+
+            // Add user to chat list
+            onlineUsers.set(chatUserId, {
+              id: chatUserId,
+              status: isOnline ? "online" : "offline",
+              lastSeen: new Date(),
+              name: userName,
+              phoneNumber: phoneNumber,
+              imageUrl: profile?.imageUrl || null,
+              isAutoAdded: true, // Flag to indicate this was auto-added from incoming message
+            });
+
+            // Now add the message and update UI
+            addMessageToHistory(
+              chatUserId,
+              message,
+              fromUser === currentUserId
+            );
+            updateChatList();
+
+            // If this is the current active chat, display the message
+            if (currentChatUser === chatUserId) {
+              displayChatMessages(chatUserId);
+            }
+          });
+        } else {
+          // User already exists, just add the message
+          addMessageToHistory(chatUserId, message, fromUser === currentUserId);
+          updateChatList();
+
+          // If this is the current active chat, display the message
+          if (currentChatUser === chatUserId) {
+            displayChatMessages(chatUserId);
+          }
+        }
+      }
+
+      function addMessageToHistory(chatUserId, message, isSent) {
+        // Add to chat history
+        if (!chatHistory.has(chatUserId)) {
+          chatHistory.set(chatUserId, []);
+        }
+
+        chatHistory.get(chatUserId).push({
+          id: message.id || Date.now(),
+          from: message.from,
+          to: message.to,
+          content: message.content,
+          timestamp: new Date(message.timestamp || Date.now()),
+          isSent: isSent,
+        });
+      }
+
+      function handleFileMessage(message) {
+        // Similar to chat message but handle file content
+        handleChatMessage({
+          ...message,
+          content: `📎 ${message.file.filename} (${formatFileSize(
+            message.file.filesize
+          )})`,
+        });
+      }
+
+      function loadOnlineUsers() {
+        // Fetch online users from API to update their status
+        fetch(`${SERVER_URL}/api/v1/chat/online/users`, {
+          headers: {
+            Authorization: `Bearer ${document.getElementById("token").value}`,
+          },
+        })
+          .then((response) => response.json())
+          .then((data) => {
+            if (data.online_users && data.online_users.length > 0) {
+              // Fetch user profiles for all online users
+              return fetch(`${SERVER_URL}/api/v1/chat/users/profiles`, {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${
+                    document.getElementById("token").value
+                  }`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  userIds: data.online_users,
+                }),
+              });
+            }
+            return Promise.resolve({ profiles: [] });
+          })
+          .then((response) => {
+            if (response.profiles) {
+              return response;
+            }
+            return response.json();
+          })
+          .then((data) => {
+            if (data.profiles) {
+              data.profiles.forEach((profile) => {
+                // Only update status if user is already in our chat list
+                if (onlineUsers.has(profile.id)) {
+                  const existingUser = onlineUsers.get(profile.id);
+                  existingUser.status = profile.isOnline ? "online" : "offline";
+                  existingUser.lastSeen = new Date();
+                  existingUser.name = profile.name;
+                  existingUser.phoneNumber = profile.phoneNumber;
+                  existingUser.imageUrl = profile.imageUrl;
+                }
+                // Note: We don't automatically add users to chat list anymore
+                // They get added only when:
+                // 1. Manually added via input
+                // 2. Auto-added when they send us a message
+              });
+              updateChatList();
+            }
+          })
+          .catch((error) => {
+            console.error("Failed to load online users:", error);
+            // Don't add mock users anymore since we want an empty chat list initially
+          });
+      }
+
+      function addUserToChat() {
+        const input = document.getElementById("add-user-input");
+        const userId = input.value.trim();
+
+        if (!userId) {
+          alert("Please enter a user ID");
+          return;
+        }
+
+        // Basic ULID validation (26 characters, alphanumeric)
+        if (userId.length !== 26 || !/^[0-9A-HJKMNP-TV-Z]{26}$/i.test(userId)) {
+          alert("Please enter a valid ULID (26 characters)");
+          return;
+        }
+
+        // Check if user already exists in chat list
+        if (onlineUsers.has(userId)) {
+          alert("User already in chat list");
+          // Focus on existing user
+          openChat(userId, onlineUsers.get(userId).name);
+          input.value = "";
+          return;
+        }
+
+        // Try to fetch user profile from API first
+        fetchUserProfile(userId).then((profile) => {
+          let userName,
+            phoneNumber,
+            isOnline = false;
+
+          if (profile) {
+            userName = profile.name;
+            phoneNumber = profile.phoneNumber;
+            isOnline = profile.isOnline;
+          } else {
+            // If user not found in DB, create a placeholder
+            userName = `User ${userId.substring(0, 8)}`;
+            phoneNumber = "Unknown";
+          }
+
+          // Add user to chat list
+          onlineUsers.set(userId, {
+            id: userId,
+            status: isOnline ? "online" : "offline",
+            lastSeen: new Date(),
+            name: userName,
+            phoneNumber: phoneNumber,
+            imageUrl: profile?.imageUrl || null,
+            isManuallyAdded: true, // Flag to indicate this was manually added
+          });
+
+          updateChatList();
+
+          // Open the chat immediately
+          openChat(userId, userName);
+
+          // Clear input
+          input.value = "";
+        });
+      }
+
+      function handleAddUserKeyPress(event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          addUserToChat();
+        }
+      }
+
+      function updateChatList() {
+        const chatList = document.getElementById("chat-list");
+        chatList.innerHTML = "";
+
+        // Get only users with chat history or manually added users
+        const usersWithChats = Array.from(onlineUsers.values()).filter(
+          (user) => {
+            const hasMessages =
+              chatHistory.has(user.id) && chatHistory.get(user.id).length > 0;
+            const isManuallyAdded = user.isManuallyAdded;
+            const isAutoAdded = user.isAutoAdded; // Auto-added means they sent us a message
+            return hasMessages || isManuallyAdded || isAutoAdded;
+          }
+        );
+
+        if (usersWithChats.length === 0) {
+          chatList.innerHTML = `
+            <div style="padding: 20px; text-align: center; color: #667781;">
+              No conversations yet<br>
+              <small style="font-size: 12px; margin-top: 8px; display: block;">
+                Use the input above to add a user ID to start chatting
+              </small>
+            </div>
+          `;
+          return;
+        }
+
+        // Sort users: online first, then by recent messages, then manually/auto added
+        const sortedUsers = usersWithChats.sort((a, b) => {
+          // Online users first
+          if (a.status === "online" && b.status !== "online") return -1;
+          if (a.status !== "online" && b.status === "online") return 1;
+
+          // Then by latest message timestamp
+          const aLatestMessage = getLatestMessageTime(a.id);
+          const bLatestMessage = getLatestMessageTime(b.id);
+
+          if (aLatestMessage && bLatestMessage) {
+            return bLatestMessage - aLatestMessage;
+          } else if (aLatestMessage) {
+            return -1;
+          } else if (bLatestMessage) {
+            return 1;
+          }
+
+          // Then manually/auto added users
+          if (
+            (a.isManuallyAdded || a.isAutoAdded) &&
+            !(b.isManuallyAdded || b.isAutoAdded)
+          )
+            return -1;
+          if (
+            !(a.isManuallyAdded || a.isAutoAdded) &&
+            (b.isManuallyAdded || b.isAutoAdded)
+          )
+            return 1;
+
+          // Finally by last activity
+          return b.lastSeen - a.lastSeen;
+        });
+
+        sortedUsers.forEach((user) => {
+          const chatItem = createChatItem(user);
+          chatList.appendChild(chatItem);
+        });
+      }
+
+      function getLatestMessageTime(userId) {
+        const messages = chatHistory.get(userId);
+        if (!messages || messages.length === 0) return null;
+
+        const latestMessage = messages[messages.length - 1];
+        return new Date(latestMessage.timestamp);
+      }
+
+      function createChatItem(user) {
+        const chatItem = document.createElement("div");
+        chatItem.className = `chat-item ${
+          currentChatUser === user.id ? "active" : ""
+        }`;
+
+        const lastMessage = getLastMessage(user.id);
+        const statusClass =
+          user.status === "online" ? "status-online" : "status-offline";
+
+        // Determine what to show as last message
+        let lastMessageText;
+        if (lastMessage) {
+          lastMessageText = lastMessage;
+        } else if (user.isManuallyAdded) {
+          lastMessageText = "Click to start chatting";
+        } else if (user.isAutoAdded) {
+          lastMessageText = "New conversation";
+        } else {
+          lastMessageText = "No messages yet";
+        }
+
+        // Show different time text for different user types
+        let timeText;
+        const hasMessages =
+          chatHistory.has(user.id) && chatHistory.get(user.id).length > 0;
+
+        if (hasMessages) {
+          // User has message history
+          const latestMessageTime = getLatestMessageTime(user.id);
+          timeText = latestMessageTime ? formatTime(latestMessageTime) : "now";
+        } else if (user.isManuallyAdded && user.status === "offline") {
+          timeText = "added";
+        } else if (user.isManuallyAdded && user.status === "online") {
+          timeText = "online";
+        } else if (user.isAutoAdded) {
+          timeText = "new";
+        } else {
+          timeText =
+            user.status === "online" ? "online" : formatTime(user.lastSeen);
+        }
+
+        chatItem.innerHTML = `
+          <div class="chat-avatar">
+            ${getInitials(user.name)}
+            <div class="status-indicator ${statusClass}"></div>
+          </div>
+          <div class="chat-info">
+            <div class="chat-name">${user.name}</div>
+            <div class="chat-last-message">${lastMessageText}</div>
+          </div>
+          <div class="chat-meta">
+            <div class="chat-time">${timeText}</div>
+          </div>
+        `;
+
+        chatItem.onclick = () => openChat(user.id, user.name);
+        return chatItem;
+      }
+
+      function openChat(userId, userName) {
+        // Stop typing indicator for previous chat
+        if (currentChatUser && currentChatUser !== userId) {
+          handleTypingStop();
+        }
+
+        currentChatUser = userId;
+        currentChatName = userName;
+
+        // Hide welcome screen and show chat
+        document.getElementById("welcome-screen").style.display = "none";
+        document.getElementById("chat-header").style.display = "flex";
+        document.getElementById("messages-container").style.display = "flex";
+        document.getElementById("typing-indicator-container").style.display =
+          "none"; // Will be shown when needed
+        document.getElementById("message-input-container").style.display =
+          "flex";
+
+        // Update active chat in sidebar
+        updateChatList();
+
+        // Update chat header
+        updateChatHeader();
+
+        // Display chat messages
+        displayChatMessages(userId);
+
+        // Focus message input
+        document.getElementById("message-input").focus();
+      }
+
+      function updateChatHeader() {
+        if (!currentChatUser) return;
+
+        const user = onlineUsers.get(currentChatUser);
+        if (!user) return;
+
+        document.getElementById("chat-header-avatar").textContent = getInitials(
+          user.name
+        );
+        document.getElementById("chat-header-name").textContent = user.name;
+
+        const statusElement = document.getElementById("chat-header-status");
+
+        // Always show normal status in header
+        const statusText =
+          user.status === "online"
+            ? "online"
+            : `last seen ${formatTime(user.lastSeen)}`;
+        statusElement.textContent = statusText;
+        statusElement.className = "chat-header-status";
+
+        // Handle typing indicator in bottom area
+        updateTypingIndicator();
+      }
+
+      function updateTypingIndicator() {
+        const typingContainer = document.getElementById(
+          "typing-indicator-container"
+        );
+
+        console.log("Updating typing indicator:", {
+          currentChatUser,
+          hasTypingUsers: typingUsers.size > 0,
+          typingUsersArray: Array.from(typingUsers.keys()),
+          isUserTyping: typingUsers.has(currentChatUser),
+        });
+
+        if (!currentChatUser) {
+          typingContainer.style.display = "none";
+          return;
+        }
+
+        const user = onlineUsers.get(currentChatUser);
+        if (!user) {
+          typingContainer.style.display = "none";
+          return;
+        }
+
+        // Check if user is typing
+        if (typingUsers.has(currentChatUser)) {
+          console.log("Showing typing indicator for:", user.name);
+          typingContainer.style.display = "flex";
+          typingContainer.innerHTML = `
+            <div class="bottom-typing-indicator">
+              <span>${user.name} is typing</span>
+              <div class="typing-dots">
+                <div class="typing-dot"></div>
+                <div class="typing-dot"></div>
+                <div class="typing-dot"></div>
+              </div>
+            </div>
+          `;
+        } else {
+          console.log("Hiding typing indicator");
+          typingContainer.style.display = "none";
+        }
+      }
+
+      function displayChatMessages(userId) {
+        const container = document.getElementById("messages-container");
+        container.innerHTML = "";
+
+        const messages = chatHistory.get(userId) || [];
+
+        messages.forEach((message, index) => {
+          const messageWrapper = document.createElement("div");
+          messageWrapper.className = `message-wrapper ${
+            message.isSent ? "sent" : "received"
+          }`;
+
+          const messageBubble = document.createElement("div");
+          messageBubble.className = `message-bubble ${
+            message.isSent ? "sent" : "received"
+          }`;
+
+          // Check if this is part of a group (consecutive messages from same sender)
+          const prevMessage = messages[index - 1];
+          const nextMessage = messages[index + 1];
+          const isGroupStart =
+            !prevMessage || prevMessage.isSent !== message.isSent;
+          const isGroupEnd =
+            !nextMessage || nextMessage.isSent !== message.isSent;
+
+          // Add grouping classes
+          if (isGroupStart && !isGroupEnd) {
+            messageBubble.classList.add("group-start");
+          } else if (!isGroupStart && !isGroupEnd) {
+            messageBubble.classList.add("group-middle");
+          } else if (!isGroupStart && isGroupEnd) {
+            messageBubble.classList.add("group-end");
+          }
+
+          // Adjust margins for grouped messages
+          if (!isGroupStart && !isGroupEnd) {
+            // Middle message in group
+            messageBubble.style.marginTop = "1px";
+            messageBubble.style.marginBottom = "1px";
+          } else if (!isGroupStart) {
+            // Last message in group
+            messageBubble.style.marginTop = "1px";
+            messageBubble.style.marginBottom = "4px";
+          } else if (!isGroupEnd) {
+            // First message in group
+            messageBubble.style.marginTop = "4px";
+            messageBubble.style.marginBottom = "1px";
+          } else {
+            // Single message
+            messageBubble.style.marginTop = "4px";
+            messageBubble.style.marginBottom = "4px";
+          }
+
+          // Format the time
+          const timeString = formatMessageTime(message.timestamp);
+
+          // Add message status for sent messages
+          const statusIcon = message.isSent
+            ? '<div class="message-status sent"></div>'
+            : "";
+
+          // Only show time on the last message of a group or single messages
+          const showTime = isGroupEnd;
+
+          messageBubble.innerHTML = `
+            <div class="message-content">${escapeHtml(message.content)}</div>
+            ${
+              showTime
+                ? `
+              <div class="message-time">
+                ${timeString}
+                ${statusIcon}
+              </div>
+            `
+                : ""
+            }
+          `;
+
+          messageWrapper.appendChild(messageBubble);
+          container.appendChild(messageWrapper);
+        });
+
+        // Scroll to bottom smoothly
+        setTimeout(() => {
+          container.scrollTop = container.scrollHeight;
+        }, 50);
+      }
+
+      function formatMessageTime(date) {
+        const now = new Date();
+        const messageDate = new Date(date);
+        const diffInHours = (now - messageDate) / (1000 * 60 * 60);
+
+        if (diffInHours < 24) {
+          // Same day - show time
+          return messageDate.toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          });
+        } else if (diffInHours < 48) {
+          // Yesterday
+          return `Yesterday ${messageDate.toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          })}`;
+        } else {
+          // Older - show date and time
+          return (
+            messageDate.toLocaleDateString([], {
+              month: "short",
+              day: "numeric",
+            }) +
+            " " +
+            messageDate.toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false,
+            })
+          );
+        }
+      }
+
+      function handleMessageKeyPress(event) {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          sendCurrentMessage();
+          return;
+        }
+
+        // Handle typing indicator
+        handleTypingStart();
+
+        // Enable/disable send button based on content
+        const input = document.getElementById("message-input");
+        const sendButton = document.getElementById("send-button");
+        sendButton.disabled = !input.value.trim();
+      }
+
+      function handleTypingStart() {
+        if (!currentChatUser || !ws || ws.readyState !== WebSocket.OPEN) {
+          console.log("Cannot send typing indicator:", {
+            currentChatUser,
+            wsState: ws?.readyState,
+            wsOpen: ws?.readyState === WebSocket.OPEN,
+          });
+          return;
+        }
+
+        // Send typing indicator if not already typing
+        if (!isTyping) {
+          isTyping = true;
+          const typingMessage = {
+            type: "typing",
+            to: currentChatUser,
+            from: getCurrentUserId(),
+            timestamp: new Date().toISOString(),
+          };
+          console.log("Sending typing message:", typingMessage);
+          ws.send(JSON.stringify(typingMessage));
+        }
+
+        // Clear existing timeout and set new one
+        if (typingTimeout) {
+          clearTimeout(typingTimeout);
+        }
+
+        // Stop typing indicator after 2 seconds of inactivity
+        typingTimeout = setTimeout(() => {
+          handleTypingStop();
+        }, 2000);
+      }
+
+      function handleTypingStop() {
+        if (
+          !currentChatUser ||
+          !ws ||
+          ws.readyState !== WebSocket.OPEN ||
+          !isTyping
+        ) {
+          console.log("Cannot send stop typing:", {
+            currentChatUser,
+            wsState: ws?.readyState,
+            isTyping,
+          });
+          return;
+        }
+
+        isTyping = false;
+        if (typingTimeout) {
+          clearTimeout(typingTimeout);
+          typingTimeout = null;
+        }
+
+        const stopTypingMessage = {
+          type: "stopTyping",
+          to: currentChatUser,
+          from: getCurrentUserId(),
+          timestamp: new Date().toISOString(),
+        };
+        console.log("Sending stop typing message:", stopTypingMessage);
+        ws.send(JSON.stringify(stopTypingMessage));
+      }
+
+      function sendCurrentMessage() {
+        const input = document.getElementById("message-input");
+        const content = input.value.trim();
+
+        if (!content || !currentChatUser) return;
+
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          alert("Please connect to WebSocket first");
+          return;
+        }
+
+        // Stop typing indicator before sending message
+        handleTypingStop();
+
+        const message = {
+          type: "chat",
+          chatType: "personal",
+          content: content,
+          to: currentChatUser,
+          from: getCurrentUserId(),
+          timestamp: new Date().toISOString(),
+        };
+
+        ws.send(JSON.stringify(message));
+
+        // Add to local chat history immediately for better UX
+        addMessageToHistory(currentChatUser, message, true);
+
+        // Clear input and refresh display
+        input.value = "";
+        document.getElementById("send-button").disabled = true;
+        displayChatMessages(currentChatUser);
+        updateChatList();
+
+        // Auto-resize textarea
+        input.style.height = "auto";
+      }
+
+      function filterChats() {
+        const searchInput = document.getElementById("search-input");
+        const query = searchInput.value.toLowerCase();
+        const chatItems = document.querySelectorAll(".chat-item");
+
+        chatItems.forEach((item) => {
+          const name = item
+            .querySelector(".chat-name")
+            .textContent.toLowerCase();
+          const message = item
+            .querySelector(".chat-last-message")
+            .textContent.toLowerCase();
+
+          if (name.includes(query) || message.includes(query)) {
+            item.style.display = "flex";
+          } else {
+            item.style.display = "none";
+          }
+        });
+      }
+
+      // Utility functions
+      function getUserDisplayName(userId) {
+        const user = onlineUsers.get(userId);
+        console.log(user);
+        if (user && user.name) {
+          return user.name;
+        }
+
+        if (mockUserProfiles[userId]) {
+          return mockUserProfiles[userId].name;
+        }
+        return `User ${userId.substring(0, 8)}`;
+      }
+
+      function getUserPhoneNumber(userId) {
+        const user = onlineUsers.get(userId);
+        if (user && user.phoneNumber) {
+          return user.phoneNumber;
+        }
+
+        if (mockUserProfiles[userId]) {
+          return mockUserProfiles[userId].phoneNumber;
+        }
+        return "+1234567890";
+      }
+
+      function getCurrentUserId() {
+        // Extract user ID from JWT token or use a default
+        // For demo purposes, return a fixed ID
+        const userId = "01K2MTX9R5BQAB4A650AHMJMZ6";
+        console.log("Current user ID:", userId);
+        return userId;
+      }
+
+      function getInitials(name) {
+        return name
+          .split(" ")
+          .map((n) => n[0])
+          .join("")
+          .toUpperCase()
+          .substring(0, 2);
+      }
+
+      function getLastMessage(userId) {
+        const messages = chatHistory.get(userId);
+        if (!messages || messages.length === 0) return null;
+
+        const lastMessage = messages[messages.length - 1];
+        return lastMessage.content.length > 30
+          ? lastMessage.content.substring(0, 30) + "..."
+          : lastMessage.content;
+      }
+
+      function formatTime(date) {
+        const now = new Date();
+        const diff = now - date;
+
+        if (diff < 60000) return "now";
+        if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+        if (diff < 86400000)
+          return date.toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+        return date.toLocaleDateString();
+      }
+
+      function formatFileSize(bytes) {
+        if (bytes === 0) return "0 Bytes";
+        const k = 1024;
+        const sizes = ["Bytes", "KB", "MB", "GB"];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
+      }
+
+      function escapeHtml(text) {
+        const map = {
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#039;",
+        };
+        return text.replace(/[&<>"']/g, (m) => map[m]);
+      }
+
+      // Initialize on page load
+      window.onload = function () {
+        console.log("WhatsApp-like chat interface loaded");
+
+        // Enable/disable send button based on input
+        const messageInput = document.getElementById("message-input");
+        messageInput.addEventListener("input", function () {
+          const sendButton = document.getElementById("send-button");
+          sendButton.disabled = !this.value.trim();
+
+          // Handle typing indicator
+          if (this.value.trim()) {
+            handleTypingStart();
+          } else {
+            handleTypingStop();
+          }
+        });
+
+        // Stop typing when user loses focus
+        messageInput.addEventListener("blur", function () {
+          handleTypingStop();
+        });
+      };
+    </script>
+  </body>
+</html>

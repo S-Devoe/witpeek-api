@@ -6,21 +6,91 @@ package db
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Querier interface {
+	// Chat Participants Management
+	AddChatParticipant(ctx context.Context, arg AddChatParticipantParams) (ChatParticipant, error)
+	CountChatMessages(ctx context.Context, chatID string) (int64, error)
+	CountChatParticipants(ctx context.Context, chatID string) (int64, error)
+	CountMessagesByType(ctx context.Context, arg CountMessagesByTypeParams) (int64, error)
+	// Chat Management Queries
+	CreateChat(ctx context.Context, arg CreateChatParams) (Chat, error)
+	// Message Management Queries
+	CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error)
+	// Message Status Queries
+	CreateMessageStatus(ctx context.Context, arg CreateMessageStatusParams) (MessageStatus, error)
+	// Create a personal chat (use with AddChatParticipant for both users)
+	CreatePersonalChat(ctx context.Context, arg CreatePersonalChatParams) (Chat, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (Token, error)
 	CreateUserPartial(ctx context.Context, arg CreateUserPartialParams) (User, error)
+	DeleteChat(ctx context.Context, id string) error
+	DeleteMessage(ctx context.Context, arg DeleteMessageParams) error
 	DeleteTokenByUserId(ctx context.Context, userID string) error
 	FollowUser(ctx context.Context, arg FollowUserParams) error
 	GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error)
+	GetChatByID(ctx context.Context, id string) (Chat, error)
+	GetChatMessages(ctx context.Context, arg GetChatMessagesParams) ([]GetChatMessagesRow, error)
+	// Cursor-based pagination using created_at
+	GetChatMessagesPaginated(ctx context.Context, arg GetChatMessagesPaginatedParams) ([]GetChatMessagesPaginatedRow, error)
+	GetChatParticipantIDs(ctx context.Context, chatID string) ([]string, error)
+	GetChatParticipants(ctx context.Context, chatID string) ([]GetChatParticipantsRow, error)
+	GetChatParticipantsByRole(ctx context.Context, arg GetChatParticipantsByRoleParams) ([]GetChatParticipantsByRoleRow, error)
+	GetChatWithParticipants(ctx context.Context, id string) (GetChatWithParticipantsRow, error)
+	GetChatsByType(ctx context.Context, type_ string) ([]Chat, error)
+	// Get all non-text messages (files, images, videos, audio)
+	GetFileMessages(ctx context.Context, arg GetFileMessagesParams) ([]GetFileMessagesRow, error)
+	GetLastMessage(ctx context.Context, chatID string) (GetLastMessageRow, error)
 	GetLatestTokenByUserID(ctx context.Context, arg GetLatestTokenByUserIDParams) (Token, error)
+	GetMessageByID(ctx context.Context, id string) (GetMessageByIDRow, error)
+	// Get delivery status for all participants of a message
+	GetMessageDeliveryStatus(ctx context.Context, messageID string) ([]GetMessageDeliveryStatusRow, error)
+	// Get all replies to a specific message
+	GetMessageReplies(ctx context.Context, replyToMessageID pgtype.Text) ([]GetMessageRepliesRow, error)
+	GetMessageStatus(ctx context.Context, messageID string) ([]GetMessageStatusRow, error)
+	// Get a message and all its replies
+	GetMessageThread(ctx context.Context, id string) ([]GetMessageThreadRow, error)
+	GetMessagesByType(ctx context.Context, arg GetMessagesByTypeParams) ([]GetMessagesByTypeRow, error)
+	// Advanced Queries
+	// Get messages with their status for a specific user
+	GetMessagesWithStatus(ctx context.Context, arg GetMessagesWithStatusParams) ([]GetMessagesWithStatusRow, error)
 	GetNearbyUsers(ctx context.Context, arg GetNearbyUsersParams) ([]GetNearbyUsersRow, error)
 	GetNearbyUsersCount(ctx context.Context, arg GetNearbyUsersCountParams) (int64, error)
+	// Personal Chat Queries
+	GetPersonalChatBetweenUsers(ctx context.Context, arg GetPersonalChatBetweenUsersParams) (Chat, error)
+	GetRecentChatsForUser(ctx context.Context, arg GetRecentChatsForUserParams) ([]GetRecentChatsForUserRow, error)
+	// Offline Message Delivery Queries
+	// Get messages that haven't been delivered to a user yet
+	GetUndeliveredMessages(ctx context.Context, userID string) ([]GetUndeliveredMessagesRow, error)
+	GetUndeliveredMessagesCount(ctx context.Context, userID string) (int64, error)
+	// Get unread messages for a user in specific chat
+	GetUnreadMessagesByChat(ctx context.Context, arg GetUnreadMessagesByChatParams) ([]GetUnreadMessagesByChatRow, error)
+	GetUnreadMessagesCount(ctx context.Context, arg GetUnreadMessagesCountParams) (int64, error)
+	GetUserActiveChats(ctx context.Context, userID string) ([]Chat, error)
 	GetUserByID(ctx context.Context, id string) (User, error)
 	GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg GetUserByIdOrEmailorFullPhoneNumberParams) (GetUserByIdOrEmailorFullPhoneNumberRow, error)
+	GetUserChatHistory(ctx context.Context, arg GetUserChatHistoryParams) ([]GetUserChatHistoryRow, error)
+	// Chat List Queries
+	GetUserChatsWithLastMessage(ctx context.Context, userID string) ([]GetUserChatsWithLastMessageRow, error)
+	GetUserMessageStatus(ctx context.Context, arg GetUserMessageStatusParams) (MessageState, error)
+	IsUserInChat(ctx context.Context, arg IsUserInChatParams) (bool, error)
+	// Mark messages as delivered for a specific user in a chat
+	MarkMessagesAsDelivered(ctx context.Context, arg MarkMessagesAsDeliveredParams) error
+	// Mark all undelivered messages as delivered when user comes online
+	MarkMessagesAsDeliveredForUser(ctx context.Context, userID string) error
+	// Mark messages as read for a specific user in a chat
+	MarkMessagesAsRead(ctx context.Context, arg MarkMessagesAsReadParams) error
+	MarkSpecificMessageAsRead(ctx context.Context, arg MarkSpecificMessageAsReadParams) (MessageStatus, error)
+	RemoveChatParticipant(ctx context.Context, arg RemoveChatParticipantParams) (ChatParticipant, error)
+	SearchFilesByName(ctx context.Context, arg SearchFilesByNameParams) ([]SearchFilesByNameRow, error)
+	SearchMessagesByContent(ctx context.Context, arg SearchMessagesByContentParams) ([]SearchMessagesByContentRow, error)
 	ToggleUserLocationEnabled(ctx context.Context, id string) error
 	UnfollowUser(ctx context.Context, arg UnfollowUserParams) error
+	UpdateChat(ctx context.Context, arg UpdateChatParams) (Chat, error)
+	UpdateMessage(ctx context.Context, arg UpdateMessageParams) (Message, error)
+	UpdateParticipantRole(ctx context.Context, arg UpdateParticipantRoleParams) (ChatParticipant, error)
 	UpdateUserLocation(ctx context.Context, arg UpdateUserLocationParams) error
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error)
 	VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (VerifyUserByPhoneNumberRow, error)
