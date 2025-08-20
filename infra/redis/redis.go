@@ -9,8 +9,9 @@ import (
 
 func NewRedisClient(cfg config.Config) (*redis.Client, error) {
 	client := redis.NewClient(&redis.Options{
-		Addr:     cfg.RedisHost + ":" + cfg.RedisPort,
+		Addr:     cfg.RedisAddress,
 		Password: cfg.RedisPassword,
+		Username: cfg.RedisUsername,
 		DB:       0, // use default DB
 	})
 

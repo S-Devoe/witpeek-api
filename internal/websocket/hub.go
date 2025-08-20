@@ -16,6 +16,7 @@ type Hub struct {
 	unregister    chan *Client
 	broadcast     chan Message
 	mu            sync.RWMutex // Mutex to protect the maps
+	wsServer      *WSServer    // Reference to WSServer for offline message handling
 }
 
 func NewHub() *Hub {
@@ -28,7 +29,13 @@ func NewHub() *Hub {
 		register:      make(chan *Client),
 		unregister:    make(chan *Client),
 		mu:            sync.RWMutex{},
+		wsServer:      nil, // Will be set later
 	}
+}
+
+// SetWSServer sets the WebSocket server reference for offline message handling
+func (h *Hub) SetWSServer(server *WSServer) {
+	h.wsServer = server
 }
 
 func (h *Hub) Run() {
@@ -90,8 +97,16 @@ func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
 		return // Personal messages must have a recipient
 	}
 
-	// Send to the recipient if they're online
-	h.SendToUser(*message.To, message)
+	// Check if recipient is online
+	isRecipientOnline := h.IsUserOnline(*message.To)
+
+	if isRecipientOnline {
+		// Send to the recipient if they're online
+		h.SendToUser(*message.To, message)
+	} else if h.wsServer != nil {
+		// Store message for offline delivery
+		h.wsServer.storeOfflineMessage(*message.To, message)
+	}
 
 	// Also send back to sender for confirmation (optional)
 	h.SendToUser(sender.UserID, message)
@@ -154,10 +169,75 @@ func (h *Hub) SendToRoom(roomID string, message Message) {
 	}
 }
 
+// BroadcastToAll sends a message to all connected clients
+func (h *Hub) BroadcastToAll(message Message) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	for client := range h.clients {
+		select {
+		case client.send <- message:
+		default:
+			close(client.send)
+			delete(h.clients, client)
+			if clientMap, exists := h.clientsByUser[client.UserID]; exists {
+				delete(clientMap, client)
+			}
+		}
+	}
+}
+
+// SendToUserDistributed sends a message to a user locally and via Redis
+func (s *WSServer) SendToUserDistributed(userID ulid.ULID, message Message) {
+	// Send locally first
+	s.Hub.SendToUser(userID, message)
+
+	// Publish to Redis if available
+	if s.Deps.RedisClient != nil {
+		broadcast := WSBroadcast{
+			Type:    "user",
+			UserID:  userID.String(),
+			Message: message,
+		}
+		PublishWS(s.Deps.RedisClient, broadcast)
+	}
+}
+
+// SendToRoomDistributed sends a message to a room locally and via Redis
+func (s *WSServer) SendToRoomDistributed(roomID string, message Message) {
+	// Send locally first
+	s.Hub.SendToRoom(roomID, message)
+
+	// Publish to Redis if available
+	if s.Deps.RedisClient != nil {
+		broadcast := WSBroadcast{
+			Type:    "room",
+			RoomID:  roomID,
+			Message: message,
+		}
+		PublishWS(s.Deps.RedisClient, broadcast)
+	}
+}
+
+// BroadcastToAllDistributed broadcasts a message to all clients locally and via Redis
+func (s *WSServer) BroadcastToAllDistributed(message Message) {
+	// Send locally first
+	s.Hub.BroadcastToAll(message)
+
+	// Publish to Redis if available
+	if s.Deps.RedisClient != nil {
+		broadcast := WSBroadcast{
+			Type:    "global",
+			Message: message,
+		}
+		PublishWS(s.Deps.RedisClient, broadcast)
+	}
+}
+
 // CreateRoom creates a new group chat room
-func (h *Hub) CreateRoom(roomID, name string, createdBy ulid.ULID, members []ulid.ULID) *Room {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func (s *WSServer) CreateRoom(roomID, name string, createdBy ulid.ULID, members []ulid.ULID) *Room {
+	s.Hub.mu.Lock()
+	defer s.Hub.mu.Unlock()
 
 	memberMap := make(map[ulid.ULID]struct{})
 	for _, member := range members {
@@ -177,16 +257,16 @@ func (h *Hub) CreateRoom(roomID, name string, createdBy ulid.ULID, members []uli
 		UpdatedAt: time.Now(),
 	}
 
-	h.rooms[roomID] = room
+	s.Hub.rooms[roomID] = room
 	return room
 }
 
 // JoinRoom adds a user to a room
-func (h *Hub) JoinRoom(roomID string, userID ulid.ULID) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func (s *WSServer) JoinRoom(roomID string, userID ulid.ULID) bool {
+	s.Hub.mu.Lock()
+	defer s.Hub.mu.Unlock()
 
-	room, exists := h.rooms[roomID]
+	room, exists := s.Hub.rooms[roomID]
 	if !exists {
 		return false
 	}
@@ -197,11 +277,11 @@ func (h *Hub) JoinRoom(roomID string, userID ulid.ULID) bool {
 }
 
 // LeaveRoom removes a user from a room
-func (h *Hub) LeaveRoom(roomID string, userID ulid.ULID) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func (s *WSServer) LeaveRoom(roomID string, userID ulid.ULID) bool {
+	s.Hub.mu.Lock()
+	defer s.Hub.mu.Unlock()
 
-	room, exists := h.rooms[roomID]
+	room, exists := s.Hub.rooms[roomID]
 	if !exists {
 		return false
 	}
@@ -212,9 +292,9 @@ func (h *Hub) LeaveRoom(roomID string, userID ulid.ULID) bool {
 }
 
 // CreatePersonalChat creates or gets a personal chat between two users
-func (h *Hub) CreatePersonalChat(user1, user2 ulid.ULID) string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func (s *WSServer) CreatePersonalChat(user1, user2 ulid.ULID) string {
+	s.Hub.mu.Lock()
+	defer s.Hub.mu.Unlock()
 
 	// Create a consistent chat ID regardless of parameter order
 	var chatID string
@@ -225,8 +305,8 @@ func (h *Hub) CreatePersonalChat(user1, user2 ulid.ULID) string {
 	}
 
 	// Check if chat already exists
-	if _, exists := h.personalChats[chatID]; !exists {
-		h.personalChats[chatID] = &PersonalChat{
+	if _, exists := s.Hub.personalChats[chatID]; !exists {
+		s.Hub.personalChats[chatID] = &PersonalChat{
 			ID:           chatID,
 			Participant1: user1,
 			Participant2: user2,
@@ -235,4 +315,60 @@ func (h *Hub) CreatePersonalChat(user1, user2 ulid.ULID) string {
 	}
 
 	return chatID
+}
+
+// IsUserOnline checks if a user is currently online (has any active connections)
+func (h *Hub) IsUserOnline(userID ulid.ULID) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	clients, exists := h.clientsByUser[userID]
+	return exists && len(clients) > 0
+}
+
+// GetOnlineUsers returns a list of all currently online user IDs
+func (h *Hub) GetOnlineUsers() []ulid.ULID {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	var onlineUsers []ulid.ULID
+	for userID, clients := range h.clientsByUser {
+		if len(clients) > 0 {
+			onlineUsers = append(onlineUsers, userID)
+		}
+	}
+	return onlineUsers
+}
+
+// GetUserConnectionCount returns the number of active connections for a user
+func (h *Hub) GetUserConnectionCount(userID ulid.ULID) int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	if clients, exists := h.clientsByUser[userID]; exists {
+		return len(clients)
+	}
+	return 0
+}
+
+// GetOnlineUserCount returns the total number of online users
+func (h *Hub) GetOnlineUserCount() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	count := 0
+	for _, clients := range h.clientsByUser {
+		if len(clients) > 0 {
+			count++
+		}
+	}
+	return count
+}
+
+// GetTotalConnectionCount returns the total number of active connections
+func (h *Hub) GetTotalConnectionCount() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	return len(h.clients)
 }

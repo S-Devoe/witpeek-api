@@ -256,7 +256,7 @@ const docTemplate = `{
             "get": {
                 "security": [
                     {
-                        "ApiKeyAuth": []
+                        "BearerAuth": []
                     }
                 ],
                 "description": "Fetches news articles related to theft or robbery",
@@ -267,6 +267,15 @@ const docTemplate = `{
                     "news"
                 ],
                 "summary": "Get News",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Country code to filter news articles(example: us, ng, ca)",
+                        "name": "country",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
                 "responses": {}
             }
         },

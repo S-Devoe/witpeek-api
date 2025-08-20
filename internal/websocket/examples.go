@@ -4,22 +4,44 @@ package ws
 // Add this to your router setup
 
 /*
+// Redis Setup (for distributed WebSocket across multiple servers):
+func setupRedis() *redis.Client {
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     "localhost:6379", // Redis server address
+		Password: "",               // No password
+		DB:       0,                // Default database
+	})
+	return rdb
+}
+
 // In your router/router.go or main setup:
 
 package main
 
 import (
 	"github.com/gofiber/fiber/v2"
+	"github.com/redis/go-redis/v9"
 	ws "github.com/witpeek/internal/websocket"
 )
 
-func setupWebSocketRoutes(app *fiber.App) {
+func setupWebSocketRoutes(app *fiber.App, rdb *redis.Client) {
 	// Create and start the WebSocket hub
 	hub := ws.NewHub()
+
+	// Set Redis client for distributed messaging (optional)
+	if rdb != nil {
+		hub.SetRedisClient(rdb)
+		// Start Redis subscriber for cross-server messaging
+		go ws.StartRedisSubscriber(hub, rdb)
+	}
+
 	go hub.Run() // Start the hub in a goroutine
 
+	// Create WebSocket server
+	wsServer := ws.NewWSServer(hub, nil) // Pass your dependencies
+
 	// WebSocket endpoint
-	app.Get("/ws", ws.HandleWebSocket(hub))
+	app.Get("/ws", wsServer.HandleWebSocket())
 
 	// Optional: REST endpoints for chat functionality
 	api := app.Group("/api/v1")

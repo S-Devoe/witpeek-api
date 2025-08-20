@@ -37,9 +37,9 @@ type Config struct {
 	CloudinaryAPISecret string `env:"CLOUDINARY_API_SECRET"`
 
 	// Redis
-	RedisHost     string `env:"REDIS_HOST"`
-	RedisPort     string `env:"REDIS_PORT"`
 	RedisPassword string `env:"REDIS_PASSWORD"`
+	RedisUsername string `env:"REDIS_USERNAME"`
+	RedisAddress  string `env:"REDIS_ADDRESS"`
 
 	// News API
 	NewsApiURL string `env:"NEWS_API_URL"`
@@ -77,8 +77,8 @@ func LoadConfig() Config {
 		CloudinaryCloudName: getEnv("CLOUDINARY_CLOUD_NAME", ""),
 		CloudinaryAPIKey:    getEnv("CLOUDINARY_API_KEY", ""),
 		// Redis configs
-		RedisHost:     getEnv("REDIS_HOST", ""),
-		RedisPort:     getEnv("REDIS_PORT", "6379"),
+		RedisAddress:  getEnv("REDIS_ADDRESS", ""),
+		RedisUsername: getEnv("REDIS_USERNAME", "default"),
 		RedisPassword: getEnv("REDIS_PASSWORD", ""),
 		// News API configs
 		NewsApiURL: getEnv("NEWS_API_URL", "https://newsdata.io/api/1/latest"),

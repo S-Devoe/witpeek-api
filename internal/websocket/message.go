@@ -14,8 +14,8 @@ const (
 	MessageTypeTyping      MessageType = "typing"
 	MessageTypeJoin        MessageType = "join"
 	MessageTypeLeave       MessageType = "leave"
-	MessageTypeUserOnline  MessageType = "user_online"
-	MessageTypeUserOffline MessageType = "user_offline"
+	MessageTypeUserOnline  MessageType = "userOnline"
+	MessageTypeUserOffline MessageType = "userOffline"
 	MessageTypeError       MessageType = "error"
 )
 
@@ -38,12 +38,12 @@ type FileAttachment struct {
 type Message struct {
 	ID        ulid.ULID       `json:"id"`
 	Type      MessageType     `json:"type"`
-	ChatType  ChatType        `json:"chat_type"`
+	ChatType  ChatType        `json:"chatType"`
 	Content   string          `json:"content,omitempty"` // Text content (optional for file messages)
 	File      *FileAttachment `json:"file,omitempty"`    // File attachment (for file messages)
 	From      ulid.ULID       `json:"from"`
-	To        *ulid.ULID      `json:"to,omitempty"`      // For personal chats
-	RoomID    *string         `json:"room_id,omitempty"` // For group chats
+	To        *ulid.ULID      `json:"to,omitempty"`     // For personal chats
+	RoomID    *string         `json:"roomId,omitempty"` // For group chats
 	Timestamp time.Time       `json:"timestamp"`
 	Metadata  interface{}     `json:"metadata,omitempty"` // For extra data like typing indicators
 }
@@ -55,9 +55,9 @@ type Room struct {
 	Type      ChatType               `json:"type"`
 	Members   map[ulid.ULID]struct{} `json:"members"`
 	Clients   map[*Client]struct{}   `json:"-"`
-	CreatedBy ulid.ULID              `json:"created_by"`
-	CreatedAt time.Time              `json:"created_at"`
-	UpdatedAt time.Time              `json:"updated_at"`
+	CreatedBy ulid.ULID              `json:"createdBy"`
+	CreatedAt time.Time              `json:"createdAt"`
+	UpdatedAt time.Time              `json:"updatedAt"`
 }
 
 // PersonalChat represents a one-on-one chat
@@ -65,5 +65,5 @@ type PersonalChat struct {
 	ID           string    `json:"id"`
 	Participant1 ulid.ULID `json:"participant1"`
 	Participant2 ulid.ULID `json:"participant2"`
-	CreatedAt    time.Time `json:"created_at"`
+	CreatedAt    time.Time `json:"createdAt"`
 }

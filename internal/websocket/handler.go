@@ -1,67 +1,82 @@
 package ws
 
 import (
+	"context"
+	"encoding/json"
 	"log"
-	"net/http"
 	"time"
 
+	"github.com/gofiber/contrib/websocket"
 	"github.com/gofiber/fiber/v2"
-	"github.com/gofiber/fiber/v2/middleware/adaptor"
-	"github.com/gorilla/websocket"
 	"github.com/oklog/ulid"
+	"github.com/witpeek/internal/deps"
 )
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool {
-		return true // Allow connections from any origin in development
-	},
+type WSServer struct {
+	Deps *deps.Dependencies
+	Hub  *Hub
+}
+
+func NewWSServer(h *Hub, deps *deps.Dependencies) *WSServer {
+	return &WSServer{
+		Hub:  h,
+		Deps: deps,
+	}
 }
 
 // HandleWebSocket upgrades HTTP connection to WebSocket and manages client
-func HandleWebSocket(hub *Hub) fiber.Handler {
-	return adaptor.HTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Get user ID from query params
-		userIDStr := r.URL.Query().Get("user_id")
-		if userIDStr == "" {
-			http.Error(w, "Missing user_id parameter", http.StatusBadRequest)
+func (s *WSServer) HandleWebSocket() fiber.Handler {
+	return websocket.New(func(c *websocket.Conn) {
+		// Get token from query parameter
+		tokenStr := c.Query("token")
+		if tokenStr == "" {
+			log.Printf("Missing token parameter in WebSocket request")
+			c.WriteMessage(websocket.TextMessage, []byte(`{"error":"Missing token parameter","code":"MISSING_TOKEN"}`))
 			return
 		}
 
-		userID, err := ulid.Parse(userIDStr)
+		log.Printf("Verifying token for WebSocket connection")
+		payload, err := s.Deps.TokenMaker.VerifyToken(tokenStr)
 		if err != nil {
-			http.Error(w, "Invalid user_id format", http.StatusBadRequest)
+			log.Printf("Token verification failed: %v", err)
+			c.WriteMessage(websocket.TextMessage, []byte(`{"error":"Invalid or expired token","code":"INVALID_TOKEN","details":"`+err.Error()+`"}`))
 			return
 		}
 
-		// Upgrade connection to WebSocket
-		conn, err := upgrader.Upgrade(w, r, nil)
+		userID, err := ulid.Parse(payload.Sub)
 		if err != nil {
-			log.Printf("WebSocket upgrade failed: %v", err)
+			log.Printf("Invalid user ID format: %v", err)
+			c.WriteMessage(websocket.TextMessage, []byte(`{"error":"Invalid user ID format","code":"INVALID_USER_ID","details":"`+err.Error()+`"}`))
 			return
 		}
+
+		log.Printf("WebSocket connection authenticated for user: %s", userID)
 
 		// Create new client
-		client := NewClient(userID, hub, conn)
+		client := NewClient(userID, s.Hub, c)
 
 		// Register client with hub
-		hub.register <- client
+		s.Hub.register <- client
 
 		// Notify that user is online
-		hub.NotifyUserOnline(userID)
+		s.NotifyUserOnline(userID)
+
+		// Deliver any offline messages
+		s.deliverOfflineMessages(userID)
 
 		// Start pumps in separate goroutines
 		go client.writePump()
-		client.readPump(hub) // This blocks until connection closes
+		client.readPump(s.Hub) // This blocks until connection closes
 
 		// Notify that user is offline when connection closes
-		hub.NotifyUserOffline(userID)
-	}))
+		s.NotifyUserOffline(userID)
+	})
 }
 
 // Example usage functions
 
 // SendPersonalMessage sends a direct message between two users
-func (h *Hub) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content string) {
+func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content string) {
 	message := Message{
 		Type:      MessageTypeChat,
 		ChatType:  ChatTypePersonal,
@@ -73,12 +88,23 @@ func (h *Hub) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content string
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	h.SendToUser(toUserID, message)
-	h.SendToUser(fromUserID, message) // Send back to sender for confirmation
+	// Check if recipient is online
+	isRecipientOnline := s.Hub.IsUserOnline(toUserID)
+
+	if isRecipientOnline {
+		// User is online, send via WebSocket
+		s.SendToUserDistributed(toUserID, message)
+	} else {
+		// User is offline, store message in Redis/database for later delivery
+		s.storeOfflineMessage(toUserID, message)
+	}
+
+	// Always send back to sender for confirmation
+	s.Hub.SendToUser(fromUserID, message)
 }
 
 // SendPersonalFileMessage sends a file message between two users
-func (h *Hub) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file FileAttachment, caption string) {
+func (s *WSServer) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file FileAttachment, caption string) {
 	message := Message{
 		Type:      MessageTypeFile,
 		ChatType:  ChatTypePersonal,
@@ -91,12 +117,12 @@ func (h *Hub) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file FileA
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	h.SendToUser(toUserID, message)
-	h.SendToUser(fromUserID, message) // Send back to sender for confirmation
+	s.Hub.SendToUser(toUserID, message)
+	s.Hub.SendToUser(fromUserID, message) // Send back to sender for confirmation
 }
 
 // SendGroupMessage sends a message to a group chat room
-func (h *Hub) SendGroupMessage(fromUserID ulid.ULID, roomID, content string) {
+func (s *WSServer) SendGroupMessage(fromUserID ulid.ULID, roomID, content string) {
 	message := Message{
 		Type:      MessageTypeChat,
 		ChatType:  ChatTypeGroup,
@@ -108,11 +134,11 @@ func (h *Hub) SendGroupMessage(fromUserID ulid.ULID, roomID, content string) {
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	h.SendToRoom(roomID, message)
+	s.Hub.SendToRoom(roomID, message)
 }
 
 // SendGroupFileMessage sends a file message to a group chat room
-func (h *Hub) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, file FileAttachment, caption string) {
+func (s *WSServer) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, file FileAttachment, caption string) {
 	message := Message{
 		Type:      MessageTypeFile,
 		ChatType:  ChatTypeGroup,
@@ -125,11 +151,11 @@ func (h *Hub) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, file Fil
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	h.SendToRoom(roomID, message)
+	s.Hub.SendToRoom(roomID, message)
 }
 
 // NotifyUserOnline sends online status to all user's contacts
-func (h *Hub) NotifyUserOnline(userID ulid.ULID) {
+func (s *WSServer) NotifyUserOnline(userID ulid.ULID) {
 	message := Message{
 		Type:      MessageTypeUserOnline,
 		From:      userID,
@@ -140,11 +166,11 @@ func (h *Hub) NotifyUserOnline(userID ulid.ULID) {
 
 	// You might want to implement a friends/contacts system
 	// For now, this broadcasts to all connected clients
-	h.broadcast <- message
+	s.Hub.broadcast <- message
 }
 
 // NotifyUserOffline sends offline status when user disconnects
-func (h *Hub) NotifyUserOffline(userID ulid.ULID) {
+func (s *WSServer) NotifyUserOffline(userID ulid.ULID) {
 	message := Message{
 		Type:      MessageTypeUserOffline,
 		From:      userID,
@@ -153,5 +179,70 @@ func (h *Hub) NotifyUserOffline(userID ulid.ULID) {
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	h.broadcast <- message
+	s.Hub.broadcast <- message
+}
+
+// storeOfflineMessage stores a message for offline users using Redis
+func (s *WSServer) storeOfflineMessage(userID ulid.ULID, message Message) {
+	if s.Deps.RedisClient == nil {
+		log.Printf("Redis not available, cannot store offline message for user %s", userID)
+		return
+	}
+
+	// Store message in Redis with user-specific key
+	key := "offline_messages:" + userID.String()
+	messageData, err := json.Marshal(message)
+	if err != nil {
+		log.Printf("Failed to marshal message for offline storage: %v", err)
+		return
+	}
+
+	// Add message to Redis list (LPUSH for newest first)
+	err = s.Deps.RedisClient.LPush(context.Background(), key, messageData).Err()
+	if err != nil {
+		log.Printf("Failed to store offline message in Redis: %v", err)
+		return
+	}
+
+	// Set expiration for offline messages (7 days)
+	s.Deps.RedisClient.Expire(context.Background(), key, 7*24*time.Hour)
+
+	log.Printf("Stored offline message for user %s", userID)
+}
+
+// deliverOfflineMessages delivers stored offline messages when user comes online
+func (s *WSServer) deliverOfflineMessages(userID ulid.ULID) {
+	if s.Deps.RedisClient == nil {
+		return
+	}
+
+	key := "offline_messages:" + userID.String()
+
+	// Get all offline messages for this user
+	messages, err := s.Deps.RedisClient.LRange(context.Background(), key, 0, -1).Result()
+	if err != nil {
+		log.Printf("Failed to retrieve offline messages for user %s: %v", userID, err)
+		return
+	}
+
+	if len(messages) == 0 {
+		return
+	}
+
+	log.Printf("Delivering %d offline messages to user %s", len(messages), userID)
+
+	// Deliver messages in reverse order (oldest first)
+	for i := len(messages) - 1; i >= 0; i-- {
+		var message Message
+		if err := json.Unmarshal([]byte(messages[i]), &message); err != nil {
+			log.Printf("Failed to unmarshal offline message: %v", err)
+			continue
+		}
+
+		// Send the offline message to the now-online user
+		s.Hub.SendToUser(userID, message)
+	}
+
+	// Clear delivered messages from Redis
+	s.Deps.RedisClient.Del(context.Background(), key)
 }

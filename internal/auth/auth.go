@@ -138,16 +138,16 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 		})
 		return responses.RateLimitExceeded(ctx, err.Error())
 	}
-	// fmt.Printf("Generated OTP: %s for user %s", token.Plaintext, existingUser.ID)
+	fmt.Printf("Generated OTP: %s for user %s", token.Plaintext, existingUser.ID)
 
-	twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
-	if twilioErr != nil {
-		h.Deps.Logger.PrintError(twilioErr, map[string]string{
-			"error":   twilioErr.Error(),
-			"message": "error sending OTP via Twilio",
-		})
-		return responses.ServerError(ctx, twilioErr)
-	}
+	// twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
+	// if twilioErr != nil {
+	// 	h.Deps.Logger.PrintError(twilioErr, map[string]string{
+	// 		"error":   twilioErr.Error(),
+	// 		"message": "error sending OTP via Twilio",
+	// 	})
+	// 	return responses.ServerError(ctx, twilioErr)
+	// }
 
 	return responses.OKResponse(ctx,
 		&RequestLoginOtpResponse{

@@ -346,11 +346,17 @@ paths:
   /news:
     get:
       description: Fetches news articles related to theft or robbery
+      parameters:
+      - description: 'Country code to filter news articles(example: us, ng, ca)'
+        in: query
+        name: country
+        required: true
+        type: string
       produces:
       - application/json
       responses: {}
       security:
-      - ApiKeyAuth: []
+      - BearerAuth: []
       summary: Get News
       tags:
       - news
