@@ -30,12 +30,13 @@ const (
 )
 
 type Client struct {
-	ID     ulid.ULID // Add client ID
-	hub    *Hub
-	conn   *websocket.Conn
-	send   chan Message
-	UserID ulid.ULID
-	rooms  map[string]struct{} // Track which rooms client is in
+	ID         ulid.ULID // Add client ID
+	hub        *Hub
+	conn       *websocket.Conn
+	send       chan Message
+	UserID     ulid.ULID
+	rooms      map[string]struct{} // Track which rooms client is in
+	activeChat string              // Track which chat user is currently viewing
 }
 
 // NewClient creates a new client

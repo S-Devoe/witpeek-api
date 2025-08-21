@@ -315,4 +315,98 @@ async function uploadAndSendFile(toUserId, file, caption = '') {
     }
 }
 
+// PAGINATION EXAMPLES
+// ====================
+
+// Get paginated chat messages (default limit: 50)
+function getMessagesHistory(chatId, cursor = "") {
+    const messageRequest = {
+        type: "get_messages",
+        metadata: {
+            chat_id: chatId,
+            cursor: cursor,      // Empty for first page, use returned nextCursor for next page
+            limit: 50           // Optional, defaults to 50 if not provided or 0
+        }
+    };
+
+    ws.send(JSON.stringify(messageRequest));
+}
+
+// Get paginated file messages only
+function getFileMessagesHistory(chatId, cursor = "") {
+    const fileRequest = {
+        type: "get_file_messages",
+        metadata: {
+            chat_id: chatId,
+            cursor: cursor,
+            limit: 25           // Custom limit for files (default 50)
+        }
+    };
+
+    ws.send(JSON.stringify(fileRequest));
+}
+
+// Handle pagination responses
+ws.onmessage = function(event) {
+    const message = JSON.parse(event.data);
+
+    switch(message.type) {
+        case "messages_result":
+            const result = message.metadata;
+            console.log("Messages:", result.messages);
+            console.log("Has more:", result.has_more);
+
+            // Load next page if available
+            if (result.has_more) {
+                console.log("Next cursor:", result.next_cursor);
+                // Use result.next_cursor to load next page
+                // getMessagesHistory(chatId, result.next_cursor);
+            }
+            break;
+
+        case "chat":
+        case "file":
+            // Handle real-time messages as before
+            console.log("New message:", message);
+            break;
+    }
+};
+
+// Example: Load chat history on page load
+function initializeChatHistory(chatId) {
+    // Load first page of general messages
+    getMessagesHistory(chatId);
+
+    // Optionally load first page of files separately
+    getFileMessagesHistory(chatId);
+}
+
+// Example: Infinite scroll implementation
+let isLoadingMore = false;
+let nextMessageCursor = "";
+
+function loadMoreMessages(chatId) {
+    if (isLoadingMore || !nextMessageCursor) return;
+
+    isLoadingMore = true;
+    getMessagesHistory(chatId, nextMessageCursor);
+}
+
+// Update cursor when receiving results
+function handleMessagesResult(result) {
+    isLoadingMore = false;
+
+    // Append messages to your UI
+    result.messages.forEach(msg => {
+        appendMessageToUI(msg);
+    });
+
+    // Update cursor for next load
+    if (result.has_more) {
+        nextMessageCursor = result.next_cursor;
+    } else {
+        nextMessageCursor = ""; // No more messages
+    }
+}
+
 */

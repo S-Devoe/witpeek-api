@@ -32,15 +32,18 @@ type Querier interface {
 	FollowUser(ctx context.Context, arg FollowUserParams) error
 	GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error)
 	GetChatByID(ctx context.Context, id string) (Chat, error)
+	// Cursor-based pagination for chat messages using ULID (loads older messages when scrolling up)
+	// Usage:
+	//   - Initial load (latest messages): cursor = null or empty string, limit = 20
+	//   - Load older messages: cursor = oldest_message_id_from_previous_batch, limit = 20
+	// Returns messages in DESC order (newest first), so reverse in client if needed
 	GetChatMessages(ctx context.Context, arg GetChatMessagesParams) ([]GetChatMessagesRow, error)
-	// Cursor-based pagination using created_at
-	GetChatMessagesPaginated(ctx context.Context, arg GetChatMessagesPaginatedParams) ([]GetChatMessagesPaginatedRow, error)
 	GetChatParticipantIDs(ctx context.Context, chatID string) ([]string, error)
 	GetChatParticipants(ctx context.Context, chatID string) ([]GetChatParticipantsRow, error)
 	GetChatParticipantsByRole(ctx context.Context, arg GetChatParticipantsByRoleParams) ([]GetChatParticipantsByRoleRow, error)
 	GetChatWithParticipants(ctx context.Context, id string) (GetChatWithParticipantsRow, error)
 	GetChatsByType(ctx context.Context, type_ string) ([]Chat, error)
-	// Get all non-text messages (files, images, videos, audio)
+	// Get all non-text messages (files, images, videos, audio) with cursor pagination
 	GetFileMessages(ctx context.Context, arg GetFileMessagesParams) ([]GetFileMessagesRow, error)
 	GetLastMessage(ctx context.Context, chatID string) (GetLastMessageRow, error)
 	GetLatestTokenByUserID(ctx context.Context, arg GetLatestTokenByUserIDParams) (Token, error)

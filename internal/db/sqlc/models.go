@@ -13,6 +13,63 @@ import (
 	"github.com/witpeek/internal/types"
 )
 
+type MType string
+
+const (
+	MTypeText  MType = "text"
+	MTypeFile  MType = "file"
+	MTypeImage MType = "image"
+	MTypeVideo MType = "video"
+	MTypeAudio MType = "audio"
+)
+
+func (e *MType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MType(s)
+	case string:
+		*e = MType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MType: %T", src)
+	}
+	return nil
+}
+
+type NullMType struct {
+	MType MType `json:"mType"`
+	Valid bool  `json:"valid"` // Valid is true if MType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMType) Scan(value interface{}) error {
+	if value == nil {
+		ns.MType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MType), nil
+}
+
+func (e MType) Valid() bool {
+	switch e {
+	case MTypeText,
+		MTypeFile,
+		MTypeImage,
+		MTypeVideo,
+		MTypeAudio:
+		return true
+	}
+	return false
+}
+
 type MessageState string
 
 const (
@@ -66,63 +123,6 @@ func (e MessageState) Valid() bool {
 	return false
 }
 
-type MessageType string
-
-const (
-	MessageTypeText  MessageType = "text"
-	MessageTypeFile  MessageType = "file"
-	MessageTypeImage MessageType = "image"
-	MessageTypeVideo MessageType = "video"
-	MessageTypeAudio MessageType = "audio"
-)
-
-func (e *MessageType) Scan(src interface{}) error {
-	switch s := src.(type) {
-	case []byte:
-		*e = MessageType(s)
-	case string:
-		*e = MessageType(s)
-	default:
-		return fmt.Errorf("unsupported scan type for MessageType: %T", src)
-	}
-	return nil
-}
-
-type NullMessageType struct {
-	MessageType MessageType `json:"messageType"`
-	Valid       bool        `json:"valid"` // Valid is true if MessageType is not NULL
-}
-
-// Scan implements the Scanner interface.
-func (ns *NullMessageType) Scan(value interface{}) error {
-	if value == nil {
-		ns.MessageType, ns.Valid = "", false
-		return nil
-	}
-	ns.Valid = true
-	return ns.MessageType.Scan(value)
-}
-
-// Value implements the driver Valuer interface.
-func (ns NullMessageType) Value() (driver.Value, error) {
-	if !ns.Valid {
-		return nil, nil
-	}
-	return string(ns.MessageType), nil
-}
-
-func (e MessageType) Valid() bool {
-	switch e {
-	case MessageTypeText,
-		MessageTypeFile,
-		MessageTypeImage,
-		MessageTypeVideo,
-		MessageTypeAudio:
-		return true
-	}
-	return false
-}
-
 type Chat struct {
 	ID          string      `json:"id"`
 	Type        string      `json:"type"`
@@ -156,7 +156,7 @@ type Message struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`

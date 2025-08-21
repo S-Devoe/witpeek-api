@@ -76,6 +76,7 @@ func LoadConfig() Config {
 		// Cloudinary configs
 		CloudinaryCloudName: getEnv("CLOUDINARY_CLOUD_NAME", ""),
 		CloudinaryAPIKey:    getEnv("CLOUDINARY_API_KEY", ""),
+		CloudinaryAPISecret: getEnv("CLOUDINARY_API_SECRET", ""),
 		// Redis configs
 		RedisAddress:  getEnv("REDIS_ADDRESS", ""),
 		RedisUsername: getEnv("REDIS_USERNAME", "default"),

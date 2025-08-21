@@ -81,38 +81,109 @@ func (h *Hub) Run() {
 	}
 }
 
-// HandleMessage routes messages based on chat type
+// HandleMessage routes messages based on chat type and saves to database
 func (h *Hub) HandleMessage(message Message, sender *Client) {
-	switch message.ChatType {
-	case ChatTypePersonal:
-		h.handlePersonalMessage(message, sender)
-	case ChatTypeGroup:
-		h.handleGroupMessage(message, sender)
+	if h.wsServer == nil {
+		return // No WSServer reference, can't save to database
+	}
+
+	switch message.Type {
+	case MessageTypeChatFocus:
+		// Handle user focusing on a chat
+		if message.RoomID != nil {
+			sender.activeChat = *message.RoomID
+			// Auto-mark messages as read when user focuses on chat
+			h.wsServer.HandleMarkMessagesAsRead(sender.UserID, *message.RoomID)
+		}
+	case MessageTypeChatBlur:
+		// Handle user leaving/unfocusing a chat
+		sender.activeChat = ""
+	case MessageTypeMarkAsRead:
+		// Handle explicit mark as read requests
+		if message.RoomID != nil {
+			h.wsServer.HandleMarkMessagesAsRead(sender.UserID, *message.RoomID)
+		}
+	case MessageTypeStatusUpdate:
+		// Handle read status updates
+		if message.Content == "read" && message.RoomID != nil {
+			h.wsServer.HandleMarkMessagesAsRead(sender.UserID, *message.RoomID)
+		}
+	case MessageTypeTypingStart, MessageTypeTypingStop:
+		// Handle typing indicators
+		if message.RoomID != nil {
+			isTyping := message.Type == MessageTypeTypingStart
+			h.wsServer.HandleTypingIndicator(sender.UserID, *message.RoomID, isTyping)
+		}
+	case MessageTypeGetMessages:
+		// Handle pagination requests for messages
+		if message.Metadata != nil {
+			if request, ok := message.Metadata.(GetMessagesRequest); ok {
+				h.wsServer.HandleGetMessages(sender.UserID, request)
+			} else if requestMap, ok := message.Metadata.(map[string]interface{}); ok {
+				// Handle case where metadata comes as map (from JSON)
+				request := GetMessagesRequest{
+					ChatID: requestMap["chat_id"].(string),
+					Cursor: requestMap["cursor"].(string),
+					Limit:  int32(requestMap["limit"].(float64)),
+				}
+				h.wsServer.HandleGetMessages(sender.UserID, request)
+			}
+		}
+	case MessageTypeGetFileMessages:
+		// Handle pagination requests for file messages
+		if message.Metadata != nil {
+			if request, ok := message.Metadata.(GetFileMessagesRequest); ok {
+				h.wsServer.HandleGetFileMessages(sender.UserID, request)
+			} else if requestMap, ok := message.Metadata.(map[string]interface{}); ok {
+				// Handle case where metadata comes as map (from JSON)
+				request := GetFileMessagesRequest{
+					ChatID: requestMap["chat_id"].(string),
+					Cursor: requestMap["cursor"].(string),
+					Limit:  int32(requestMap["limit"].(float64)),
+				}
+				h.wsServer.HandleGetFileMessages(sender.UserID, request)
+			}
+		}
+	case MessageTypeChat, MessageTypeFile:
+		// Handle regular chat messages
+		switch message.ChatType {
+		case ChatTypePersonal:
+			h.handlePersonalMessage(message, sender)
+		case ChatTypeGroup:
+			h.handleGroupMessage(message, sender)
+		}
 	}
 }
 
-// handlePersonalMessage handles one-on-one chat messages
+// handlePersonalMessage handles one-on-one chat messages with database integration
 func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
 	if message.To == nil {
 		return // Personal messages must have a recipient
 	}
 
-	// Check if recipient is online
-	isRecipientOnline := h.IsUserOnline(*message.To)
-
-	if isRecipientOnline {
-		// Send to the recipient if they're online
-		h.SendToUser(*message.To, message)
-	} else if h.wsServer != nil {
-		// Store message for offline delivery
-		h.wsServer.storeOfflineMessage(*message.To, message)
+	// Use WSServer to send the message (which handles database saving)
+	var err error
+	if message.Type == MessageTypeFile && message.File != nil {
+		err = h.wsServer.SendPersonalFileMessage(sender.UserID, *message.To, *message.File, message.Content)
+	} else {
+		err = h.wsServer.SendPersonalMessage(sender.UserID, *message.To, message.Content)
 	}
 
-	// Also send back to sender for confirmation (optional)
-	h.SendToUser(sender.UserID, message)
+	if err != nil {
+		// Send error back to sender
+		errorMsg := Message{
+			Type:      MessageTypeError,
+			Content:   "Failed to send message: " + err.Error(),
+			From:      sender.UserID,
+			Timestamp: message.Timestamp,
+		}
+		errorMsgID, _ := ulid.New(ulid.Now(), nil)
+		errorMsg.ID = errorMsgID
+		h.SendToUser(sender.UserID, errorMsg)
+	}
 }
 
-// handleGroupMessage handles group chat messages
+// handleGroupMessage handles group chat messages with database integration
 func (h *Hub) handleGroupMessage(message Message, sender *Client) {
 	if message.RoomID == nil {
 		return // Group messages must have a room ID
@@ -131,8 +202,26 @@ func (h *Hub) handleGroupMessage(message Message, sender *Client) {
 		return // Sender is not a member of this room
 	}
 
-	// Send message to all room members
-	h.SendToRoom(*message.RoomID, message)
+	// Use WSServer to send the group message (which handles database saving)
+	var err error
+	if message.Type == MessageTypeFile && message.File != nil {
+		err = h.wsServer.SendGroupFileMessage(sender.UserID, *message.RoomID, *message.File, message.Content)
+	} else {
+		err = h.wsServer.SendGroupMessage(sender.UserID, *message.RoomID, message.Content)
+	}
+
+	if err != nil {
+		// Send error back to sender
+		errorMsg := Message{
+			Type:      MessageTypeError,
+			Content:   "Failed to send group message: " + err.Error(),
+			From:      sender.UserID,
+			Timestamp: message.Timestamp,
+		}
+		errorMsgID, _ := ulid.New(ulid.Now(), nil)
+		errorMsg.ID = errorMsgID
+		h.SendToUser(sender.UserID, errorMsg)
+	}
 }
 
 // SendToUser sends a message to a specific user (all their connected clients)
@@ -371,4 +460,19 @@ func (h *Hub) GetTotalConnectionCount() int {
 	defer h.mu.RUnlock()
 
 	return len(h.clients)
+}
+
+// IsUserActivelyViewingChat checks if a user is currently viewing a specific chat
+func (h *Hub) IsUserActivelyViewingChat(userID ulid.ULID, chatID string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	if clients, exists := h.clientsByUser[userID]; exists {
+		for client := range clients {
+			if client.activeChat == chatID {
+				return true
+			}
+		}
+	}
+	return false
 }
