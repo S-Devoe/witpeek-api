@@ -71,14 +71,14 @@ BEFORE UPDATE ON chat_participants
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- Messages
-CREATE TYPE message_type AS ENUM ('text','file','image','video','audio');
+CREATE TYPE m_type AS ENUM ('text','file','image','video','audio');
 
 CREATE TABLE messages (
   id           CHAR(26) PRIMARY KEY NOT NULL,
   chat_id      CHAR(26) NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
   sender_id    CHAR(26) NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   content      TEXT, -- may be NULL for non-text messages
-  mtype        message_type NOT NULL DEFAULT 'text',
+  message_type        m_type NOT NULL DEFAULT 'text',
   file_data    JSONB, -- details for non-text messages
   reply_to_message_id CHAR(26) REFERENCES messages(id) ON DELETE SET NULL,
   is_edited    BOOLEAN NOT NULL DEFAULT FALSE,
@@ -88,11 +88,11 @@ CREATE TABLE messages (
   CONSTRAINT messages_id_ulid_chk CHECK (is_ulid(id)),
   CONSTRAINT messages_chat_ulid_chk CHECK (is_ulid(chat_id)),
   CONSTRAINT messages_sender_ulid_chk CHECK (is_ulid(sender_id)),
-  -- Consistency between content/file_data and mtype
+  -- Consistency between content/file_data and message_type
   CONSTRAINT messages_payload_chk CHECK (
-    (mtype = 'text'  AND content IS NOT NULL AND file_data IS NULL)
+    (message_type = 'text'  AND content IS NOT NULL AND file_data IS NULL)
     OR
-    (mtype <> 'text' AND file_data IS NOT NULL)
+    (message_type <> 'text' AND file_data IS NOT NULL)
   )
 );
 CREATE INDEX idx_messages_chat_time   ON messages(chat_id, created_at DESC);

@@ -209,6 +209,21 @@
         margin-bottom: 4px;
       }
 
+      .unread-badge {
+        background: #25d366;
+        color: white;
+        border-radius: 10px;
+        min-width: 20px;
+        height: 20px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 500;
+        padding: 0 6px;
+        margin-top: 2px;
+      }
+
       .status-indicator {
         width: 12px;
         height: 12px;
@@ -497,6 +512,25 @@
         cursor: not-allowed;
       }
 
+      .file-upload-button {
+        width: 45px;
+        height: 45px;
+        border-radius: 50%;
+        background: #667781;
+        border: none;
+        color: white;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.1s ease;
+        margin-right: 8px;
+      }
+
+      .file-upload-button:hover {
+        background: #4a5568;
+      }
+
       .welcome-screen {
         display: flex;
         flex-direction: column;
@@ -578,6 +612,50 @@
       .chat-list::-webkit-scrollbar-thumb:hover,
       .messages-container::-webkit-scrollbar-thumb:hover {
         background: #a1a1a1;
+      }
+
+      /* File message styles */
+      .file-message {
+        border: 1px solid #e0e0e0;
+        border-radius: 8px;
+        padding: 10px;
+        margin: 5px 0;
+        background-color: #f8f9fa;
+        max-width: 300px;
+      }
+
+      .file-image-preview {
+        max-width: 200px;
+        max-height: 200px;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: transform 0.2s;
+      }
+
+      .file-image-preview:hover {
+        transform: scale(1.05);
+      }
+
+      .file-info {
+        margin-top: 8px;
+        font-size: 0.9em;
+        color: #666;
+      }
+
+      .file-link {
+        color: #007bff;
+        text-decoration: none;
+        font-weight: 500;
+      }
+
+      .file-link:hover {
+        text-decoration: underline;
+      }
+
+      .file-details {
+        font-size: 0.8em;
+        color: #888;
+        margin-top: 4px;
       }
     </style>
   </head>
@@ -679,6 +757,50 @@
           class="messages-container"
           style="display: none"
         >
+          <!-- Load More Messages Button -->
+          <div
+            id="load-more-container"
+            style="
+              display: none;
+              padding: 10px;
+              text-align: center;
+              border-bottom: 1px solid #e9edef;
+            "
+          >
+            <button
+              id="load-more-btn"
+              onclick="loadMoreMessages()"
+              style="
+                background: #00a884;
+                color: white;
+                border: none;
+                padding: 8px 16px;
+                border-radius: 18px;
+                cursor: pointer;
+                font-size: 14px;
+                font-weight: 500;
+              "
+            >
+              Load Older Messages
+            </button>
+            <button
+              id="load-files-btn"
+              onclick="loadFileMessages()"
+              style="
+                background: #0084ff;
+                color: white;
+                border: none;
+                padding: 8px 16px;
+                border-radius: 18px;
+                cursor: pointer;
+                font-size: 14px;
+                font-weight: 500;
+                margin-left: 8px;
+              "
+            >
+              Load Files
+            </button>
+          </div>
           <!-- Messages will be populated here -->
         </div>
 
@@ -704,6 +826,32 @@
             rows="1"
             onkeypress="handleMessageKeyPress(event)"
           ></textarea>
+
+          <!-- File Upload Button -->
+          <button
+            id="file-upload-button"
+            class="file-upload-button"
+            onclick="triggerFileUpload()"
+            title="Send file"
+            type="button"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+              <path
+                d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z"
+              />
+            </svg>
+          </button>
+
+          <!-- Hidden File Input -->
+          <input
+            id="file-input"
+            type="file"
+            style="display: none"
+            onchange="handleFileSelect(event)"
+            accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt"
+            multiple="false"
+          />
+
           <button
             id="send-button"
             class="send-button"
@@ -730,10 +878,17 @@
       let chatHistory = new Map(); // Store chat history for each user
       let userProfiles = new Map(); // Store user profile information
 
+      // Pagination state
+      let paginationState = new Map(); // Track pagination cursors for each chat
+      let isLoadingHistory = false; // Prevent concurrent loads
+
       // Typing indicator state
       let typingUsers = new Map(); // Track who is typing
       let typingTimeout = null; // Timeout for stopping typing indicator
       let isTyping = false; // Track if current user is typing
+
+      // Window focus state
+      let isWindowFocused = true; // Track if window is focused
 
       // Mock user profiles for demo - in real app, fetch from API
       //   const mockUserProfiles = {
@@ -772,8 +927,10 @@
             updateConnectionStatus("connected", "Connected");
             console.log("Connected to WebSocket server");
 
-            // Request initial user list
-            loadOnlineUsers();
+            // Load existing chats from database
+            setTimeout(() => {
+              loadExistingChats();
+            }, 1000); // Small delay to ensure connection is stable
           };
 
           ws.onmessage = function (event) {
@@ -848,11 +1005,29 @@
           case "file":
             handleFileMessage(message);
             break;
-          case "typing":
-            handleTypingIndicator(message);
+          case "typing_start":
+            handleTypingIndicator(message, true);
             break;
-          case "stopTyping":
-            handleStopTyping(message);
+          case "typing_stop":
+            handleTypingIndicator(message, false);
+            break;
+          case "status_update":
+            handleMessageStatusUpdate(message);
+            break;
+          case "messages_result":
+            handleMessagesResult(message);
+            break;
+          case "chat_focus":
+            handleChatFocus(message);
+            break;
+          case "chat_blur":
+            handleChatBlur(message);
+            break;
+          case "mark_as_read":
+            handleMarkAsRead(message);
+            break;
+          case "error":
+            handleErrorMessage(message);
             break;
           default:
             console.log("Unknown message type:", message.type);
@@ -1033,6 +1208,8 @@
               phoneNumber: phoneNumber,
               imageUrl: profile?.imageUrl || null,
               isAutoAdded: true, // Flag to indicate this was auto-added from incoming message
+              unreadCount: fromUser !== currentUserId ? 1 : 0, // Set unread count for incoming messages
+              hasUnread: fromUser !== currentUserId,
             });
 
             // Now add the message and update UI
@@ -1043,19 +1220,37 @@
             );
             updateChatList();
 
-            // If this is the current active chat, display the message
+            // If this is the current active chat, display the message and mark as read
             if (currentChatUser === chatUserId) {
-              displayChatMessages(chatUserId);
+              displayChatHistory(chatUserId);
+              // Auto-mark as read if this is the active chat and it's an incoming message
+              if (fromUser !== currentUserId) {
+                setTimeout(() => markMessagesAsRead(chatUserId), 500); // Small delay to ensure message is processed
+              }
             }
           });
         } else {
           // User already exists, just add the message
           addMessageToHistory(chatUserId, message, fromUser === currentUserId);
+
+          // If this is an incoming message and not from current active chat, increment unread count
+          if (fromUser !== currentUserId && currentChatUser !== chatUserId) {
+            const user = onlineUsers.get(chatUserId);
+            if (user) {
+              user.unreadCount = (user.unreadCount || 0) + 1;
+              user.hasUnread = true;
+            }
+          }
+
           updateChatList();
 
-          // If this is the current active chat, display the message
+          // If this is the current active chat, display the message and mark as read
           if (currentChatUser === chatUserId) {
-            displayChatMessages(chatUserId);
+            displayChatHistory(chatUserId);
+            // Auto-mark as read if this is the active chat and it's an incoming message
+            if (fromUser !== currentUserId) {
+              setTimeout(() => markMessagesAsRead(chatUserId), 500); // Small delay to ensure message is processed
+            }
           }
         }
       }
@@ -1066,14 +1261,49 @@
           chatHistory.set(chatUserId, []);
         }
 
-        chatHistory.get(chatUserId).push({
-          id: message.id || Date.now(),
-          from: message.from,
-          to: message.to,
+        const messageId = message.id || generateMessageId();
+        const messages = chatHistory.get(chatUserId);
+
+        // Check for duplicate messages by ID
+        const existingMessage = messages.find((msg) => msg.id === messageId);
+        if (existingMessage) {
+          console.log("Duplicate message detected, skipping:", messageId);
+          return existingMessage; // Return existing message
+        }
+
+        const newMessage = {
+          id: messageId,
+          senderId: message.senderId || message.from,
+          recipientId: message.recipientId || message.to,
           content: message.content,
           timestamp: new Date(message.timestamp || Date.now()),
+          type: message.type || "text",
           isSent: isSent,
-        });
+          status: message.status || (isSent ? "sending" : "received"),
+          chatType: message.chatType || "personal",
+          roomId: message.roomId,
+          file: message.file, // Include file data if present
+        };
+
+        // Add the new message to history
+        messages.push(newMessage);
+
+        // Update user's last message and unread count if it's an incoming message
+        if (!isSent && onlineUsers.has(chatUserId)) {
+          const user = onlineUsers.get(chatUserId);
+          user.lastMessage = newMessage.content;
+          user.lastMessageTime = newMessage.timestamp.toISOString();
+
+          // Only increment unread count if user is not actively viewing this chat
+          if (currentChatUser !== chatUserId || !isWindowFocused) {
+            user.unreadCount = (user.unreadCount || 0) + 1;
+            user.hasUnread = true;
+          }
+
+          onlineUsers.set(chatUserId, user);
+        }
+
+        return newMessage;
       }
 
       function handleFileMessage(message) {
@@ -1086,62 +1316,327 @@
         });
       }
 
-      function loadOnlineUsers() {
-        // Fetch online users from API to update their status
-        fetch(`${SERVER_URL}/api/v1/chat/online/users`, {
+      function handleMessageStatusUpdate(message) {
+        console.log("Status update:", message);
+
+        // Find the message in the current chat and update its status
+        if (currentChatMessages.has(currentChatUser)) {
+          const messages = currentChatMessages.get(currentChatUser);
+          const targetMessage = messages.find(
+            (msg) => msg.id === message.messageId
+          );
+
+          if (targetMessage) {
+            targetMessage.status = message.status;
+            targetMessage.readAt = message.readAt;
+            targetMessage.deliveredAt = message.deliveredAt;
+
+            // Update the message display
+            updateMessageStatus(targetMessage);
+
+            // Show status indicator
+            showStatusIndicator(`Message ${message.status}`, "info");
+          }
+        }
+      }
+
+      function handleErrorMessage(message) {
+        console.error("WebSocket error:", message);
+
+        // Show error to user
+        showStatusIndicator(`Error: ${message.content}`, "error");
+
+        // Add error message to chat if it relates to a specific user
+        if (message.userId && currentChatUser === message.userId) {
+          addMessageToChat({
+            id: generateMessageId(),
+            senderId: "system",
+            content: `⚠️ Error: ${message.content}`,
+            timestamp: new Date(),
+            type: "error",
+            isSent: false,
+          });
+        }
+      }
+
+      // NEW: Handler functions for new message types
+      function handleChatFocus(message) {
+        console.log("Chat focus message received:", message);
+        // This could be used to show indicators that other users are viewing specific chats
+        // For now, we'll just log it
+      }
+
+      function handleChatBlur(message) {
+        console.log("Chat blur message received:", message);
+        // This could be used to show indicators that other users left specific chats
+        // For now, we'll just log it
+      }
+
+      function handleMarkAsRead(message) {
+        console.log("Mark as read message received:", message);
+        // Update UI to reflect that messages have been read
+        // This could trigger updating read receipts or unread counts
+        updateChatList();
+      }
+
+      function updateMessageStatus(message) {
+        // Find the message element in the DOM and update its status indicator
+        const messageElements = document.querySelectorAll(".message-wrapper");
+        messageElements.forEach((element) => {
+          if (element.dataset.messageId === message.id) {
+            let statusIcon = element.querySelector(".message-status");
+            if (statusIcon) {
+              // Update status icon based on message status
+              switch (message.status) {
+                case "sent":
+                  statusIcon.textContent = "✓";
+                  statusIcon.style.color = "#999";
+                  break;
+                case "delivered":
+                  statusIcon.textContent = "✓✓";
+                  statusIcon.style.color = "#999";
+                  break;
+                case "read":
+                  statusIcon.textContent = "✓✓";
+                  statusIcon.style.color = "#4CAF50";
+                  break;
+                default:
+                  statusIcon.textContent = "⏳";
+                  statusIcon.style.color = "#999";
+              }
+            }
+          }
+        });
+      }
+
+      function generateMessageId() {
+        return Date.now().toString() + Math.random().toString(36).substr(2, 9);
+      }
+
+      // Pagination Functions
+      function handleMessagesResult(message) {
+        console.log("Received messages result:", message);
+
+        if (!message.metadata) {
+          console.error("No metadata in messages result");
+          return;
+        }
+
+        const result = message.metadata;
+        const chatUserId = getCurrentChatFromMessageResult(result);
+
+        if (!chatUserId) {
+          console.error("Could not determine chat user from message result");
+          return;
+        }
+
+        // Add messages to chat history (prepend for history, since they're older)
+        if (!chatHistory.has(chatUserId)) {
+          chatHistory.set(chatUserId, []);
+        }
+
+        const existingMessages = chatHistory.get(chatUserId);
+        const newMessages = result.messages.map((msg) => ({
+          id: msg.id,
+          senderId: msg.from,
+          content: msg.content,
+          timestamp: new Date(msg.timestamp),
+          type: msg.type,
+          fileData: msg.file,
+          isSent: msg.from === getCurrentUserId(),
+        }));
+
+        // Prepend older messages to the beginning
+        chatHistory.set(chatUserId, [...newMessages, ...existingMessages]);
+
+        // Update pagination state
+        if (!paginationState.has(chatUserId)) {
+          paginationState.set(chatUserId, {});
+        }
+        const pagination = paginationState.get(chatUserId);
+        pagination.hasMore = result.has_more;
+        pagination.nextCursor = result.next_cursor;
+
+        // Refresh chat display if this is the current chat
+        if (currentChatUser === chatUserId) {
+          displayChatHistory(chatUserId);
+        }
+
+        isLoadingHistory = false;
+        showStatusIndicator(
+          `Loaded ${result.messages.length} older messages`,
+          "success"
+        );
+      }
+
+      function getCurrentChatFromMessageResult(result) {
+        // Try to determine which chat this result belongs to
+        // This could be improved by including chat_id in the response
+        return currentChatUser; // For now, assume it's for the current chat
+      }
+
+      function loadChatHistory(chatUserId, cursor = "") {
+        const token = document.getElementById("token").value;
+        if (!token) {
+          console.log("No token available for loading history");
+          return;
+        }
+
+        if (isLoadingHistory) {
+          console.log("Already loading history, ignoring request");
+          return;
+        }
+
+        // Check if we have more messages to load
+        const pagination = paginationState.get(chatUserId);
+        if (pagination && !pagination.hasMore && cursor === "") {
+          console.log("No more messages to load for this chat");
+          return;
+        }
+
+        isLoadingHistory = true;
+        showStatusIndicator("Loading message history...", "info");
+
+        // Get the chat ID from the user (if available)
+        const user = onlineUsers.get(chatUserId);
+        let chatId = chatUserId; // Fallback to userId if no chatId available
+
+        if (user && user.chatId) {
+          chatId = user.chatId;
+        }
+
+        // Build query parameters
+        const params = new URLSearchParams();
+        if (cursor) {
+          params.append("cursor", cursor);
+        }
+        params.append("limit", "50");
+
+        const url = `${SERVER_URL}/api/v1/chat/messages/${chatId}?${params.toString()}`;
+
+        fetch(url, {
           headers: {
-            Authorization: `Bearer ${document.getElementById("token").value}`,
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
           },
         })
-          .then((response) => response.json())
-          .then((data) => {
-            if (data.online_users && data.online_users.length > 0) {
-              // Fetch user profiles for all online users
-              return fetch(`${SERVER_URL}/api/v1/chat/users/profiles`, {
-                method: "POST",
-                headers: {
-                  Authorization: `Bearer ${
-                    document.getElementById("token").value
-                  }`,
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                  userIds: data.online_users,
-                }),
-              });
-            }
-            return Promise.resolve({ profiles: [] });
-          })
           .then((response) => {
-            if (response.profiles) {
-              return response;
+            if (!response.ok) {
+              throw new Error(`HTTP error! status: ${response.status}`);
             }
             return response.json();
           })
           .then((data) => {
-            if (data.profiles) {
-              data.profiles.forEach((profile) => {
-                // Only update status if user is already in our chat list
-                if (onlineUsers.has(profile.id)) {
-                  const existingUser = onlineUsers.get(profile.id);
-                  existingUser.status = profile.isOnline ? "online" : "offline";
-                  existingUser.lastSeen = new Date();
-                  existingUser.name = profile.name;
-                  existingUser.phoneNumber = profile.phoneNumber;
-                  existingUser.imageUrl = profile.imageUrl;
-                }
-                // Note: We don't automatically add users to chat list anymore
-                // They get added only when:
-                // 1. Manually added via input
-                // 2. Auto-added when they send us a message
-              });
-              updateChatList();
+            console.log("Loaded messages from API:", data);
+
+            // Fix: API returns messages in data.data.messages
+            const messages = data.data?.messages || data.messages || [];
+
+            // Process the messages
+            if (messages && messages.length > 0) {
+              console.log(
+                `Processing ${messages.length} messages for chat ${chatUserId}`
+              ); // Add messages to chat history (prepend for history, since they're older)
+              if (!chatHistory.has(chatUserId)) {
+                chatHistory.set(chatUserId, []);
+              }
+
+              const existingMessages = chatHistory.get(chatUserId);
+              const newMessages = messages.map((msg) => ({
+                id: msg.id,
+                senderId: msg.senderId,
+                recipientId: null, // Not provided in this API response
+                content: msg.content,
+                timestamp: new Date(msg.createdAt),
+                type: msg.messageType === "text" ? "text" : msg.messageType,
+                isSent: msg.senderId === getCurrentUserId(),
+                status: "delivered", // Default status for loaded messages
+                chatType: "personal",
+                roomId: chatId,
+              }));
+
+              // For initial load, replace existing messages; for pagination, prepend
+              if (cursor === "") {
+                // Initial load - replace all messages
+                chatHistory.set(chatUserId, newMessages);
+              } else {
+                // Pagination load - prepend older messages to the beginning
+                chatHistory.set(chatUserId, [
+                  ...newMessages,
+                  ...existingMessages,
+                ]);
+              }
+
+              // Update pagination state
+              if (!paginationState.has(chatUserId)) {
+                paginationState.set(chatUserId, {});
+              }
+              const pagination = paginationState.get(chatUserId);
+              pagination.hasMore = data.data?.hasMore || false;
+              pagination.nextCursor = data.data?.nextCursor || "";
+
+              // Refresh chat display if this is the current chat
+              if (currentChatUser === chatUserId) {
+                displayChatHistory(chatUserId);
+              }
+
+              showStatusIndicator(
+                `Loaded ${messages.length} messages`,
+                "success"
+              );
+            } else {
+              console.log("No messages found for this chat");
+              showStatusIndicator("No messages found", "info");
             }
+
+            isLoadingHistory = false;
           })
           .catch((error) => {
-            console.error("Failed to load online users:", error);
-            // Don't add mock users anymore since we want an empty chat list initially
+            console.error("Failed to load chat history:", error);
+            showStatusIndicator("Failed to load messages", "error");
+            isLoadingHistory = false;
           });
+      }
+
+      function loadFileHistory(chatUserId, cursor = "") {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          console.log("WebSocket not connected, cannot load file history");
+          return;
+        }
+
+        if (isLoadingHistory) {
+          console.log("Already loading history, ignoring request");
+          return;
+        }
+
+        isLoadingHistory = true;
+        showStatusIndicator("Loading file history...", "info");
+
+        const request = {
+          type: "get_file_messages",
+          metadata: {
+            chat_id: getChatId(chatUserId),
+            cursor: cursor,
+            limit: 25,
+          },
+        };
+
+        console.log("Requesting file history:", request);
+        ws.send(JSON.stringify(request));
+      }
+
+      function getChatId(userId) {
+        // Check if we have stored chat ID from the API
+        const user = onlineUsers.get(userId);
+        if (user && user.chatId) {
+          return user.chatId;
+        }
+
+        // For personal chats, we can derive chat ID from user IDs
+        // This is a simplified approach - the backend will handle finding/creating the chat
+        const currentUserId = getCurrentUserId();
+        const userIds = [currentUserId, userId].sort();
+        return `personal_${userIds[0]}_${userIds[1]}`;
       }
 
       function addUserToChat() {
@@ -1168,7 +1663,7 @@
           return;
         }
 
-        // Try to fetch user profile from API first
+        // Try to fetch user profile from API first, then create/get personal chat
         fetchUserProfile(userId).then((profile) => {
           let userName,
             phoneNumber,
@@ -1184,24 +1679,73 @@
             phoneNumber = "Unknown";
           }
 
-          // Add user to chat list
-          onlineUsers.set(userId, {
-            id: userId,
-            status: isOnline ? "online" : "offline",
-            lastSeen: new Date(),
-            name: userName,
-            phoneNumber: phoneNumber,
-            imageUrl: profile?.imageUrl || null,
-            isManuallyAdded: true, // Flag to indicate this was manually added
-          });
+          // Create or get personal chat with this user
+          const token = document.getElementById("token").value;
+          fetch(`${SERVER_URL}/api/v1/chat/chats/personal`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              participant_id: userId,
+            }),
+          })
+            .then((response) => {
+              if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+              }
+              return response.json();
+            })
+            .then((chatData) => {
+              console.log("Created/got personal chat:", chatData);
 
-          updateChatList();
+              // Add user to chat list with chat ID
+              onlineUsers.set(userId, {
+                id: userId,
+                status: isOnline ? "online" : "offline",
+                lastSeen: new Date(),
+                name: userName,
+                phoneNumber: phoneNumber,
+                imageUrl: profile?.imageUrl || null,
+                isManuallyAdded: true, // Flag to indicate this was manually added
+                chatId: chatData.chat_id, // Store the chat ID from the API
+                unreadCount: 0,
+                hasUnread: false,
+              });
 
-          // Open the chat immediately
-          openChat(userId, userName);
+              updateChatList();
 
-          // Clear input
-          input.value = "";
+              // Open the chat immediately
+              openChat(userId, userName);
+
+              // Clear input
+              input.value = "";
+            })
+            .catch((error) => {
+              console.error("Failed to create/get personal chat:", error);
+
+              // Still add user to chat list even if API call fails
+              onlineUsers.set(userId, {
+                id: userId,
+                status: isOnline ? "online" : "offline",
+                lastSeen: new Date(),
+                name: userName,
+                phoneNumber: phoneNumber,
+                imageUrl: profile?.imageUrl || null,
+                isManuallyAdded: true, // Flag to indicate this was manually added
+                unreadCount: 0,
+                hasUnread: false,
+              });
+
+              updateChatList();
+
+              // Open the chat immediately
+              openChat(userId, userName);
+
+              // Clear input
+              input.value = "";
+            });
         });
       }
 
@@ -1213,6 +1757,10 @@
       }
 
       function updateChatList() {
+        console.log("=== Updating chat list ===");
+        console.log("onlineUsers size:", onlineUsers.size);
+        console.log("onlineUsers entries:", Array.from(onlineUsers.entries()));
+
         const chatList = document.getElementById("chat-list");
         chatList.innerHTML = "";
 
@@ -1223,11 +1771,30 @@
               chatHistory.has(user.id) && chatHistory.get(user.id).length > 0;
             const isManuallyAdded = user.isManuallyAdded;
             const isAutoAdded = user.isAutoAdded; // Auto-added means they sent us a message
-            return hasMessages || isManuallyAdded || isAutoAdded;
+            const shouldInclude = hasMessages || isManuallyAdded || isAutoAdded;
+
+            console.log(`User ${user.name} (${user.id}):`, {
+              hasMessages,
+              isManuallyAdded,
+              isAutoAdded,
+              shouldInclude,
+              chatHistoryLength: chatHistory.has(user.id)
+                ? chatHistory.get(user.id).length
+                : 0,
+            });
+
+            return shouldInclude;
           }
         );
 
+        console.log("Users with chats:", usersWithChats.length);
+        console.log(
+          "Filtered users:",
+          usersWithChats.map((u) => ({ id: u.id, name: u.name }))
+        );
+
         if (usersWithChats.length === 0) {
+          console.log("No users to display, showing empty message");
           chatList.innerHTML = `
             <div style="padding: 20px; text-align: center; color: #667781;">
               No conversations yet<br>
@@ -1274,7 +1841,9 @@
         });
 
         sortedUsers.forEach((user) => {
+          console.log("Creating chat item for user:", user);
           const chatItem = createChatItem(user);
+          console.log("Created chat item:", chatItem);
           chatList.appendChild(chatItem);
         });
       }
@@ -1288,12 +1857,20 @@
       }
 
       function createChatItem(user) {
+        console.log("=== Creating chat item ===");
+        console.log("User data:", user);
+        console.log("User ID:", user.id);
+        console.log("User name:", user.name);
+        console.log("User status:", user.status);
+
         const chatItem = document.createElement("div");
         chatItem.className = `chat-item ${
           currentChatUser === user.id ? "active" : ""
         }`;
 
         const lastMessage = getLastMessage(user.id);
+        console.log("Last message for user:", lastMessage);
+
         const statusClass =
           user.status === "online" ? "status-online" : "status-offline";
 
@@ -1329,6 +1906,17 @@
             user.status === "online" ? "online" : formatTime(user.lastSeen);
         }
 
+        // Create unread badge if there are unread messages
+        let unreadBadge = "";
+        if (
+          user.unreadCount &&
+          user.unreadCount > 0 &&
+          currentChatUser !== user.id
+        ) {
+          const displayCount = user.unreadCount >= 9 ? "9+" : user.unreadCount;
+          unreadBadge = `<div class="unread-badge">${displayCount}</div>`;
+        }
+
         chatItem.innerHTML = `
           <div class="chat-avatar">
             ${getInitials(user.name)}
@@ -1340,6 +1928,7 @@
           </div>
           <div class="chat-meta">
             <div class="chat-time">${timeText}</div>
+            ${unreadBadge}
           </div>
         `;
 
@@ -1351,10 +1940,16 @@
         // Stop typing indicator for previous chat
         if (currentChatUser && currentChatUser !== userId) {
           handleTypingStop();
+          // Send chat blur for previous chat
+          sendChatBlur();
         }
 
+        const previousChatUser = currentChatUser;
         currentChatUser = userId;
         currentChatName = userName;
+
+        // Send chat focus for new chat
+        sendChatFocus();
 
         // Hide welcome screen and show chat
         document.getElementById("welcome-screen").style.display = "none";
@@ -1365,6 +1960,9 @@
         document.getElementById("message-input-container").style.display =
           "flex";
 
+        // Show load more button
+        document.getElementById("load-more-container").style.display = "block";
+
         // Update active chat in sidebar
         updateChatList();
 
@@ -1372,7 +1970,22 @@
         updateChatHeader();
 
         // Display chat messages
-        displayChatMessages(userId);
+        displayChatHistory(userId);
+
+        // Initialize pagination state for this chat if not exists
+        if (!paginationState.has(userId)) {
+          paginationState.set(userId, { hasMore: true, nextCursor: "" });
+        }
+
+        // Auto-load initial history if no messages exist or only has the last message
+        const messages = chatHistory.get(userId);
+        if (!messages || messages.length <= 1) {
+          console.log("Loading full message history for chat:", userId);
+          setTimeout(() => loadChatHistory(userId), 500); // Small delay to ensure connection
+        }
+
+        // Mark messages as read when opening chat
+        markMessagesAsRead(userId);
 
         // Focus message input
         document.getElementById("message-input").focus();
@@ -1457,6 +2070,10 @@
           messageWrapper.className = `message-wrapper ${
             message.isSent ? "sent" : "received"
           }`;
+          // Add message ID for status updates
+          if (message.id) {
+            messageWrapper.dataset.messageId = message.id;
+          }
 
           const messageBubble = document.createElement("div");
           messageBubble.className = `message-bubble ${
@@ -1503,15 +2120,72 @@
           const timeString = formatMessageTime(message.timestamp);
 
           // Add message status for sent messages
-          const statusIcon = message.isSent
-            ? '<div class="message-status sent"></div>'
-            : "";
+          let statusIcon = "";
+          if (message.isSent) {
+            switch (message.status) {
+              case "sent":
+                statusIcon =
+                  '<span class="message-status" style="color: #999;">✓</span>';
+                break;
+              case "delivered":
+                statusIcon =
+                  '<span class="message-status" style="color: #999;">✓✓</span>';
+                break;
+              case "read":
+                statusIcon =
+                  '<span class="message-status" style="color: #4CAF50;">✓✓</span>';
+                break;
+              default:
+                statusIcon =
+                  '<span class="message-status" style="color: #999;">⏳</span>';
+            }
+          }
 
           // Only show time on the last message of a group or single messages
           const showTime = isGroupEnd;
 
+          // Check if this is a file message and format accordingly
+          let messageContent;
+          if (message.type === "file" && message.file) {
+            // Create file preview/link
+            const file = message.file;
+            const isImage = file.resourceType === "image" || (file.mimetype && file.mimetype.startsWith("image/"));
+            
+            if (isImage && file.fileUrl) {
+              // Show image preview
+              messageContent = `
+                <div class="file-message">
+                  <img src="${file.fileUrl}" alt="${file.filename}" 
+                       style="max-width: 200px; max-height: 200px; border-radius: 8px; cursor: pointer;"
+                       onclick="window.open('${file.fileUrl}', '_blank')">
+                  <div class="file-info">
+                    <span class="file-name">${escapeHtml(file.filename || "File")}</span>
+                    <span class="file-size">${formatFileSize(file.fileSize || 0)}</span>
+                  </div>
+                </div>
+              `;
+            } else {
+              // Show file link
+              const fileUrl = file.fileUrl;
+              messageContent = `
+                <div class="file-message">
+                  <div class="file-icon">📎</div>
+                  <div class="file-info">
+                    <a href="${fileUrl}" target="_blank" class="file-link">
+                      ${escapeHtml(file.filename || "File")}
+                    </a>
+                    <span class="file-size">${formatFileSize(file.fileSize || 0)}</span>
+                  </div>
+                </div>
+              `;
+            }
+          } else {
+            // Regular text message
+            messageContent = `<div class="message-content">${escapeHtml(message.content)}</div>`;
+          }
+
           messageBubble.innerHTML = `
-            <div class="message-content">${escapeHtml(message.content)}</div>
+            ${messageContent}
             ${
               showTime
                 ? `
@@ -1600,12 +2274,14 @@
         if (!isTyping) {
           isTyping = true;
           const typingMessage = {
-            type: "typing",
+            type: "typing_start",
+            chatType: "personal",
             to: currentChatUser,
+            roomId: currentChatUser, // Use as room ID for typing indicators
             from: getCurrentUserId(),
             timestamp: new Date().toISOString(),
           };
-          console.log("Sending typing message:", typingMessage);
+          console.log("Sending typing start message:", typingMessage);
           ws.send(JSON.stringify(typingMessage));
         }
 
@@ -1642,13 +2318,105 @@
         }
 
         const stopTypingMessage = {
-          type: "stopTyping",
+          type: "typing_stop",
+          chatType: "personal",
           to: currentChatUser,
+          roomId: currentChatUser, // Use as room ID for typing indicators
           from: getCurrentUserId(),
           timestamp: new Date().toISOString(),
         };
         console.log("Sending stop typing message:", stopTypingMessage);
         ws.send(JSON.stringify(stopTypingMessage));
+      }
+
+      // NEW: Chat Focus/Blur Functions
+      function sendChatFocus(userId) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          console.log("Cannot send chat focus - WebSocket not connected");
+          return;
+        }
+
+        // Get the chat ID from the user (if available)
+        const user = onlineUsers.get(userId);
+        let chatId = userId; // Fallback to userId if no chatId available
+
+        if (user && user.chatId) {
+          chatId = user.chatId;
+        }
+
+        const focusMessage = {
+          type: "chat_focus",
+          roomId: chatId,
+          from: getCurrentUserId(),
+          timestamp: new Date().toISOString(),
+        };
+
+        console.log("Sending chat focus message:", focusMessage);
+        ws.send(JSON.stringify(focusMessage));
+      }
+
+      function sendChatBlur() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          console.log("Cannot send chat blur - WebSocket not connected");
+          return;
+        }
+
+        const blurMessage = {
+          type: "chat_blur",
+          from: getCurrentUserId(),
+          timestamp: new Date().toISOString(),
+        };
+
+        console.log("Sending chat blur message:", blurMessage);
+        ws.send(JSON.stringify(blurMessage));
+      }
+
+      // NEW: Mark Messages as Read Function (REST API)
+      function markMessagesAsRead(userId) {
+        const token = document.getElementById("token").value;
+        if (!token) {
+          console.log("No token available for marking messages as read");
+          return;
+        }
+
+        // Get the chat ID from the user (if available)
+        const user = onlineUsers.get(userId);
+        let chatId = userId; // Fallback to userId if no chatId available
+
+        if (user && user.chatId) {
+          chatId = user.chatId;
+        }
+
+        console.log(`Marking messages as read for chat: ${chatId}`);
+
+        fetch(`${SERVER_URL}/api/v1/chat/messages/${chatId}/read`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+        })
+          .then((response) => {
+            if (!response.ok) {
+              throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+          })
+          .then((data) => {
+            console.log("Messages marked as read successfully:", data);
+
+            // Clear local unread count
+            if (user) {
+              user.unreadCount = 0;
+              user.hasUnread = false;
+            }
+
+            // Update UI to reflect read status
+            updateChatList();
+          })
+          .catch((error) => {
+            console.error("Failed to mark messages as read:", error);
+          });
       }
 
       function sendCurrentMessage() {
@@ -1676,17 +2444,124 @@
 
         ws.send(JSON.stringify(message));
 
-        // Add to local chat history immediately for better UX
-        addMessageToHistory(currentChatUser, message, true);
-
-        // Clear input and refresh display
+        // Clear input and enable send button
         input.value = "";
         document.getElementById("send-button").disabled = true;
-        displayChatMessages(currentChatUser);
-        updateChatList();
 
         // Auto-resize textarea
         input.style.height = "auto";
+      }
+
+      function triggerFileUpload() {
+        const fileInput = document.getElementById("file-input");
+        fileInput.click();
+      }
+
+      function handleFileSelect(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        if (!currentChatUser) {
+          alert("Please select a chat first");
+          return;
+        }
+
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          alert("Please connect to WebSocket first");
+          return;
+        }
+
+        // Check file size (10MB limit)
+        const maxSize = 10 * 1024 * 1024; // 10MB
+        if (file.size > maxSize) {
+          alert("File size must be less than 10MB");
+          return;
+        }
+
+        // Show uploading indicator
+        showStatusIndicator("Uploading file...", "info");
+
+        // Create mock Cloudinary response with only relevant data
+        const mockCloudinaryResponse = {
+          width: 720,
+          height: 960,
+          format: "jpg",
+          resource_type: "image",
+          created_at: new Date().toISOString(),
+          bytes: 207612,
+          secure_url: `https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg`,
+          original_filename: "test-image",
+        };
+
+        // Send file message with only relevant properties
+        const fileMessage = {
+          type: "file",
+          chatType: "personal",
+          to: currentChatUser,
+          from: getCurrentUserId(),
+          timestamp: new Date().toISOString(),
+          content: `📎 ${mockCloudinaryResponse.original_filename || file.name}`,
+          file: {
+
+            width: mockCloudinaryResponse.width,
+            height: mockCloudinaryResponse.height,
+            format: mockCloudinaryResponse.format,
+            resourceType: mockCloudinaryResponse.resource_type,
+            createdAt: mockCloudinaryResponse.created_at,
+            fileSize: mockCloudinaryResponse.bytes,
+            fileUrl: mockCloudinaryResponse.secure_url,
+            filename: mockCloudinaryResponse.original_filename || file.name,
+          },
+        };
+
+            console.log("Sending file message:", fileMessage);
+            ws.send(JSON.stringify(fileMessage));
+
+            // Add to local chat history immediately for better UX
+            const displayMessage = {
+              id: generateMessageId(),
+              senderId: getCurrentUserId(),
+              content: `📎 ${mockCloudinaryResponse.original_filename || file.name} (${formatFileSize(mockCloudinaryResponse.bytes)})`,
+              timestamp: new Date(),
+              type: "file",
+              isSent: true,
+              status: "sending",
+              file: fileMessage.file,
+            };
+
+            addMessageToHistory(currentChatUser, displayMessage, true);
+            displayChatHistory(currentChatUser);
+            updateChatList();
+
+            showStatusIndicator("File sent!", "success");
+
+        // Reset file input
+        event.target.value = "";
+      }
+
+      // Upload file to Cloudinary via server
+      function uploadFileToCloudinary(file) {
+        const token = document.getElementById("token").value;
+        const formData = new FormData();
+        formData.append("file", file);
+
+        return fetch(`${SERVER_URL}/api/v1/upload`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          body: formData,
+        })
+          .then((response) => {
+            if (!response.ok) {
+              throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+          })
+          .then((data) => {
+            // Assuming the server returns the Cloudinary response or wraps it
+            return data.data || data;
+          });
       }
 
       function filterChats() {
@@ -1737,11 +2612,36 @@
       }
 
       function getCurrentUserId() {
-        // Extract user ID from JWT token or use a default
-        // For demo purposes, return a fixed ID
-        const userId = "01K2MTX9R5BQAB4A650AHMJMZ6";
-        console.log("Current user ID:", userId);
-        return userId;
+        // Extract user ID from JWT token
+        const token = document.getElementById("token").value;
+        if (!token) {
+          console.error("No JWT token available");
+          return null;
+        }
+
+        try {
+          // Decode JWT token (simple base64 decode of payload)
+          const parts = token.split(".");
+          if (parts.length !== 3) {
+            console.error("Invalid JWT token format");
+            return null;
+          }
+
+          // Decode the payload (second part)
+          const payload = JSON.parse(atob(parts[1]));
+          const userId = payload.user_id || payload.sub || payload.id;
+
+          if (!userId) {
+            console.error("No user ID found in JWT token");
+            return null;
+          }
+
+          console.log("Current user ID from JWT:", userId);
+          return userId;
+        } catch (error) {
+          console.error("Failed to decode JWT token:", error);
+          return null;
+        }
       }
 
       function getInitials(name) {
@@ -1754,13 +2654,24 @@
       }
 
       function getLastMessage(userId) {
+        console.log("Getting last message for userId:", userId);
         const messages = chatHistory.get(userId);
-        if (!messages || messages.length === 0) return null;
+        console.log("Messages for user:", messages);
+        console.log("Messages length:", messages ? messages.length : 0);
+
+        if (!messages || messages.length === 0) {
+          console.log("No messages found for user");
+          return null;
+        }
 
         const lastMessage = messages[messages.length - 1];
-        return lastMessage.content.length > 30
-          ? lastMessage.content.substring(0, 30) + "..."
-          : lastMessage.content;
+        console.log("Last message:", lastMessage);
+        const truncated =
+          lastMessage.content.length > 30
+            ? lastMessage.content.substring(0, 30) + "..."
+            : lastMessage.content;
+        console.log("Truncated message:", truncated);
+        return truncated;
       }
 
       function formatTime(date) {
@@ -1785,6 +2696,79 @@
         return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
       }
 
+      function showStatusIndicator(message, type = "info") {
+        // Create or update status indicator
+        let indicator = document.getElementById("status-indicator");
+        if (!indicator) {
+          indicator = document.createElement("div");
+          indicator.id = "status-indicator";
+          indicator.style.cssText = `
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 12px 20px;
+            border-radius: 8px;
+            color: white;
+            font-weight: 500;
+            z-index: 1000;
+            transition: all 0.3s ease;
+            transform: translateX(100%);
+          `;
+          document.body.appendChild(indicator);
+        }
+
+        // Set color based on type
+        const colors = {
+          info: "#2196F3",
+          success: "#4CAF50",
+          error: "#f44336",
+          warning: "#ff9800",
+        };
+
+        indicator.style.backgroundColor = colors[type] || colors.info;
+        indicator.textContent = message;
+        indicator.style.transform = "translateX(0)";
+
+        // Auto hide after 3 seconds
+        setTimeout(() => {
+          indicator.style.transform = "translateX(100%)";
+        }, 3000);
+      }
+
+      function addMessageToChat(message) {
+        // Add message to current chat history
+        if (!chatHistory.has(currentChatUser)) {
+          chatHistory.set(currentChatUser, []);
+        }
+
+        const messages = chatHistory.get(currentChatUser);
+
+        // Ensure message has required fields
+        const fullMessage = {
+          id: message.id || generateMessageId(),
+          senderId: message.senderId,
+          content: message.content,
+          timestamp: message.timestamp || new Date(),
+          type: message.type || "text",
+          isSent: message.isSent,
+          status: message.status || (message.isSent ? "sending" : "received"),
+          chatType: message.chatType || "personal",
+          roomId: message.roomId,
+        };
+
+        messages.push(fullMessage);
+
+        // Refresh the chat display if this is the current chat
+        if (
+          currentChatUser === message.senderId ||
+          currentChatUser === message.recipientId
+        ) {
+          displayChatHistory(currentChatUser);
+        }
+
+        return fullMessage;
+      }
+
       function escapeHtml(text) {
         const map = {
           "&": "&amp;",
@@ -1799,6 +2783,9 @@
       // Initialize on page load
       window.onload = function () {
         console.log("WhatsApp-like chat interface loaded");
+
+        // Load existing chats from database
+        loadExistingChats();
 
         // Enable/disable send button based on input
         const messageInput = document.getElementById("message-input");
@@ -1819,6 +2806,397 @@
           handleTypingStop();
         });
       };
+
+      // Load existing chats from database
+      function loadExistingChats() {
+        const currentUserId = getCurrentUserId();
+        if (!currentUserId) {
+          console.log("No current user ID, skipping chat load");
+          return;
+        }
+
+        console.log("Loading existing chats for user:", currentUserId);
+
+        fetch(`${SERVER_URL}/api/v1/chat/chats`, {
+          headers: {
+            Authorization: `Bearer ${document.getElementById("token").value}`,
+          },
+        })
+          .then((response) => response.json())
+          .then((data) => {
+            console.log("Raw API response:", data); // Debug log
+
+            // Fix: The API returns chats in data.data, not data.chats
+            const chats = data.data || data.chats;
+
+            console.log("Response structure:", {
+              hasChats: !!chats,
+              chatsLength: chats ? chats.length : 0,
+              firstChat: chats && chats.length > 0 ? chats[0] : null,
+            });
+
+            if (chats && chats.length > 0) {
+              console.log("Loaded", chats.length, "existing chats");
+
+              chats.forEach((chat, index) => {
+                console.log(`Processing chat ${index + 1}:`, chat); // Debug log
+                // Process each chat and add to our data structures
+                processChatFromAPI(chat);
+              });
+
+              // Update the chat list display after all chats are processed
+              setTimeout(() => {
+                console.log(
+                  "Updating chat list, current onlineUsers size:",
+                  onlineUsers.size
+                );
+                console.log(
+                  "Current onlineUsers:",
+                  Array.from(onlineUsers.entries())
+                );
+                updateChatList();
+              }, 500); // Small delay to ensure all async operations complete
+            } else {
+              console.log("No existing chats found or chats array is empty");
+            }
+          })
+          .catch((error) => {
+            console.error("Failed to load existing chats:", error);
+          });
+      }
+
+      // Process a chat object from the API and add it to local data
+      function processChatFromAPI(chat) {
+        console.log("=== Processing chat from API ===");
+        console.log("Chat object:", chat);
+
+        // Get the other participant (not the current user)
+        const currentUserId = getCurrentUserId();
+        console.log("Current user ID:", currentUserId);
+
+        let otherUserId = null;
+        let otherParticipant = null;
+
+        if (chat.participants && chat.participants.length > 0) {
+          console.log("Chat participants:", chat.participants);
+          otherParticipant = chat.participants[0]; // For personal chats, there should be one other participant
+          // Fix: API uses camelCase userId, not snake_case user_id
+          otherUserId = otherParticipant.userId || otherParticipant.user_id;
+          console.log("Other participant:", otherParticipant);
+          console.log("Other user ID:", otherUserId);
+        } else {
+          console.log("No participants found in chat:", chat);
+        }
+
+        if (!otherUserId) {
+          console.log("No other participant found for chat:", chat.id);
+          return;
+        }
+
+        console.log("Processing user:", otherUserId);
+
+        // Use participant data directly if available, otherwise fetch profile
+        if (otherParticipant && otherParticipant.name) {
+          console.log("Using participant data directly:", otherParticipant);
+          // We have participant data, use it directly
+          const userData = {
+            id: otherUserId,
+            name: otherParticipant.name,
+            phoneNumber:
+              otherParticipant.phoneNumber ||
+              otherParticipant.phone_number ||
+              "Unknown",
+            imageUrl:
+              otherParticipant.imageUrl || otherParticipant.image_url || null,
+            status:
+              otherParticipant.isOnline || otherParticipant.is_online
+                ? "online"
+                : "offline",
+            lastSeen:
+              otherParticipant.lastSeen || otherParticipant.last_seen
+                ? new Date(
+                    otherParticipant.lastSeen || otherParticipant.last_seen
+                  )
+                : new Date(),
+            isManuallyAdded: false,
+            isAutoAdded: true, // Mark as auto-added from chat history
+            chatId: chat.id, // Store the chat ID
+            unreadCount: chat.unreadRaw || 0, // Store unread count
+            hasUnread: chat.hasUnread || false, // Store unread status
+          };
+
+          console.log("Adding user to onlineUsers:", userData);
+          onlineUsers.set(otherUserId, userData);
+
+          // Add last message to chat history if it exists
+          if (chat.lastMessage) {
+            console.log(
+              "Adding last message to chat history:",
+              chat.lastMessage
+            );
+            const lastMessage = {
+              id: chat.lastMessage.id,
+              senderId: chat.lastMessage.senderId,
+              recipientId: chat.lastMessage.recipientId,
+              content: chat.lastMessage.content,
+              timestamp: new Date(chat.lastMessage.createdAt),
+              type:
+                chat.lastMessage.messageType === "text"
+                  ? "text"
+                  : chat.lastMessage.messageType,
+              isSent: chat.lastMessage.senderId === currentUserId,
+              status: chat.lastMessage.isRead ? "read" : "delivered",
+              chatType: "personal",
+              roomId: chat.id,
+            };
+
+            // Initialize chat history with last message
+            if (!chatHistory.has(otherUserId)) {
+              chatHistory.set(otherUserId, []);
+            }
+
+            // Only add if we don't already have this message
+            const existingMessages = chatHistory.get(otherUserId);
+            const messageExists = existingMessages.some(
+              (msg) => msg.id === lastMessage.id
+            );
+            if (!messageExists) {
+              chatHistory.get(otherUserId).push(lastMessage);
+              console.log("Added last message to chat history");
+            } else {
+              console.log("Last message already exists in chat history");
+            }
+          } else {
+            console.log("No last message in chat");
+          }
+
+          console.log(
+            "Processed chat from API with participant data:",
+            chat.id,
+            "with user:",
+            otherParticipant.name
+          );
+          console.log(
+            "Current onlineUsers size after adding:",
+            onlineUsers.size
+          );
+          updateChatList();
+        } else {
+          console.log(
+            "No participant name, fetching user profile for:",
+            otherUserId
+          );
+          // Fallback: fetch user profile for the other participant
+          fetchUserProfile(otherUserId).then((profile) => {
+            if (profile) {
+              // Add to online users map with chat history indicator
+              onlineUsers.set(otherUserId, {
+                id: profile.id,
+                name: profile.name,
+                phoneNumber: profile.phoneNumber,
+                imageUrl: profile.imageUrl,
+                status: profile.isOnline ? "online" : "offline",
+                lastSeen: new Date(),
+                isManuallyAdded: false,
+                isAutoAdded: true, // Mark as auto-added from chat history
+                chatId: chat.id, // Store the chat ID
+                unreadCount: chat.unread_raw || 0, // Store unread count
+                hasUnread: chat.has_unread || false, // Store unread status
+              });
+
+              // Add last message to chat history if it exists
+              if (chat.last_message) {
+                const lastMessage = {
+                  id: chat.last_message.id,
+                  senderId: chat.last_message.sender_id,
+                  recipientId: chat.last_message.recipient_id,
+                  content:
+                    chat.last_message.content.String ||
+                    chat.last_message.content,
+                  timestamp: new Date(chat.last_message.created_at),
+                  type:
+                    chat.last_message.message_type === "text"
+                      ? "text"
+                      : chat.last_message.message_type,
+                  isSent: chat.last_message.sender_id === currentUserId,
+                  status: chat.last_message.is_read ? "read" : "delivered",
+                  chatType: "personal",
+                  roomId: chat.id,
+                };
+
+                // Initialize chat history with last message
+                if (!chatHistory.has(otherUserId)) {
+                  chatHistory.set(otherUserId, []);
+                }
+
+                // Only add if we don't already have this message
+                const existingMessages = chatHistory.get(otherUserId);
+                const messageExists = existingMessages.some(
+                  (msg) => msg.id === lastMessage.id
+                );
+                if (!messageExists) {
+                  chatHistory.get(otherUserId).push(lastMessage);
+                }
+              }
+
+              console.log(
+                "Processed chat from API with profile fetch:",
+                chat.id,
+                "with user:",
+                profile.name
+              );
+              updateChatList();
+            } else {
+              console.log(
+                "Could not fetch profile for user:",
+                otherUserId,
+                "creating placeholder"
+              );
+              // Still add user with minimal info from chat data
+              onlineUsers.set(otherUserId, {
+                id: otherUserId,
+                name: `User ${otherUserId.substring(0, 8)}`,
+                phoneNumber: "Unknown",
+                imageUrl: null,
+                status: "offline",
+                lastSeen: new Date(),
+                isManuallyAdded: false,
+                isAutoAdded: true,
+                chatId: chat.id,
+                unreadCount: chat.unread_raw || 0,
+                hasUnread: chat.has_unread || false,
+              });
+
+              // Still add last message even without profile
+              if (chat.last_message) {
+                const lastMessage = {
+                  id: chat.last_message.id,
+                  senderId: chat.last_message.sender_id,
+                  recipientId: chat.last_message.recipient_id,
+                  content:
+                    chat.last_message.content.String ||
+                    chat.last_message.content,
+                  timestamp: new Date(chat.last_message.created_at),
+                  type:
+                    chat.last_message.message_type === "text"
+                      ? "text"
+                      : chat.last_message.message_type,
+                  isSent: chat.last_message.sender_id === currentUserId,
+                  status: chat.last_message.is_read ? "read" : "delivered",
+                  chatType: "personal",
+                  roomId: chat.id,
+                };
+
+                if (!chatHistory.has(otherUserId)) {
+                  chatHistory.set(otherUserId, []);
+                }
+
+                const existingMessages = chatHistory.get(otherUserId);
+                const messageExists = existingMessages.some(
+                  (msg) => msg.id === lastMessage.id
+                );
+                if (!messageExists) {
+                  chatHistory.get(otherUserId).push(lastMessage);
+                }
+              }
+
+              console.log("Processed chat from API with placeholder:", chat.id);
+              updateChatList();
+            }
+          });
+        }
+      }
+
+      // Pagination button handlers
+      function loadMoreMessages() {
+        if (!currentChatUser) {
+          alert("No chat selected");
+          return;
+        }
+
+        console.log("Loading more messages for:", currentChatUser);
+        loadChatHistory(currentChatUser);
+      }
+
+      function loadFileMessages() {
+        if (!currentChatUser) {
+          alert("No chat selected");
+          return;
+        }
+
+        console.log("Loading file messages for:", currentChatUser);
+        loadFileHistory(currentChatUser);
+      }
+
+      // Enhanced displayChatHistory function to show pagination info
+      function displayChatHistory(userId) {
+        console.log(`Displaying chat history for ${userId}`);
+
+        // Use the existing displayChatMessages function for actual rendering
+        displayChatMessages(userId);
+
+        // Update load more button visibility and ensure it's shown
+        const pagination = paginationState.get(userId);
+        const loadMoreBtn = document.getElementById("load-more-btn");
+        const loadMoreContainer = document.getElementById(
+          "load-more-container"
+        );
+
+        if (loadMoreContainer && loadMoreBtn) {
+          // Always show the load more container when a chat is open
+          loadMoreContainer.style.display = "block";
+
+          if (pagination && !pagination.hasMore) {
+            loadMoreBtn.textContent = "No older messages";
+            loadMoreBtn.disabled = true;
+          } else {
+            loadMoreBtn.textContent = "Load Older Messages";
+            loadMoreBtn.disabled = false;
+          }
+        }
+      }
+
+      // NEW: Window event handlers for chat focus/blur
+      window.addEventListener("blur", function () {
+        isWindowFocused = false;
+        // When window loses focus, send chat blur
+        if (currentChatUser) {
+          console.log("Window lost focus, sending chat blur");
+          sendChatBlur();
+        }
+      });
+
+      window.addEventListener("focus", function () {
+        isWindowFocused = true;
+        // When window gains focus, send chat focus if a chat is open
+        if (currentChatUser) {
+          console.log("Window gained focus, sending chat focus");
+          sendChatFocus(currentChatUser);
+          // Also mark messages as read when returning to the window
+          markMessagesAsRead(currentChatUser);
+        }
+      });
+
+      // Handle visibility change (tab switching)
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) {
+          isWindowFocused = false;
+          // Tab is hidden, send chat blur
+          if (currentChatUser) {
+            console.log("Tab hidden, sending chat blur");
+            sendChatBlur();
+          }
+        } else {
+          isWindowFocused = true;
+          // Tab is visible, send chat focus
+          if (currentChatUser) {
+            console.log("Tab visible, sending chat focus");
+            sendChatFocus(currentChatUser);
+            // Also mark messages as read when returning to the tab
+            markMessagesAsRead(currentChatUser);
+          }
+        }
+      });
     </script>
   </body>
 </html>

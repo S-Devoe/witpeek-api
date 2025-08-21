@@ -25,16 +25,16 @@ func (q *Queries) CountChatMessages(ctx context.Context, chatID string) (int64, 
 
 const countMessagesByType = `-- name: CountMessagesByType :one
 SELECT COUNT(*) FROM messages 
-WHERE chat_id = $1 AND mtype = $2
+WHERE chat_id = $1 AND message_type = $2
 `
 
 type CountMessagesByTypeParams struct {
-	ChatID string      `json:"chatId"`
-	Mtype  MessageType `json:"mtype"`
+	ChatID      string `json:"chatId"`
+	MessageType MType  `json:"messageType"`
 }
 
 func (q *Queries) CountMessagesByType(ctx context.Context, arg CountMessagesByTypeParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countMessagesByType, arg.ChatID, arg.Mtype)
+	row := q.db.QueryRow(ctx, countMessagesByType, arg.ChatID, arg.MessageType)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -42,9 +42,9 @@ func (q *Queries) CountMessagesByType(ctx context.Context, arg CountMessagesByTy
 
 const createMessage = `-- name: CreateMessage :one
 
-INSERT INTO messages (id, chat_id, sender_id, content, mtype, file_data, reply_to_message_id)
+INSERT INTO messages (id, chat_id, sender_id, content, message_type, file_data, reply_to_message_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, chat_id, sender_id, content, mtype, file_data, reply_to_message_id, is_edited, edited_at, created_at, updated_at
+RETURNING id, chat_id, sender_id, content, message_type, file_data, reply_to_message_id, is_edited, edited_at, created_at, updated_at
 `
 
 type CreateMessageParams struct {
@@ -52,7 +52,7 @@ type CreateMessageParams struct {
 	ChatID           string      `json:"chatId"`
 	SenderID         string      `json:"senderId"`
 	Content          pgtype.Text `json:"content"`
-	Mtype            MessageType `json:"mtype"`
+	MessageType      MType       `json:"messageType"`
 	FileData         []byte      `json:"fileData"`
 	ReplyToMessageID pgtype.Text `json:"replyToMessageId"`
 }
@@ -64,7 +64,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		arg.ChatID,
 		arg.SenderID,
 		arg.Content,
-		arg.Mtype,
+		arg.MessageType,
 		arg.FileData,
 		arg.ReplyToMessageID,
 	)
@@ -74,7 +74,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		&i.ChatID,
 		&i.SenderID,
 		&i.Content,
-		&i.Mtype,
+		&i.MessageType,
 		&i.FileData,
 		&i.ReplyToMessageID,
 		&i.IsEdited,
@@ -130,18 +130,19 @@ func (q *Queries) DeleteMessage(ctx context.Context, arg DeleteMessageParams) er
 }
 
 const getChatMessages = `-- name: GetChatMessages :many
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
-WHERE m.chat_id = $1
-ORDER BY m.created_at ASC
-LIMIT $2 OFFSET $3
+WHERE m.chat_id = $1 
+AND ($3::TEXT IS NULL OR $3::TEXT = '' OR m.id < $3::TEXT)
+ORDER BY m.id DESC
+LIMIT $2
 `
 
 type GetChatMessagesParams struct {
 	ChatID string `json:"chatId"`
 	Limit  int32  `json:"limit"`
-	Offset int32  `json:"offset"`
+	Cursor string `json:"cursor"`
 }
 
 type GetChatMessagesRow struct {
@@ -149,7 +150,7 @@ type GetChatMessagesRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -160,8 +161,14 @@ type GetChatMessagesRow struct {
 	SenderImageUrl   pgtype.Text        `json:"senderImageUrl"`
 }
 
+// Cursor-based pagination for chat messages using ULID (loads older messages when scrolling up)
+// Usage:
+//   - Initial load (latest messages): cursor = null or empty string, limit = 20
+//   - Load older messages: cursor = oldest_message_id_from_previous_batch, limit = 20
+//
+// Returns messages in DESC order (newest first), so reverse in client if needed
 func (q *Queries) GetChatMessages(ctx context.Context, arg GetChatMessagesParams) ([]GetChatMessagesRow, error) {
-	rows, err := q.db.Query(ctx, getChatMessages, arg.ChatID, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, getChatMessages, arg.ChatID, arg.Limit, arg.Cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -174,74 +181,7 @@ func (q *Queries) GetChatMessages(ctx context.Context, arg GetChatMessagesParams
 			&i.ChatID,
 			&i.SenderID,
 			&i.Content,
-			&i.Mtype,
-			&i.FileData,
-			&i.ReplyToMessageID,
-			&i.IsEdited,
-			&i.EditedAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.SenderName,
-			&i.SenderImageUrl,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getChatMessagesPaginated = `-- name: GetChatMessagesPaginated :many
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
-FROM messages m
-JOIN users u ON m.sender_id = u.id
-WHERE m.chat_id = $1 
-AND ($2::TIMESTAMPTZ IS NULL OR m.created_at < $2)
-ORDER BY m.created_at DESC
-LIMIT $3
-`
-
-type GetChatMessagesPaginatedParams struct {
-	ChatID  string    `json:"chatId"`
-	Column2 time.Time `json:"column2"`
-	Limit   int32     `json:"limit"`
-}
-
-type GetChatMessagesPaginatedRow struct {
-	ID               string             `json:"id"`
-	ChatID           string             `json:"chatId"`
-	SenderID         string             `json:"senderId"`
-	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
-	FileData         []byte             `json:"fileData"`
-	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
-	IsEdited         bool               `json:"isEdited"`
-	EditedAt         pgtype.Timestamptz `json:"editedAt"`
-	CreatedAt        time.Time          `json:"createdAt"`
-	UpdatedAt        time.Time          `json:"updatedAt"`
-	SenderName       pgtype.Text        `json:"senderName"`
-	SenderImageUrl   pgtype.Text        `json:"senderImageUrl"`
-}
-
-// Cursor-based pagination using created_at
-func (q *Queries) GetChatMessagesPaginated(ctx context.Context, arg GetChatMessagesPaginatedParams) ([]GetChatMessagesPaginatedRow, error) {
-	rows, err := q.db.Query(ctx, getChatMessagesPaginated, arg.ChatID, arg.Column2, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []GetChatMessagesPaginatedRow{}
-	for rows.Next() {
-		var i GetChatMessagesPaginatedRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ChatID,
-			&i.SenderID,
-			&i.Content,
-			&i.Mtype,
+			&i.MessageType,
 			&i.FileData,
 			&i.ReplyToMessageID,
 			&i.IsEdited,
@@ -262,20 +202,21 @@ func (q *Queries) GetChatMessagesPaginated(ctx context.Context, arg GetChatMessa
 }
 
 const getFileMessages = `-- name: GetFileMessages :many
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
-WHERE m.chat_id = $1 
-AND m.mtype != 'text'
+WHERE m.chat_id = $2
+AND m.message_type != 'text'
 AND m.file_data IS NOT NULL
-ORDER BY m.created_at DESC
-LIMIT $2 OFFSET $3
+AND ($3::TEXT IS NULL OR $3::TEXT = '' OR m.id < $3::TEXT)
+ORDER BY m.id DESC
+LIMIT $1
 `
 
 type GetFileMessagesParams struct {
-	ChatID string `json:"chatId"`
 	Limit  int32  `json:"limit"`
-	Offset int32  `json:"offset"`
+	ChatID string `json:"chatId"`
+	Cursor string `json:"cursor"`
 }
 
 type GetFileMessagesRow struct {
@@ -283,7 +224,7 @@ type GetFileMessagesRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -294,9 +235,9 @@ type GetFileMessagesRow struct {
 	SenderImageUrl   pgtype.Text        `json:"senderImageUrl"`
 }
 
-// Get all non-text messages (files, images, videos, audio)
+// Get all non-text messages (files, images, videos, audio) with cursor pagination
 func (q *Queries) GetFileMessages(ctx context.Context, arg GetFileMessagesParams) ([]GetFileMessagesRow, error) {
-	rows, err := q.db.Query(ctx, getFileMessages, arg.ChatID, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, getFileMessages, arg.Limit, arg.ChatID, arg.Cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +250,7 @@ func (q *Queries) GetFileMessages(ctx context.Context, arg GetFileMessagesParams
 			&i.ChatID,
 			&i.SenderID,
 			&i.Content,
-			&i.Mtype,
+			&i.MessageType,
 			&i.FileData,
 			&i.ReplyToMessageID,
 			&i.IsEdited,
@@ -330,7 +271,7 @@ func (q *Queries) GetFileMessages(ctx context.Context, arg GetFileMessagesParams
 }
 
 const getLastMessage = `-- name: GetLastMessage :one
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
 WHERE m.chat_id = $1
@@ -343,7 +284,7 @@ type GetLastMessageRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -362,7 +303,7 @@ func (q *Queries) GetLastMessage(ctx context.Context, chatID string) (GetLastMes
 		&i.ChatID,
 		&i.SenderID,
 		&i.Content,
-		&i.Mtype,
+		&i.MessageType,
 		&i.FileData,
 		&i.ReplyToMessageID,
 		&i.IsEdited,
@@ -376,7 +317,7 @@ func (q *Queries) GetLastMessage(ctx context.Context, chatID string) (GetLastMes
 }
 
 const getMessageByID = `-- name: GetMessageByID :one
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
 WHERE m.id = $1
@@ -387,7 +328,7 @@ type GetMessageByIDRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -406,7 +347,7 @@ func (q *Queries) GetMessageByID(ctx context.Context, id string) (GetMessageByID
 		&i.ChatID,
 		&i.SenderID,
 		&i.Content,
-		&i.Mtype,
+		&i.MessageType,
 		&i.FileData,
 		&i.ReplyToMessageID,
 		&i.IsEdited,
@@ -468,7 +409,7 @@ func (q *Queries) GetMessageDeliveryStatus(ctx context.Context, messageID string
 }
 
 const getMessageReplies = `-- name: GetMessageReplies :many
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
 WHERE m.reply_to_message_id = $1
@@ -480,7 +421,7 @@ type GetMessageRepliesRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -506,7 +447,7 @@ func (q *Queries) GetMessageReplies(ctx context.Context, replyToMessageID pgtype
 			&i.ChatID,
 			&i.SenderID,
 			&i.Content,
-			&i.Mtype,
+			&i.MessageType,
 			&i.FileData,
 			&i.ReplyToMessageID,
 			&i.IsEdited,
@@ -573,7 +514,7 @@ func (q *Queries) GetMessageStatus(ctx context.Context, messageID string) ([]Get
 const getMessageThread = `-- name: GetMessageThread :many
 WITH RECURSIVE message_thread AS (
     -- Base case: the original message
-    SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url, 0 as depth
+    SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url, 0 as depth
     FROM messages m
     JOIN users u ON m.sender_id = u.id
     WHERE m.id = $1
@@ -581,13 +522,13 @@ WITH RECURSIVE message_thread AS (
     UNION ALL
     
     -- Recursive case: replies to messages in the thread
-    SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url, mt.depth + 1
+    SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url, mt.depth + 1
     FROM messages m
     JOIN users u ON m.sender_id = u.id
     JOIN message_thread mt ON m.reply_to_message_id = mt.id
     WHERE mt.depth < 10 -- Prevent infinite recursion
 )
-SELECT id, chat_id, sender_id, content, mtype, file_data, reply_to_message_id, is_edited, edited_at, created_at, updated_at, sender_name, sender_image_url, depth FROM message_thread ORDER BY created_at ASC
+SELECT id, chat_id, sender_id, content, message_type, file_data, reply_to_message_id, is_edited, edited_at, created_at, updated_at, sender_name, sender_image_url, depth FROM message_thread ORDER BY created_at ASC
 `
 
 type GetMessageThreadRow struct {
@@ -595,7 +536,7 @@ type GetMessageThreadRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -622,7 +563,7 @@ func (q *Queries) GetMessageThread(ctx context.Context, id string) ([]GetMessage
 			&i.ChatID,
 			&i.SenderID,
 			&i.Content,
-			&i.Mtype,
+			&i.MessageType,
 			&i.FileData,
 			&i.ReplyToMessageID,
 			&i.IsEdited,
@@ -644,19 +585,20 @@ func (q *Queries) GetMessageThread(ctx context.Context, id string) ([]GetMessage
 }
 
 const getMessagesByType = `-- name: GetMessagesByType :many
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
-WHERE m.chat_id = $1 AND m.mtype = $2
-ORDER BY m.created_at DESC
-LIMIT $3 OFFSET $4
+WHERE m.chat_id = $2 AND m.message_type = $3
+AND ($4::TEXT IS NULL OR $4::TEXT = '' OR m.id < $4::TEXT)
+ORDER BY m.id DESC
+LIMIT $1
 `
 
 type GetMessagesByTypeParams struct {
-	ChatID string      `json:"chatId"`
-	Mtype  MessageType `json:"mtype"`
-	Limit  int32       `json:"limit"`
-	Offset int32       `json:"offset"`
+	Limit       int32  `json:"limit"`
+	ChatID      string `json:"chatId"`
+	MessageType MType  `json:"messageType"`
+	Cursor      string `json:"cursor"`
 }
 
 type GetMessagesByTypeRow struct {
@@ -664,7 +606,7 @@ type GetMessagesByTypeRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -677,10 +619,10 @@ type GetMessagesByTypeRow struct {
 
 func (q *Queries) GetMessagesByType(ctx context.Context, arg GetMessagesByTypeParams) ([]GetMessagesByTypeRow, error) {
 	rows, err := q.db.Query(ctx, getMessagesByType,
-		arg.ChatID,
-		arg.Mtype,
 		arg.Limit,
-		arg.Offset,
+		arg.ChatID,
+		arg.MessageType,
+		arg.Cursor,
 	)
 	if err != nil {
 		return nil, err
@@ -694,7 +636,7 @@ func (q *Queries) GetMessagesByType(ctx context.Context, arg GetMessagesByTypePa
 			&i.ChatID,
 			&i.SenderID,
 			&i.Content,
-			&i.Mtype,
+			&i.MessageType,
 			&i.FileData,
 			&i.ReplyToMessageID,
 			&i.IsEdited,
@@ -717,7 +659,7 @@ func (q *Queries) GetMessagesByType(ctx context.Context, arg GetMessagesByTypePa
 const getMessagesWithStatus = `-- name: GetMessagesWithStatus :many
 
 SELECT 
-    m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at,
+    m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at,
     u.name as sender_name,
     u.image_url as sender_image_url,
     COALESCE(ms.state, 'sent') as message_status,
@@ -742,7 +684,7 @@ type GetMessagesWithStatusRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -776,7 +718,7 @@ func (q *Queries) GetMessagesWithStatus(ctx context.Context, arg GetMessagesWith
 			&i.ChatID,
 			&i.SenderID,
 			&i.Content,
-			&i.Mtype,
+			&i.MessageType,
 			&i.FileData,
 			&i.ReplyToMessageID,
 			&i.IsEdited,
@@ -800,7 +742,7 @@ func (q *Queries) GetMessagesWithStatus(ctx context.Context, arg GetMessagesWith
 
 const getUndeliveredMessages = `-- name: GetUndeliveredMessages :many
 
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
 JOIN chat_participants cp ON m.chat_id = cp.chat_id AND cp.user_id = $1 AND cp.is_active = TRUE
@@ -815,7 +757,7 @@ type GetUndeliveredMessagesRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -842,7 +784,7 @@ func (q *Queries) GetUndeliveredMessages(ctx context.Context, userID string) ([]
 			&i.ChatID,
 			&i.SenderID,
 			&i.Content,
-			&i.Mtype,
+			&i.MessageType,
 			&i.FileData,
 			&i.ReplyToMessageID,
 			&i.IsEdited,
@@ -879,7 +821,7 @@ func (q *Queries) GetUndeliveredMessagesCount(ctx context.Context, userID string
 }
 
 const getUnreadMessagesByChat = `-- name: GetUnreadMessagesByChat :many
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
 LEFT JOIN message_status ms ON m.id = ms.message_id AND ms.user_id = $2 AND ms.state = 'read'
@@ -899,7 +841,7 @@ type GetUnreadMessagesByChatRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -925,7 +867,7 @@ func (q *Queries) GetUnreadMessagesByChat(ctx context.Context, arg GetUnreadMess
 			&i.ChatID,
 			&i.SenderID,
 			&i.Content,
-			&i.Mtype,
+			&i.MessageType,
 			&i.FileData,
 			&i.ReplyToMessageID,
 			&i.IsEdited,
@@ -985,7 +927,7 @@ func (q *Queries) GetUserMessageStatus(ctx context.Context, arg GetUserMessageSt
 
 const markMessagesAsDelivered = `-- name: MarkMessagesAsDelivered :exec
 INSERT INTO message_status (message_id, user_id, state)
-SELECT m.id, $1, 'delivered'
+SELECT m.id, $1, 'delivered'::message_state
 FROM messages m
 LEFT JOIN message_status ms ON m.id = ms.message_id AND ms.user_id = $1
 WHERE m.chat_id = $2
@@ -994,8 +936,8 @@ AND (ms.state IS NULL OR ms.state = 'sent')
 ON CONFLICT (message_id, user_id) 
 DO UPDATE SET 
     state = CASE 
-        WHEN message_status.state = 'read' THEN 'read'
-        ELSE 'delivered'
+        WHEN message_status.state = 'read' THEN 'read'::message_state
+        ELSE 'delivered'::message_state
     END,
     at = NOW()
 `
@@ -1013,14 +955,14 @@ func (q *Queries) MarkMessagesAsDelivered(ctx context.Context, arg MarkMessagesA
 
 const markMessagesAsDeliveredForUser = `-- name: MarkMessagesAsDeliveredForUser :exec
 INSERT INTO message_status (message_id, user_id, state)
-SELECT m.id, $1, 'delivered'
+SELECT m.id, $1, 'delivered'::message_state
 FROM messages m
 JOIN chat_participants cp ON m.chat_id = cp.chat_id AND cp.user_id = $1 AND cp.is_active = TRUE
 LEFT JOIN message_status ms ON m.id = ms.message_id AND ms.user_id = $1
 WHERE m.sender_id != $1 
 AND (ms.state IS NULL OR ms.state = 'sent')
 ON CONFLICT (message_id, user_id) 
-DO UPDATE SET state = 'delivered', at = NOW()
+DO UPDATE SET state = 'delivered'::message_state, at = NOW()
 `
 
 // Mark all undelivered messages as delivered when user comes online
@@ -1031,12 +973,12 @@ func (q *Queries) MarkMessagesAsDeliveredForUser(ctx context.Context, userID str
 
 const markMessagesAsRead = `-- name: MarkMessagesAsRead :exec
 INSERT INTO message_status (message_id, user_id, state)
-SELECT m.id, $1, 'read'
+SELECT m.id, $1, 'read'::message_state
 FROM messages m
 WHERE m.chat_id = $2
 AND m.sender_id != $1
 ON CONFLICT (message_id, user_id) 
-DO UPDATE SET state = 'read', at = NOW()
+DO UPDATE SET state = 'read'::message_state, at = NOW()
 `
 
 type MarkMessagesAsReadParams struct {
@@ -1052,9 +994,9 @@ func (q *Queries) MarkMessagesAsRead(ctx context.Context, arg MarkMessagesAsRead
 
 const markSpecificMessageAsRead = `-- name: MarkSpecificMessageAsRead :one
 INSERT INTO message_status (message_id, user_id, state)
-VALUES ($1, $2, 'read')
+VALUES ($1, $2, 'read'::message_state)
 ON CONFLICT (message_id, user_id) 
-DO UPDATE SET state = 'read', at = NOW()
+DO UPDATE SET state = 'read'::message_state, at = NOW()
 RETURNING message_id, user_id, state, at, created_at
 `
 
@@ -1077,21 +1019,22 @@ func (q *Queries) MarkSpecificMessageAsRead(ctx context.Context, arg MarkSpecifi
 }
 
 const searchFilesByName = `-- name: SearchFilesByName :many
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
-JOIN chat_participants cp ON m.chat_id = cp.chat_id AND cp.user_id = $1 AND cp.is_active = TRUE
+JOIN chat_participants cp ON m.chat_id = cp.chat_id AND cp.user_id = $2 AND cp.is_active = TRUE
 WHERE m.file_data IS NOT NULL
-AND m.file_data->>'name' ILIKE '%' || $2 || '%'
-ORDER BY m.created_at DESC
-LIMIT $3 OFFSET $4
+AND m.file_data->>'name' ILIKE '%' || $3 || '%'
+AND ($4::TEXT IS NULL OR $4::TEXT = '' OR m.id < $4::TEXT)
+ORDER BY m.id DESC
+LIMIT $1
 `
 
 type SearchFilesByNameParams struct {
-	UserID  string      `json:"userId"`
-	Column2 pgtype.Text `json:"column2"`
-	Limit   int32       `json:"limit"`
-	Offset  int32       `json:"offset"`
+	Limit    int32       `json:"limit"`
+	UserID   string      `json:"userId"`
+	Filename pgtype.Text `json:"filename"`
+	Cursor   string      `json:"cursor"`
 }
 
 type SearchFilesByNameRow struct {
@@ -1099,7 +1042,7 @@ type SearchFilesByNameRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -1112,10 +1055,10 @@ type SearchFilesByNameRow struct {
 
 func (q *Queries) SearchFilesByName(ctx context.Context, arg SearchFilesByNameParams) ([]SearchFilesByNameRow, error) {
 	rows, err := q.db.Query(ctx, searchFilesByName,
-		arg.UserID,
-		arg.Column2,
 		arg.Limit,
-		arg.Offset,
+		arg.UserID,
+		arg.Filename,
+		arg.Cursor,
 	)
 	if err != nil {
 		return nil, err
@@ -1129,7 +1072,7 @@ func (q *Queries) SearchFilesByName(ctx context.Context, arg SearchFilesByNamePa
 			&i.ChatID,
 			&i.SenderID,
 			&i.Content,
-			&i.Mtype,
+			&i.MessageType,
 			&i.FileData,
 			&i.ReplyToMessageID,
 			&i.IsEdited,
@@ -1150,21 +1093,22 @@ func (q *Queries) SearchFilesByName(ctx context.Context, arg SearchFilesByNamePa
 }
 
 const searchMessagesByContent = `-- name: SearchMessagesByContent :many
-SELECT m.id, m.chat_id, m.sender_id, m.content, m.mtype, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url, c.type as chat_type, c.name as chat_name
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url, c.type as chat_type, c.name as chat_name
 FROM messages m
 JOIN users u ON m.sender_id = u.id
 JOIN chats c ON m.chat_id = c.id
-JOIN chat_participants cp ON c.id = cp.chat_id AND cp.user_id = $1 AND cp.is_active = TRUE
-WHERE m.content ILIKE '%' || $2 || '%'
-ORDER BY m.created_at DESC
-LIMIT $3 OFFSET $4
+JOIN chat_participants cp ON c.id = cp.chat_id AND cp.user_id = $2 AND cp.is_active = TRUE
+WHERE m.content ILIKE '%' || $3 || '%'
+AND ($4::TEXT IS NULL OR $4::TEXT = '' OR m.id < $4::TEXT)
+ORDER BY m.id DESC
+LIMIT $1
 `
 
 type SearchMessagesByContentParams struct {
-	UserID  string      `json:"userId"`
-	Column2 pgtype.Text `json:"column2"`
-	Limit   int32       `json:"limit"`
-	Offset  int32       `json:"offset"`
+	Limit      int32       `json:"limit"`
+	UserID     string      `json:"userId"`
+	SearchTerm pgtype.Text `json:"searchTerm"`
+	Cursor     string      `json:"cursor"`
 }
 
 type SearchMessagesByContentRow struct {
@@ -1172,7 +1116,7 @@ type SearchMessagesByContentRow struct {
 	ChatID           string             `json:"chatId"`
 	SenderID         string             `json:"senderId"`
 	Content          pgtype.Text        `json:"content"`
-	Mtype            MessageType        `json:"mtype"`
+	MessageType      MType              `json:"messageType"`
 	FileData         []byte             `json:"fileData"`
 	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
 	IsEdited         bool               `json:"isEdited"`
@@ -1187,10 +1131,10 @@ type SearchMessagesByContentRow struct {
 
 func (q *Queries) SearchMessagesByContent(ctx context.Context, arg SearchMessagesByContentParams) ([]SearchMessagesByContentRow, error) {
 	rows, err := q.db.Query(ctx, searchMessagesByContent,
-		arg.UserID,
-		arg.Column2,
 		arg.Limit,
-		arg.Offset,
+		arg.UserID,
+		arg.SearchTerm,
+		arg.Cursor,
 	)
 	if err != nil {
 		return nil, err
@@ -1204,7 +1148,7 @@ func (q *Queries) SearchMessagesByContent(ctx context.Context, arg SearchMessage
 			&i.ChatID,
 			&i.SenderID,
 			&i.Content,
-			&i.Mtype,
+			&i.MessageType,
 			&i.FileData,
 			&i.ReplyToMessageID,
 			&i.IsEdited,
@@ -1230,7 +1174,7 @@ const updateMessage = `-- name: UpdateMessage :one
 UPDATE messages 
 SET content = $2, is_edited = TRUE, edited_at = NOW()
 WHERE id = $1 AND sender_id = $3
-RETURNING id, chat_id, sender_id, content, mtype, file_data, reply_to_message_id, is_edited, edited_at, created_at, updated_at
+RETURNING id, chat_id, sender_id, content, message_type, file_data, reply_to_message_id, is_edited, edited_at, created_at, updated_at
 `
 
 type UpdateMessageParams struct {
@@ -1247,7 +1191,7 @@ func (q *Queries) UpdateMessage(ctx context.Context, arg UpdateMessageParams) (M
 		&i.ChatID,
 		&i.SenderID,
 		&i.Content,
-		&i.Mtype,
+		&i.MessageType,
 		&i.FileData,
 		&i.ReplyToMessageID,
 		&i.IsEdited,

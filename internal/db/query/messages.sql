@@ -1,7 +1,7 @@
 -- Message Management Queries
 
 -- name: CreateMessage :one
-INSERT INTO messages (id, chat_id, sender_id, content, mtype, file_data, reply_to_message_id)
+INSERT INTO messages (id, chat_id, sender_id, content, message_type, file_data, reply_to_message_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
@@ -12,22 +12,18 @@ JOIN users u ON m.sender_id = u.id
 WHERE m.id = $1;
 
 -- name: GetChatMessages :many
-SELECT m.*, u.name as sender_name, u.image_url as sender_image_url
-FROM messages m
-JOIN users u ON m.sender_id = u.id
-WHERE m.chat_id = $1
-ORDER BY m.created_at ASC
-LIMIT $2 OFFSET $3;
-
--- name: GetChatMessagesPaginated :many
--- Cursor-based pagination using created_at
+-- Cursor-based pagination for chat messages using ULID (loads older messages when scrolling up)
+-- Usage:
+--   - Initial load (latest messages): cursor = null or empty string, limit = 20
+--   - Load older messages: cursor = oldest_message_id_from_previous_batch, limit = 20
+-- Returns messages in DESC order (newest first), so reverse in client if needed
 SELECT m.*, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
 WHERE m.chat_id = $1 
-AND ($2::TIMESTAMPTZ IS NULL OR m.created_at < $2)
-ORDER BY m.created_at DESC
-LIMIT $3;
+AND (sqlc.arg(cursor)::TEXT IS NULL OR sqlc.arg(cursor)::TEXT = '' OR m.id < sqlc.arg(cursor)::TEXT)
+ORDER BY m.id DESC
+LIMIT $2;
 
 -- name: UpdateMessage :one
 UPDATE messages 
@@ -51,40 +47,44 @@ LIMIT 1;
 SELECT m.*, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
-WHERE m.chat_id = $1 AND m.mtype = $2
-ORDER BY m.created_at DESC
-LIMIT $3 OFFSET $4;
+WHERE m.chat_id = sqlc.arg(chat_id) AND m.message_type = sqlc.arg(message_type)
+AND (sqlc.arg(cursor)::TEXT IS NULL OR sqlc.arg(cursor)::TEXT = '' OR m.id < sqlc.arg(cursor)::TEXT)
+ORDER BY m.id DESC
+LIMIT $1;
 
 -- name: GetFileMessages :many
--- Get all non-text messages (files, images, videos, audio)
+-- Get all non-text messages (files, images, videos, audio) with cursor pagination
 SELECT m.*, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
-WHERE m.chat_id = $1 
-AND m.mtype != 'text'
+WHERE m.chat_id = sqlc.arg(chat_id)
+AND m.message_type != 'text'
 AND m.file_data IS NOT NULL
-ORDER BY m.created_at DESC
-LIMIT $2 OFFSET $3;
+AND (sqlc.arg(cursor)::TEXT IS NULL OR sqlc.arg(cursor)::TEXT = '' OR m.id < sqlc.arg(cursor)::TEXT)
+ORDER BY m.id DESC
+LIMIT $1;
 
 -- name: SearchMessagesByContent :many
 SELECT m.*, u.name as sender_name, u.image_url as sender_image_url, c.type as chat_type, c.name as chat_name
 FROM messages m
 JOIN users u ON m.sender_id = u.id
 JOIN chats c ON m.chat_id = c.id
-JOIN chat_participants cp ON c.id = cp.chat_id AND cp.user_id = $1 AND cp.is_active = TRUE
-WHERE m.content ILIKE '%' || $2 || '%'
-ORDER BY m.created_at DESC
-LIMIT $3 OFFSET $4;
+JOIN chat_participants cp ON c.id = cp.chat_id AND cp.user_id = sqlc.arg(user_id) AND cp.is_active = TRUE
+WHERE m.content ILIKE '%' || sqlc.arg(search_term) || '%'
+AND (sqlc.arg(cursor)::TEXT IS NULL OR sqlc.arg(cursor)::TEXT = '' OR m.id < sqlc.arg(cursor)::TEXT)
+ORDER BY m.id DESC
+LIMIT $1;
 
 -- name: SearchFilesByName :many
 SELECT m.*, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
 JOIN users u ON m.sender_id = u.id
-JOIN chat_participants cp ON m.chat_id = cp.chat_id AND cp.user_id = $1 AND cp.is_active = TRUE
+JOIN chat_participants cp ON m.chat_id = cp.chat_id AND cp.user_id = sqlc.arg(user_id) AND cp.is_active = TRUE
 WHERE m.file_data IS NOT NULL
-AND m.file_data->>'name' ILIKE '%' || $2 || '%'
-ORDER BY m.created_at DESC
-LIMIT $3 OFFSET $4;
+AND m.file_data->>'name' ILIKE '%' || sqlc.arg(filename) || '%'
+AND (sqlc.arg(cursor)::TEXT IS NULL OR sqlc.arg(cursor)::TEXT = '' OR m.id < sqlc.arg(cursor)::TEXT)
+ORDER BY m.id DESC
+LIMIT $1;
 
 -- name: GetMessageReplies :many
 -- Get all replies to a specific message
@@ -99,7 +99,7 @@ SELECT COUNT(*) FROM messages WHERE chat_id = $1;
 
 -- name: CountMessagesByType :one
 SELECT COUNT(*) FROM messages 
-WHERE chat_id = $1 AND mtype = $2;
+WHERE chat_id = $1 AND message_type = $2;
 
 -- Message Status Queries
 
@@ -128,7 +128,7 @@ AND ms.message_id IS NULL;
 -- name: MarkMessagesAsDelivered :exec
 -- Mark messages as delivered for a specific user in a chat
 INSERT INTO message_status (message_id, user_id, state)
-SELECT m.id, $1, 'delivered'
+SELECT m.id, $1, 'delivered'::message_state
 FROM messages m
 LEFT JOIN message_status ms ON m.id = ms.message_id AND ms.user_id = $1
 WHERE m.chat_id = $2
@@ -137,26 +137,26 @@ AND (ms.state IS NULL OR ms.state = 'sent')
 ON CONFLICT (message_id, user_id) 
 DO UPDATE SET 
     state = CASE 
-        WHEN message_status.state = 'read' THEN 'read'
-        ELSE 'delivered'
+        WHEN message_status.state = 'read' THEN 'read'::message_state
+        ELSE 'delivered'::message_state
     END,
     at = NOW();
 
 -- name: MarkMessagesAsRead :exec
 -- Mark messages as read for a specific user in a chat
 INSERT INTO message_status (message_id, user_id, state)
-SELECT m.id, $1, 'read'
+SELECT m.id, $1, 'read'::message_state
 FROM messages m
 WHERE m.chat_id = $2
 AND m.sender_id != $1
 ON CONFLICT (message_id, user_id) 
-DO UPDATE SET state = 'read', at = NOW();
+DO UPDATE SET state = 'read'::message_state, at = NOW();
 
 -- name: MarkSpecificMessageAsRead :one
 INSERT INTO message_status (message_id, user_id, state)
-VALUES ($1, $2, 'read')
+VALUES ($1, $2, 'read'::message_state)
 ON CONFLICT (message_id, user_id) 
-DO UPDATE SET state = 'read', at = NOW()
+DO UPDATE SET state = 'read'::message_state, at = NOW()
 RETURNING *;
 
 -- name: GetUserMessageStatus :one
@@ -194,14 +194,14 @@ ORDER BY m.created_at ASC;
 -- name: MarkMessagesAsDeliveredForUser :exec
 -- Mark all undelivered messages as delivered when user comes online
 INSERT INTO message_status (message_id, user_id, state)
-SELECT m.id, $1, 'delivered'
+SELECT m.id, $1, 'delivered'::message_state
 FROM messages m
 JOIN chat_participants cp ON m.chat_id = cp.chat_id AND cp.user_id = $1 AND cp.is_active = TRUE
 LEFT JOIN message_status ms ON m.id = ms.message_id AND ms.user_id = $1
 WHERE m.sender_id != $1 
 AND (ms.state IS NULL OR ms.state = 'sent')
 ON CONFLICT (message_id, user_id) 
-DO UPDATE SET state = 'delivered', at = NOW();
+DO UPDATE SET state = 'delivered'::message_state, at = NOW();
 
 -- name: GetUndeliveredMessagesCount :one
 SELECT COUNT(*)

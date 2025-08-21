@@ -3,6 +3,7 @@ package helpers
 import (
 	"net"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -38,6 +39,13 @@ func StringToPGText(s string) pgtype.Text {
 	return pgtype.Text{String: s, Valid: true}
 }
 
+func PGTextToString(t pgtype.Text) string {
+	if t.Valid {
+		return t.String
+	}
+	return ""
+}
+
 func PGTextToStringOrNil(t pgtype.Text) *string {
 	if t.Valid {
 		return &t.String
@@ -50,4 +58,11 @@ func StringOrNilToPGText(s *string) pgtype.Text {
 		return pgtype.Text{Valid: false}
 	}
 	return pgtype.Text{String: *s, Valid: true}
+}
+
+func PGTimestamptzToTimeOrNil(t pgtype.Timestamptz) *time.Time {
+	if t.Valid {
+		return &t.Time
+	}
+	return nil
 }

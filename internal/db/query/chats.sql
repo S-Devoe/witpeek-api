@@ -6,7 +6,7 @@ VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING *;
 
 -- name: GetChatByID :one
-SELECT * FROM chats WHERE id = $1;
+SELECT * FROM chats WHERE id = $1 LIMIT 1;
 
 -- name: UpdateChat :one
 UPDATE chats 
@@ -140,7 +140,7 @@ last_messages AS (
         m.chat_id,
         m.id as message_id,
         m.content,
-        m.mtype,
+        m.message_type,
         m.file_data,
         m.sender_id,
         u.name as sender_name,
@@ -153,7 +153,7 @@ last_messages AS (
 unread_counts AS (
     SELECT 
         m.chat_id,
-        COUNT(*) as unread_count
+        LEAST(COUNT(*), 9)::INTEGER as unread_count
     FROM messages m
     LEFT JOIN message_status ms ON m.id = ms.message_id 
         AND ms.user_id = $1
@@ -162,6 +162,7 @@ unread_counts AS (
     AND m.sender_id != $1
     AND ms.message_id IS NULL
     GROUP BY m.chat_id
+    HAVING COUNT(*) > 0
 )
 SELECT 
     cou.chat_id,
@@ -175,7 +176,7 @@ SELECT
     cou.other_user_image_url,
     lm.message_id as last_message_id,
     lm.content as last_message_content,
-    lm.mtype as last_message_type,
+    lm.message_type as last_message_type,
     lm.file_data as last_message_file_data,
     lm.sender_id as last_message_sender_id,
     lm.sender_name as last_message_sender_name,
@@ -189,14 +190,14 @@ ORDER BY lm.created_at DESC NULLS LAST;
 -- name: GetRecentChatsForUser :many
 SELECT c.*, 
        lm.content as last_message_content,
-       lm.mtype as last_message_type,
+       lm.message_type as last_message_type,
        lm.created_at as last_message_at,
        lm.sender_id as last_message_sender_id,
        u.name as last_message_sender_name
 FROM chats c
 JOIN chat_participants cp ON c.id = cp.chat_id AND cp.user_id = $1 AND cp.is_active = TRUE
 LEFT JOIN LATERAL (
-    SELECT content, mtype, created_at, sender_id
+    SELECT content, message_type, created_at, sender_id
     FROM messages 
     WHERE chat_id = c.id 
     ORDER BY created_at DESC 
