@@ -7,7 +7,19 @@ package ws
 // Redis Setup (for distributed WebSocket across multiple servers):
 func setupRedis() *redis.Client {
 	rdb := redis.NewClient(&redis.Options{
-		Addr:     "localhost:6379", // Redis server address
+		Addr:      // Handle different file t        // Generic file
+        fileContent = `
+            <a href="${file.url}" target="_blank" download="${file.fileName}">
+                📄 ${file.fileName} (${formatFileSize(file.fileSize)})
+            </a>`    if (file.mimeType.startsWith('image/')) {
+        fileContent = `
+            <img src="${file.url}" alt="${file.fileName}" style="max-width: 300px; max-height: 300px;">
+            <p>📷 ${file.fileName} (${formatFileSize(file.fileSize)})</p>
+        `;
+    } else if (file.mimeType.startsWith('video/')) {
+        fileContent = `
+            <video controls style="max-width: 300px; max-height: 300px;">
+                <source src="${file.url}" type="${file.mimeType}">`ost:6379", // Redis server address
 		Password: "",               // No password
 		DB:       0,                // Default database
 	})
@@ -182,9 +194,9 @@ function sendPersonalFileMessage(toUserId, fileData, caption = '') {
         content: caption,
         file: {
             url: fileData.url,
-            filename: fileData.filename,
-            filesize: fileData.filesize,
-            mimetype: fileData.mimetype
+            fileName: fileData.fileName,
+            fileSize: fileData.fileSize,
+            mimeType: fileData.mimeType
         },
         to: toUserId
     };
@@ -210,9 +222,9 @@ function sendGroupFileMessage(roomId, fileData, caption = '') {
         content: caption,
         file: {
             url: fileData.url,
-            filename: fileData.filename,
-            filesize: fileData.filesize,
-            mimetype: fileData.mimetype
+            fileName: fileData.fileName,
+            fileSize: fileData.fileSize,
+            mimeType: fileData.mimeType
         },
         room_id: roomId
     };
@@ -239,24 +251,24 @@ function createFileElement(file, caption) {
     let fileContent = '';
 
     // Handle different file types
-    if (file.mimetype.startsWith('image/')) {
+    if (file.mimeType.startsWith('image/')) {
         fileContent = `
-            <img src="${file.url}" alt="${file.filename}" style="max-width: 300px; max-height: 300px;">
-            <p>📷 ${file.filename} (${formatFileSize(file.filesize)})</p>
+            <img src="${file.url}" alt="${file.fileName}" style="max-width: 300px; max-height: 300px;">
+            <p>📷 ${file.fileName} (${formatFileSize(file.fileSize)})</p>
         `;
-    } else if (file.mimetype.startsWith('video/')) {
+    } else if (file.mimeType.startsWith('video/')) {
         fileContent = `
             <video controls style="max-width: 300px; max-height: 300px;">
-                <source src="${file.url}" type="${file.mimetype}">
+                <source src="${file.url}" type="${file.mimeType}">
             </video>
-            <p>🎥 ${file.filename} (${formatFileSize(file.filesize)})</p>
+            <p>🎥 ${file.fileName} (${formatFileSize(file.fileSize)})</p>
         `;
-    } else if (file.mimetype.startsWith('audio/')) {
+    } else if (file.mimeType.startsWith('audio/')) {
         fileContent = `
             <audio controls>
-                <source src="${file.url}" type="${file.mimetype}">
+                <source src="${file.url}" type="${file.mimeType}">
             </audio>
-            <p>🎵 ${file.filename} (${formatFileSize(file.filesize)})</p>
+            <p>🎵 ${file.fileName} (${formatFileSize(file.fileSize)})</p>
         `;
     } else {
         // Generic file

@@ -1,11 +1,13 @@
 package ws
 
 import (
+	"encoding/json"
 	"log"
 	"time"
 
 	"github.com/gofiber/contrib/websocket"
 	"github.com/oklog/ulid"
+	"github.com/witpeek/helpers"
 )
 
 const (
@@ -41,7 +43,7 @@ type Client struct {
 
 // NewClient creates a new client
 func NewClient(userID ulid.ULID, hub *Hub, conn *websocket.Conn) *Client {
-	clientID, _ := ulid.New(ulid.Now(), nil)
+	clientID, _ := helpers.GenerateULID()
 	return &Client{
 		ID:     clientID,
 		hub:    hub,
@@ -78,8 +80,8 @@ func (c *Client) readPump(hub *Hub) {
 	c.conn.SetPongHandler(func(string) error { c.conn.SetReadDeadline(time.Now().Add(pongWait)); return nil })
 
 	for {
-		var message Message
-		err := c.conn.ReadJSON(&message)
+		// First, read the raw JSON message
+		_, messageBytes, err := c.conn.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
 				log.Printf("websocket error: %v", err)
@@ -88,15 +90,94 @@ func (c *Client) readPump(hub *Hub) {
 			return
 		}
 
+		// Try to parse as event-based format first
+		var eventMessage map[string]interface{}
+		if err := json.Unmarshal(messageBytes, &eventMessage); err != nil {
+			log.Printf("Failed to parse message as JSON: %v", err)
+			continue
+		}
+
+		var message Message
+
+		// Check if this is the new event format
+		if event, hasEvent := eventMessage["event"].(string); hasEvent {
+			// New event-based format: { "event": "event_name", "data": {...} }
+			message.Type = MessageType(event)
+
+			// Extract data from the event
+			if data, hasData := eventMessage["data"].(map[string]interface{}); hasData {
+				// Convert the data map to Message fields
+				if content, ok := data["content"].(string); ok {
+					message.Content = content
+				}
+				if to, ok := data["to"].(string); ok {
+					if toULID, err := ulid.Parse(to); err == nil {
+						message.To = &toULID
+					}
+				}
+				if chatType, ok := data["chatType"].(string); ok {
+					message.ChatType = ChatType(chatType)
+				}
+				if roomId, ok := data["roomId"].(string); ok {
+					message.RoomID = &roomId
+				}
+				// Handle read receipt specific data
+				if chatId, ok := data["chat_id"].(string); ok {
+					message.RoomID = &chatId // Use RoomID to store chat_id for read receipts
+				}
+				if lastReadMessageId, ok := data["last_read_message_id"].(string); ok {
+					message.Content = lastReadMessageId // Use Content to store last_read_message_id for read receipts
+				}
+				// Handle file data if present
+				if file, ok := data["file"].(map[string]interface{}); ok {
+					message.File = &FileAttachment{
+						URL:      getStringFromMap(file, "url"),
+						FileName: getStringFromMap(file, "fileName"),
+						FileSize: getInt64FromMap(file, "fileSize"),
+						MimeType: getStringFromMap(file, "mimeType"),
+					}
+				}
+			}
+		} else {
+			// Old flat format - try to unmarshal directly to Message struct
+			if err := json.Unmarshal(messageBytes, &message); err != nil {
+				log.Printf("Failed to parse message: %v", err)
+				continue
+			}
+		}
+
 		// Set message metadata
 		message.From = c.UserID
 		message.Timestamp = time.Now()
-		messageID, _ := ulid.New(ulid.Now(), nil)
+
+		// Generate new ID for all messages
+		messageID, _ := helpers.GenerateULID()
 		message.ID = messageID
 
 		// Handle the message through the hub
 		hub.HandleMessage(message, c)
 	}
+}
+
+// Helper functions for extracting values from map[string]interface{}
+func getStringFromMap(m map[string]interface{}, key string) string {
+	if val, ok := m[key].(string); ok {
+		return val
+	}
+	return ""
+}
+
+func getInt64FromMap(m map[string]interface{}, key string) int64 {
+	if val, ok := m[key].(float64); ok {
+		return int64(val)
+	}
+	if val, ok := m[key].(int64); ok {
+		return val
+	}
+	if val, ok := m[key].(int); ok {
+		return int64(val)
+	}
+	return 0
 }
 
 func (c *Client) writePump() {
@@ -117,8 +198,14 @@ func (c *Client) writePump() {
 
 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 
-			// Send JSON message
-			if err := c.conn.WriteJSON(message); err != nil {
+			// Wrap message in event format for frontend compatibility
+			eventMessage := map[string]interface{}{
+				"event": string(message.Type),
+				"data":  message,
+			}
+
+			// Send JSON message in event format
+			if err := c.conn.WriteJSON(eventMessage); err != nil {
 				log.Printf("writePump error: %v", err)
 				return
 			}

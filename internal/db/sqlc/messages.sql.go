@@ -971,24 +971,37 @@ func (q *Queries) MarkMessagesAsDeliveredForUser(ctx context.Context, userID str
 	return err
 }
 
-const markMessagesAsRead = `-- name: MarkMessagesAsRead :exec
+const markMessagesAsReadUpToMessage = `-- name: MarkMessagesAsReadUpToMessage :exec
 INSERT INTO message_status (message_id, user_id, state)
 SELECT m.id, $1, 'read'::message_state
 FROM messages m
 WHERE m.chat_id = $2
 AND m.sender_id != $1
+AND m.created_at <= (
+    SELECT m2.created_at 
+    FROM messages m2
+    WHERE m2.id = $3 
+    AND m2.chat_id = $2
+)
+AND NOT EXISTS (
+    SELECT 1 FROM message_status ms 
+    WHERE ms.message_id = m.id 
+    AND ms.user_id = $1 
+    AND ms.state = 'read'
+)
 ON CONFLICT (message_id, user_id) 
 DO UPDATE SET state = 'read'::message_state, at = NOW()
 `
 
-type MarkMessagesAsReadParams struct {
+type MarkMessagesAsReadUpToMessageParams struct {
 	UserID string `json:"userId"`
 	ChatID string `json:"chatId"`
+	ID     string `json:"id"`
 }
 
-// Mark messages as read for a specific user in a chat
-func (q *Queries) MarkMessagesAsRead(ctx context.Context, arg MarkMessagesAsReadParams) error {
-	_, err := q.db.Exec(ctx, markMessagesAsRead, arg.UserID, arg.ChatID)
+// Mark messages as read for a specific user in a chat up to and including a specific message
+func (q *Queries) MarkMessagesAsReadUpToMessage(ctx context.Context, arg MarkMessagesAsReadUpToMessageParams) error {
+	_, err := q.db.Exec(ctx, markMessagesAsReadUpToMessage, arg.UserID, arg.ChatID, arg.ID)
 	return err
 }
 

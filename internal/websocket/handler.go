@@ -3,7 +3,9 @@ package ws
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/gofiber/contrib/websocket"
@@ -16,14 +18,16 @@ import (
 )
 
 type WSServer struct {
-	Deps *deps.Dependencies
-	Hub  *Hub
+	Deps                      *deps.Dependencies
+	Hub                       *Hub
+	BatchReadReceiptProcessor *BatchedReadReceiptProcessor
 }
 
 func NewWSServer(h *Hub, deps *deps.Dependencies) *WSServer {
 	server := &WSServer{
-		Hub:  h,
-		Deps: deps,
+		Hub:                       h,
+		Deps:                      deps,
+		BatchReadReceiptProcessor: NewBatchedReadReceiptProcessor(deps),
 	}
 	// Set the server reference in the hub for message handling
 	h.SetWSServer(server)
@@ -68,6 +72,7 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 		s.NotifyUserOnline(userID)
 
 		// Deliver any offline messages from database
+		log.Printf("Attempting to deliver undelivered messages for user: %s", userID)
 		s.deliverUndeliveredMessagesFromDB(userID)
 
 		// Start pumps in separate goroutines
@@ -127,7 +132,7 @@ func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content s
 
 	if isRecipientOnline {
 		// User is online, send via WebSocket
-		s.Hub.SendToUser(toUserID, message)
+		s.SendToUserDistributed(toUserID, message)
 
 		// Check if user is actively viewing this chat
 		isActivelyViewing := s.Hub.IsUserActivelyViewingChat(toUserID, chatID)
@@ -142,10 +147,15 @@ func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content s
 	} else {
 		// User is offline, they'll get it when they come online
 		log.Printf("User %s is offline, message will be delivered when they connect", toUserID)
+		// Create message_status entry with 'sent' state so GetUndeliveredMessages finds it
+		err := s.markMessageAsSent(dbMessage.ID, toUserID.String())
+		if err != nil {
+			log.Printf("Failed to mark message as sent for offline user %s: %v", toUserID, err)
+		}
 	}
 
 	// Always send back to sender for confirmation
-	s.Hub.SendToUser(fromUserID, message)
+	s.SendToUserDistributed(fromUserID, message)
 	return nil
 }
 
@@ -168,8 +178,8 @@ func (s *WSServer) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file 
 	// Create file data JSON
 	fileData := map[string]interface{}{
 		"url":       file.URL,
-		"name":      file.Filename,
-		"size":      file.Filesize,
+		"name":      file.FileName,
+		"size":      file.FileSize,
 		"mime_type": file.MimeType,
 	}
 	fileDataJSON, err := json.Marshal(fileData)
@@ -222,7 +232,7 @@ func (s *WSServer) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file 
 
 	if isRecipientOnline {
 		// User is online, send via WebSocket
-		s.Hub.SendToUser(toUserID, message)
+		s.SendToUserDistributed(toUserID, message)
 
 		// Check if user is actively viewing this chat
 		isActivelyViewing := s.Hub.IsUserActivelyViewingChat(toUserID, chatID)
@@ -237,10 +247,15 @@ func (s *WSServer) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file 
 	} else {
 		// User is offline, they'll get it when they come online
 		log.Printf("User %s is offline, file message will be delivered when they connect", toUserID)
+		// Create message_status entry with 'sent' state so GetUndeliveredMessages finds it
+		err := s.markMessageAsSent(dbMessage.ID, toUserID.String())
+		if err != nil {
+			log.Printf("Failed to mark file message as sent for offline user %s: %v", toUserID, err)
+		}
 	}
 
 	// Always send back to sender for confirmation
-	s.Hub.SendToUser(fromUserID, message)
+	s.SendToUserDistributed(fromUserID, message)
 	return nil
 }
 
@@ -295,8 +310,8 @@ func (s *WSServer) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, fil
 	// Create file data JSON
 	fileData := map[string]interface{}{
 		"url":       file.URL,
-		"name":      file.Filename,
-		"size":      file.Filesize,
+		"name":      file.FileName,
+		"size":      file.FileSize,
 		"mime_type": file.MimeType,
 	}
 	fileDataJSON, err := json.Marshal(fileData)
@@ -435,7 +450,7 @@ func (s *WSServer) deliverOfflineMessages(userID ulid.ULID) {
 		}
 
 		// Send the offline message to the now-online user
-		s.Hub.SendToUser(userID, message)
+		s.SendToUserDistributed(userID, message)
 	}
 
 	// Clear delivered messages from Redis
@@ -514,6 +529,44 @@ func (s *WSServer) markMessageAsDelivered(messageID, userID string) error {
 	return err
 }
 
+// markMessageAsSent marks a message as sent for a specific user (for offline users)
+func (s *WSServer) markMessageAsSent(messageID, userID string) error {
+	_, err := s.Deps.Store.CreateMessageStatus(context.Background(), db.CreateMessageStatusParams{
+		MessageID: messageID,
+		UserID:    userID,
+		State:     db.MessageStateSent,
+	})
+	return err
+}
+
+// markMessagesAsSentBulk marks multiple messages as sent for offline users using bulk insert
+func (s *WSServer) markMessagesAsSentBulk(messageIDs []string, userIDs []string) error {
+	if len(messageIDs) != len(userIDs) {
+		return fmt.Errorf("messageIDs and userIDs slices must have the same length")
+	}
+
+	// Prepare states slice - all 'sent' for offline users
+	states := make([]db.MessageState, len(messageIDs))
+	for i := range states {
+		states[i] = db.MessageStateSent
+	}
+
+	// Use the new scalable BulkCreateMessageStatus function
+	err := s.Deps.Store.BulkCreateMessageStatus(context.Background(), db.BulkCreateMessageStatusParams{
+		MessageIds: messageIDs, // message_ids
+		UserIds:    userIDs,    // user_ids
+		States:     states,     // states (all 'sent')
+	})
+
+	if err != nil {
+		log.Printf("Failed to bulk mark %d messages as sent: %v", len(messageIDs), err)
+		return err
+	}
+
+	log.Printf("Successfully bulk marked %d messages as sent for offline users", len(messageIDs))
+	return nil
+}
+
 // markMessageAsRead marks a message as read for a specific user
 func (s *WSServer) markMessageAsRead(messageID, userID string) error {
 	_, err := s.Deps.Store.CreateMessageStatus(context.Background(), db.CreateMessageStatusParams{
@@ -526,12 +579,16 @@ func (s *WSServer) markMessageAsRead(messageID, userID string) error {
 
 // deliverUndeliveredMessages delivers messages from database when user comes online
 func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
+	log.Printf("Starting delivery of undelivered messages for user: %s", userID)
+
 	// Get undelivered messages from database
 	messages, err := s.Deps.Store.GetUndeliveredMessages(context.Background(), userID.String())
 	if err != nil {
 		log.Printf("Failed to get undelivered messages for user %s: %v", userID, err)
 		return
 	}
+
+	log.Printf("Found %d undelivered messages for user %s", len(messages), userID)
 
 	if len(messages) == 0 {
 		return
@@ -575,54 +632,34 @@ func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
 			if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 				wsMessage.File = &FileAttachment{
 					URL:      fileData["url"].(string),
-					Filename: fileData["name"].(string),
-					Filesize: int64(fileData["size"].(float64)),
+					FileName: fileData["name"].(string),
+					FileSize: int64(fileData["size"].(float64)),
 					MimeType: fileData["mime_type"].(string),
 				}
 			}
 		}
 
-		// Send the message
-		s.Hub.SendToUser(userID, wsMessage)
+		// Send the message to the user (they are now online)
+		s.SendToUserDistributed(userID, wsMessage)
 	}
 
-	// Mark all messages as delivered for all chats the user participates in
-	// Get all user's chats first
-	userChats, err := s.Deps.Store.GetUserActiveChats(context.Background(), userID.String())
+	// Mark all undelivered messages as delivered (not read) for this user
+	err = s.Deps.Store.MarkMessagesAsDeliveredForUser(context.Background(), userID.String())
 	if err != nil {
-		log.Printf("Failed to get user chats for marking delivered: %v", err)
-		return
-	}
-
-	// Mark messages as delivered for each chat
-	for _, chat := range userChats {
-		err = s.Deps.Store.MarkMessagesAsDelivered(context.Background(), db.MarkMessagesAsDeliveredParams{
-			UserID: userID.String(),
-			ChatID: chat.ID,
-		})
-		if err != nil {
-			log.Printf("Failed to mark messages as delivered for user %s in chat %s: %v", userID, chat.ID, err)
-		}
+		log.Printf("Failed to mark messages as delivered for user %s: %v", userID, err)
 	}
 }
 
-// HandleMarkMessagesAsRead marks messages as read when user views a chat
-func (s *WSServer) HandleMarkMessagesAsRead(userID ulid.ULID, chatID string) error {
-	err := s.Deps.Store.MarkMessagesAsRead(context.Background(), db.MarkMessagesAsReadParams{
-		UserID: userID.String(),
-		ChatID: chatID,
-	})
-	if err != nil {
-		log.Printf("Failed to mark messages as read for user %s in chat %s: %v", userID, chatID, err)
-		return err
-	}
+// HandleMarkMessagesAsReadUpTo marks messages as read up to a specific message ID
+// Now uses batch processing for better performance at scale
+func (s *WSServer) HandleMarkMessagesAsReadUpTo(userID ulid.ULID, chatID, lastReadMessageID string) error {
+	// Use the new batched processor instead of direct DB call
+	s.BatchReadReceiptProcessor.AddReadReceipt(userID, chatID, lastReadMessageID)
 
 	// Notify other participants that messages have been read
 	s.notifyMessageStatusUpdate(userID, chatID, "read")
 	return nil
-}
-
-// notifyMessageStatusUpdate notifies other chat participants about message status changes
+} // notifyMessageStatusUpdate notifies other chat participants about message status changes
 func (s *WSServer) notifyMessageStatusUpdate(userID ulid.ULID, chatID, status string) {
 	// Get chat participants
 	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID)
@@ -646,7 +683,7 @@ func (s *WSServer) notifyMessageStatusUpdate(userID ulid.ULID, chatID, status st
 		if participant.UserID != userID.String() {
 			participantID, err := ulid.Parse(participant.UserID)
 			if err == nil {
-				s.Hub.SendToUser(participantID, statusMessage)
+				s.SendToUserDistributed(participantID, statusMessage)
 			}
 		}
 	}
@@ -682,7 +719,7 @@ func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID string, is
 		if participant.UserID != fromUserID.String() {
 			participantID, err := ulid.Parse(participant.UserID)
 			if err == nil {
-				s.Hub.SendToUser(participantID, typingMessage)
+				s.SendToUserDistributed(participantID, typingMessage)
 			}
 		}
 	}
@@ -771,7 +808,7 @@ func (s *WSServer) HandleGetMessages(userID ulid.ULID, request GetMessagesReques
 	responseID, _ := ulid.New(ulid.Now(), nil)
 	response.ID = responseID
 
-	s.Hub.SendToUser(userID, response)
+	s.SendToUserDistributed(userID, response)
 	return nil
 }
 
@@ -852,13 +889,13 @@ func (s *WSServer) HandleGetFileMessages(userID ulid.ULID, request GetFileMessag
 	responseID, _ := ulid.New(ulid.Now(), nil)
 	response.ID = responseID
 
-	s.Hub.SendToUser(userID, response)
+	s.SendToUserDistributed(userID, response)
 	return nil
 }
 
 // convertDBMessageToWS converts a database message to a WebSocket message
 func (s *WSServer) convertDBMessageToWS(dbMsg interface{}) Message {
-	// Handle different DB message types that might be returned
+	// Handle different DB message types that might be represented
 	switch msg := dbMsg.(type) {
 	case db.GetChatMessagesRow:
 		return s.convertGetChatMessagesRowToWS(msg)
@@ -902,8 +939,8 @@ func (s *WSServer) convertGetChatMessagesRowToWS(dbMsg db.GetChatMessagesRow) Me
 		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 			wsMessage.File = &FileAttachment{
 				URL:      fileData["url"].(string),
-				Filename: fileData["name"].(string),
-				Filesize: int64(fileData["size"].(float64)),
+				FileName: fileData["name"].(string),
+				FileSize: int64(fileData["size"].(float64)),
 				MimeType: fileData["mime_type"].(string),
 			}
 		}
@@ -932,8 +969,8 @@ func (s *WSServer) convertGetFileMessagesRowToWS(dbMsg db.GetFileMessagesRow) Me
 		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 			wsMessage.File = &FileAttachment{
 				URL:      fileData["url"].(string),
-				Filename: fileData["name"].(string),
-				Filesize: int64(fileData["size"].(float64)),
+				FileName: fileData["name"].(string),
+				FileSize: int64(fileData["size"].(float64)),
 				MimeType: fileData["mime_type"].(string),
 			}
 		}
@@ -972,12 +1009,116 @@ func (s *WSServer) convertGetUndeliveredMessagesRowToWS(dbMsg db.GetUndeliveredM
 		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 			wsMessage.File = &FileAttachment{
 				URL:      fileData["url"].(string),
-				Filename: fileData["name"].(string),
-				Filesize: int64(fileData["size"].(float64)),
+				FileName: fileData["name"].(string),
+				FileSize: int64(fileData["size"].(float64)),
 				MimeType: fileData["mime_type"].(string),
 			}
 		}
 	}
 
 	return wsMessage
+}
+
+// BatchedReadReceiptProcessor handles read receipts in batches for better performance
+type BatchedReadReceiptProcessor struct {
+	deps        *deps.Dependencies
+	batchBuffer []ReadReceiptBatch
+	ticker      *time.Ticker
+	mu          sync.Mutex
+}
+
+type ReadReceiptBatch struct {
+	UserID        string
+	ChatID        string
+	LastMessageID string
+	Timestamp     time.Time
+}
+
+// NewBatchedReadReceiptProcessor creates a new batched processor
+func NewBatchedReadReceiptProcessor(deps *deps.Dependencies) *BatchedReadReceiptProcessor {
+	processor := &BatchedReadReceiptProcessor{
+		deps:        deps,
+		batchBuffer: make([]ReadReceiptBatch, 0, 100),
+		ticker:      time.NewTicker(200 * time.Millisecond), // Process every 200ms
+	}
+
+	// Start background processing
+	go processor.processBatches()
+
+	return processor
+}
+
+// AddReadReceipt adds a read receipt to the batch
+func (p *BatchedReadReceiptProcessor) AddReadReceipt(userID ulid.ULID, chatID, lastMessageID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.batchBuffer = append(p.batchBuffer, ReadReceiptBatch{
+		UserID:        userID.String(),
+		ChatID:        chatID,
+		LastMessageID: lastMessageID,
+		Timestamp:     time.Now(),
+	})
+
+	// If batch is full, process immediately
+	if len(p.batchBuffer) >= 50 {
+		p.flushBatch()
+	}
+}
+
+// processBatches runs in background to process batches periodically
+func (p *BatchedReadReceiptProcessor) processBatches() {
+	for range p.ticker.C {
+		p.mu.Lock()
+		if len(p.batchBuffer) > 0 {
+			p.flushBatch()
+		}
+		p.mu.Unlock()
+	}
+}
+
+// flushBatch processes the current batch using the scalable SQL function
+func (p *BatchedReadReceiptProcessor) flushBatch() {
+	if len(p.batchBuffer) == 0 {
+		return
+	}
+
+	// Prepare batch parameters for the scalable SQL function
+	userIDs := make([]string, len(p.batchBuffer))
+	chatIDs := make([]string, len(p.batchBuffer))
+	messageIDs := make([]string, len(p.batchBuffer))
+	timestamps := make([]time.Time, len(p.batchBuffer))
+
+	for i, batch := range p.batchBuffer {
+		userIDs[i] = batch.UserID
+		chatIDs[i] = batch.ChatID
+		messageIDs[i] = batch.LastMessageID
+		timestamps[i] = batch.Timestamp
+	}
+
+	// Use the new scalable BatchMarkMessagesAsRead function
+	err := p.deps.Store.BatchMarkMessagesAsRead(context.Background(), db.BatchMarkMessagesAsReadParams{
+		UserIds:          userIDs,    // user_ids
+		ChatIds:          chatIDs,    // chat_ids
+		LastMessageIds:   messageIDs, // last_message_ids
+		ReadAtTimestamps: timestamps, // read_at timestamps
+	})
+
+	if err != nil {
+		log.Printf("Failed to process read receipt batch of %d items: %v", len(p.batchBuffer), err)
+	} else {
+		log.Printf("Successfully processed read receipt batch of %d items", len(p.batchBuffer))
+	}
+
+	// Clear the buffer
+	p.batchBuffer = p.batchBuffer[:0]
+}
+
+// Stop stops the batch processor
+func (p *BatchedReadReceiptProcessor) Stop() {
+	p.ticker.Stop()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// Process any remaining items
+	p.flushBatch()
 }

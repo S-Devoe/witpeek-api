@@ -9,17 +9,18 @@ import (
 type MessageType string
 
 const (
-	MessageTypeChat         MessageType = "chat"
-	MessageTypeFile         MessageType = "file"   // New file message type
-	MessageTypeTyping       MessageType = "typing" // Deprecated - use specific typing messages
+	MessageTypeChat         MessageType = "chat_message" // Updated to match frontend
+	MessageTypeFile         MessageType = "file_message" // Updated to match frontend
+	MessageTypeTyping       MessageType = "typing"       // Deprecated - use specific typing messages
 	MessageTypeTypingStart  MessageType = "typing_start"
 	MessageTypeTypingStop   MessageType = "typing_stop"
 	MessageTypeJoin         MessageType = "join"
 	MessageTypeLeave        MessageType = "leave"
-	MessageTypeUserOnline   MessageType = "userOnline"
-	MessageTypeUserOffline  MessageType = "userOffline"
+	MessageTypeUserOnline   MessageType = "user_online"
+	MessageTypeUserOffline  MessageType = "user_offline"
 	MessageTypeStatusUpdate MessageType = "status_update" // For read/delivered status
 	MessageTypeMarkAsRead   MessageType = "mark_as_read"  // Explicitly mark messages as read in a chat
+	MessageTypeReadReceipt  MessageType = "read_receipt"  // Read receipt from client indicating messages are read
 	MessageTypeChatFocus    MessageType = "chat_focus"    // User focuses on a specific chat
 	MessageTypeChatBlur     MessageType = "chat_blur"     // User leaves/unfocuses a chat
 	MessageTypeError        MessageType = "error"
@@ -44,9 +45,9 @@ const (
 // FileAttachment represents a file attachment in a message
 type FileAttachment struct {
 	URL      string `json:"url"`      // Cloudinary URL or file URL
-	Filename string `json:"filename"` // Original filename
-	Filesize int64  `json:"filesize"` // File size in bytes
-	MimeType string `json:"mimetype"` // MIME type (e.g., "application/pdf", "image/jpeg")
+	FileName string `json:"fileName"` // Original filename
+	FileSize int64  `json:"fileSize"` // File size in bytes
+	MimeType string `json:"mimeType"` // MIME type (e.g., "application/pdf", "image/jpeg")
 }
 
 // Message represents a chat message
