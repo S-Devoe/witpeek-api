@@ -178,6 +178,124 @@ const docTemplate = `{
                 }
             }
         },
+        "/chat/chats": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieves all active chats for the user with their last messages and unread counts",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Get active chats with last messages",
+                "responses": {}
+            }
+        },
+        "/chat/chats/personal": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates a personal chat with another user if it doesn't exist, or returns the existing chat ID.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Create or find a personal chat with another user",
+                "parameters": [
+                    {
+                        "description": "Request body containing the ID of the user to chat with",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/chats.CreatePersonalChatRequest"
+                        }
+                    }
+                ],
+                "responses": {}
+            }
+        },
+        "/chat/messages/{chatId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieves messages in a chat with pagination support using cursor-based pagination",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "chats"
+                ],
+                "summary": "Get paginated messages in a chat",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Chat ID",
+                        "name": "chatId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor for pagination (ULID of last message)",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Messages retrieved successfully",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/follow/remove/{id}": {
             "delete": {
                 "security": [
@@ -520,6 +638,30 @@ const docTemplate = `{
                 ],
                 "responses": {}
             }
+        },
+        "/ws": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Connect to WebSocket endpoint for real-time chat communication\n\n**Connection URL:** ` + "`" + `wss://the-api-domain/ws?token=JWT_TOKEN` + "`" + `\n\n**Authentication:** JWT token required as query parameter\n\n**Message Format:** All messages use event-based structure with \"event\" and \"data\" fields\n\n**Supported Events:**\n\n### 1. Chat Message (Personal)\n` + "`" + `` + "`" + `` + "`" + `json\n{\n\"event\": \"chat_message\",\n\"data\": {\n\"content\": \"Hello there!\",\n\"chatType\": \"personal\",\n\"to\": \"01HJQM9X7G8YK2N3P4QRST6VWX\"\n}\n}\n` + "`" + `` + "`" + `` + "`" + `\n\n### 2. Chat Message (Group)\n` + "`" + `` + "`" + `` + "`" + `json\n{\n\"event\": \"chat_message\",\n\"data\": {\n\"content\": \"Hello everyone!\",\n\"chatType\": \"group\",\n\"roomId\": \"group_chat_123\"\n}\n}\n` + "`" + `` + "`" + `` + "`" + `\n\n### 3. File Message\n` + "`" + `` + "`" + `` + "`" + `json\n{\n\"event\": \"file_message\",\n\"data\": {\n\"content\": \"Check out this document\",\n\"chatType\": \"personal\",\n\"to\": \"01HJQM9X7G8YK2N3P4QRST6VWX\",\n\"file\": {\n\"url\": \"https://res.cloudinary.com/example/document.pdf\",\n\"fileName\": \"document.pdf\",\n\"fileSize\": 1024000,\n\"mimeType\": \"application/pdf\"\n}\n}\n}\n` + "`" + `` + "`" + `` + "`" + `\n\n### 4. Typing Indicators\n` + "`" + `` + "`" + `` + "`" + `json\n{\n\"event\": \"typing_start\",\n\"data\": {\n\"roomId\": \"chat_123\"\n}\n}\n` + "`" + `` + "`" + `` + "`" + `\n\n### 5. Read Receipt\n` + "`" + `` + "`" + `` + "`" + `json\n{\n\"event\": \"read_receipt\",\n\"data\": {\n\"chat_id\": \"chat_123\",\n\"last_read_message_id\": \"01HJQM9X7G8YK2N3P4QRST6VWX\"\n}\n}\n` + "`" + `` + "`" + `` + "`" + `\n\n### 6. Chat Focus/Blur\n` + "`" + `` + "`" + `` + "`" + `json\n{\n\"event\": \"chat_focus\",\n\"data\": {\n\"roomId\": \"chat_123\"\n}\n}\n` + "`" + `` + "`" + `` + "`" + `\n\n### 7. Get Message History\n` + "`" + `` + "`" + `` + "`" + `json\n{\n\"event\": \"get_messages\",\n\"data\": {\n\"chatId\": \"chat_123\",\n\"cursor\": \"01HJQM9X7G8YK2N3P4QRST6VWX\",\n\"limit\": 25\n}\n}\n` + "`" + `` + "`" + `` + "`" + `\n\n### 8. Get File Messages\n` + "`" + `` + "`" + `` + "`" + `json\n{\n\"event\": \"get_file_messages\",\n\"data\": {\n\"chatId\": \"chat_123\",\n\"cursor\": \"01HJQM9X7G8YK2N3P4QRST6VWX\",\n\"limit\": 10\n}\n}\n` + "`" + `` + "`" + `` + "`" + `\n\n**Server Responses:**\n\n### Message History Response\n` + "`" + `` + "`" + `` + "`" + `json\n{\n\"event\": \"messages_result\",\n\"data\": {\n\"messages\": [...],\n\"hasMore\": true,\n\"nextCursor\": \"01HJQM9X7G8YK2N3P4QRST6VWX\"\n}\n}\n` + "`" + `` + "`" + `` + "`" + `\n\n### Error Response\n` + "`" + `` + "`" + `` + "`" + `json\n{\n\"event\": \"error\",\n\"data\": {\n\"content\": \"Invalid message format\"\n}\n}\n` + "`" + `` + "`" + `` + "`" + `\n\n**Legacy Support:** The system also supports the old flat message format for backward compatibility\n\n**Features:**\n- Event-based message structure for better organization\n- Personal and group chat support\n- File sharing with Cloudinary integration\n- Real-time typing indicators\n- Read receipt tracking with chat_id and last_read_message_id\n- Message history pagination (25 messages per page)\n- Multi-device support\n- Automatic connection cleanup\n- JWT-based authentication",
+                "tags": [
+                    "WebSocket"
+                ],
+                "summary": "WebSocket Chat Endpoint",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "JWT token used for authenticating the WebSocket connection",
+                        "name": "token",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {}
+            }
         }
     },
     "definitions": {
@@ -602,6 +744,18 @@ const docTemplate = `{
                 "phoneNumber": {
                     "type": "string",
                     "example": "8234567890"
+                }
+            }
+        },
+        "chats.CreatePersonalChatRequest": {
+            "type": "object",
+            "required": [
+                "toUserId"
+            ],
+            "properties": {
+                "toUserId": {
+                    "type": "string",
+                    "example": "01ARZ3NDEKTSV4RRFFQ69G5FAV"
                 }
             }
         },
