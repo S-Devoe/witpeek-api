@@ -600,6 +600,164 @@ paths:
       summary: Get Users Nearby
       tags:
       - users
+  /ws:
+    get:
+      description: |-
+        Connect to WebSocket endpoint for real-time chat communication
+
+        **Connection URL:** `wss://the-api-domain/ws?token=JWT_TOKEN`
+
+        **Authentication:** JWT token required as query parameter
+
+        **Message Format:** All messages use event-based structure with "event" and "data" fields
+
+        **Supported Events:**
+
+        ### 1. Chat Message (Personal)
+        ```json
+        {
+        "event": "chat_message",
+        "data": {
+        "content": "Hello there!",
+        "chatType": "personal",
+        "to": "01HJQM9X7G8YK2N3P4QRST6VWX"
+        }
+        }
+        ```
+
+        ### 2. Chat Message (Group)
+        ```json
+        {
+        "event": "chat_message",
+        "data": {
+        "content": "Hello everyone!",
+        "chatType": "group",
+        "roomId": "group_chat_123"
+        }
+        }
+        ```
+
+        ### 3. File Message
+        ```json
+        {
+        "event": "file_message",
+        "data": {
+        "content": "Check out this document",
+        "chatType": "personal",
+        "to": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "file": {
+        "url": "https://res.cloudinary.com/example/document.pdf",
+        "fileName": "document.pdf",
+        "fileSize": 1024000,
+        "mimeType": "application/pdf"
+        }
+        }
+        }
+        ```
+
+        ### 4. Typing Indicators
+        ```json
+        {
+        "event": "typing_start",
+        "data": {
+        "roomId": "chat_123"
+        }
+        }
+        ```
+
+        ### 5. Read Receipt
+        ```json
+        {
+        "event": "read_receipt",
+        "data": {
+        "chat_id": "chat_123",
+        "last_read_message_id": "01HJQM9X7G8YK2N3P4QRST6VWX"
+        }
+        }
+        ```
+
+        ### 6. Chat Focus/Blur
+        ```json
+        {
+        "event": "chat_focus",
+        "data": {
+        "roomId": "chat_123"
+        }
+        }
+        ```
+
+        ### 7. Get Message History
+        ```json
+        {
+        "event": "get_messages",
+        "data": {
+        "chatId": "chat_123",
+        "cursor": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "limit": 25
+        }
+        }
+        ```
+
+        ### 8. Get File Messages
+        ```json
+        {
+        "event": "get_file_messages",
+        "data": {
+        "chatId": "chat_123",
+        "cursor": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "limit": 10
+        }
+        }
+        ```
+
+        **Server Responses:**
+
+        ### Message History Response
+        ```json
+        {
+        "event": "messages_result",
+        "data": {
+        "messages": [...],
+        "hasMore": true,
+        "nextCursor": "01HJQM9X7G8YK2N3P4QRST6VWX"
+        }
+        }
+        ```
+
+        ### Error Response
+        ```json
+        {
+        "event": "error",
+        "data": {
+        "content": "Invalid message format"
+        }
+        }
+        ```
+
+        **Legacy Support:** The system also supports the old flat message format for backward compatibility
+
+        **Features:**
+        - Event-based message structure for better organization
+        - Personal and group chat support
+        - File sharing with Cloudinary integration
+        - Real-time typing indicators
+        - Read receipt tracking with chat_id and last_read_message_id
+        - Message history pagination (25 messages per page)
+        - Multi-device support
+        - Automatic connection cleanup
+        - JWT-based authentication
+      parameters:
+      - description: JWT token used for authenticating the WebSocket connection
+        in: query
+        name: token
+        required: true
+        type: string
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: WebSocket Chat Endpoint
+      tags:
+      - WebSocket
 securityDefinitions:
   BearerAuth:
     description: Type "Bearer" followed by a space and your token.
