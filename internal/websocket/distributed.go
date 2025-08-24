@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"runtime"
 	"time"
 
 	"github.com/oklog/ulid"
@@ -316,10 +317,12 @@ func (d *DistributedWSManager) removeNodePresence() {
 	d.redisClient.Del(d.ctx, "node:"+d.nodeID)
 }
 
-// Helper function - implement based on your monitoring setup
+// Helper function - returns current memory usage in MB
 func getMemoryUsage() int64 {
-	// Return memory usage in MB
-	return 0 // Placeholder
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	// Return heap memory in use converted to MB
+	return int64(m.HeapInuse / 1024 / 1024)
 }
 
 // Message rate limiting per user (prevent spam)
