@@ -56,11 +56,6 @@ definitions:
         example: "8234567890"
         type: string
     type: object
-  chats.CreatePersonalChatRequest:
-    properties:
-      toUserId:
-        type: string
-    type: object
   cloudinary.ResourceType:
     enum:
     - image
@@ -302,83 +297,6 @@ paths:
       summary: Verify Login OTP
       tags:
       - auth
-  /chat/chats:
-    get:
-      consumes:
-      - application/json
-      description: Retrieves all active chats for the current user along with the
-        last message in each chat
-      produces:
-      - application/json
-      responses: {}
-      security:
-      - BearerAuth: []
-      summary: Get user's active chats with last messages
-      tags:
-      - chats
-  /chat/chats/personal:
-    post:
-      consumes:
-      - application/json
-      description: Creates a personal chat with another user if it doesn't exist,
-        or returns the existing chat ID.
-      parameters:
-      - description: Request body containing the ID of the user to chat with
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/chats.CreatePersonalChatRequest'
-      produces:
-      - application/json
-      responses: {}
-      security:
-      - BearerAuth: []
-      summary: Create or find a personal chat with another user
-      tags:
-      - chats
-  /chat/messages/{chatId}:
-    get:
-      consumes:
-      - application/json
-      description: Retrieves messages in a chat with pagination support.
-      parameters:
-      - description: Chat ID
-        in: path
-        name: chatId
-        required: true
-        type: string
-      - description: Cursor for pagination (ULID)
-        in: query
-        name: cursor
-        type: string
-      produces:
-      - application/json
-      responses: {}
-      security:
-      - BearerAuth: []
-      summary: Get paginated messages in a chat
-      tags:
-      - chats
-  /chat/messages/{chatId}/read:
-    post:
-      consumes:
-      - application/json
-      description: Marks all messages in a chat as read for the current user.
-      parameters:
-      - description: Chat ID
-        in: path
-        name: chatId
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses: {}
-      security:
-      - BearerAuth: []
-      summary: Mark messages as read in a chat
-      tags:
-      - chats
   /follow/{id}:
     post:
       consumes:
@@ -595,42 +513,6 @@ paths:
       summary: Get Users Nearby
       tags:
       - users
-  /ws:
-    get:
-      description: "Connect to the WebSocket endpoint for real-time chat functionality\n\n**Connection
-        URL:** `wss://the-api-url/ws?token=<JWT_TOKEN>`\n\n**Authentication:** JWT
-        token required as query parameter\n\n## Message Format\nAll WebSocket messages
-        use the following JSON structure:\n```json\n{\n\"event\": \"event_name\",\n\"data\":
-        {\n// Event-specific data\n}\n}\n```\n\n## Outgoing Events (Client → Server)\n\n###
-        1. Send Chat Message\n```json\n{\n\"event\": \"chat_message\",\n\"data\":
-        {\n\"content\": \"Hello there!\",\n\"chatType\": \"personal\",\n\"to\": \"01K2MTX9R5BQAB4A650AHMJMZ6\",\n\"timestamp\":
-        \"2024-01-01T12:00:00Z\"\n}\n}\n```\n\n### 2. Send File Message\n```json\n{\n\"event\":
-        \"file_message\",\n\"data\": {\n\"content\": \"\U0001F4CE document.pdf\",\n\"chatType\":
-        \"personal\",\n\"to\": \"01K2MTX9R5BQAB4A650AHMJMZ6\",\n\"file\": {\n\"assetId\":
-        \"abc123def456ghi789\",\n\"publicId\": \"uploads/123456_document.pdf\",\n\"fileUrl\":
-        \"https://res.cloudinary.com/witpeek/raw/upload/v123456/uploads/document.pdf\",\n\"fileSize\":
-        1024000,\n\"filename\": \"document.pdf\",\n\"mimetype\": \"application/pdf\",\n\"resourceType\":
-        \"raw\"\n},\n\"timestamp\": \"2024-01-01T12:00:00Z\"\n}\n}\n```\n\n### 3.
-        Typing Indicators\n```json\n{\n\"event\": \"typing_start\",\n\"data\": {\n\"chatType\":
-        \"personal\",\n\"to\": \"01K2MTX9R5BQAB4A650AHMJMZ6\",\n\"timestamp\": \"2024-01-01T12:00:00Z\"\n}\n}\n```\n\n```json\n{\n\"event\":
-        \"typing_stop\",\n\"data\": {\n\"chatType\": \"personal\",\n\"to\": \"01K2MTX9R5BQAB4A650AHMJMZ6\",\n\"roomId\":
-        \"01K2MTX9R5BQAB4A650AHMJMZ6\",\n\"from\": \"01ARZ3NDEKTSV4RRFFQ69G5FAV\",\n\"timestamp\":
-        \"2024-01-01T12:00:00Z\"\n}\n}\n```\n\n### 4. Chat Focus/Blur Events\n```json\n{\n\"event\":
-        \"chat_focus\",\n\"data\": {\n\"roomId\": \"personal_01ARZ3NDEKTSV4RRFFQ69G5FAV_01K2MTX9R5BQAB4A650AHMJMZ6\",\n\"from\":
-        \"01ARZ3NDEKTSV4RRFFQ69G5FAV\",\n\"timestamp\": \"2024-01-01T12:00:00Z\"\n}\n}\n```\n\n```json\n{\n\"event\":
-        \"chat_blur\",\n\"data\": {\n\"from\": \"01ARZ3NDEKTSV4RRFFQ69G5FAV\",\n\"timestamp\":
-        \"2024-01-01T12:00:00Z\"\n}\n}\n```\n\n### 5. Request Message History\n```json\n{\n\"event\":
-        \"get_messages\",\n\"data\": {\n\"metadata\": {\n\"chat_id\": \"personal_01ARZ3NDEKTSV4RRFFQ69G5FAV_01K2MTX9R5BQAB4A650AHMJMZ6\",\n\"cursor\":
-        \"01HJKMNP2R5BQAB4A650AHMJMZ6\",\n\"limit\": 25\n}\n}\n}\n```\n\n### 6. Request
-        File History\n```json\n{\n\"event\": \"get_file_messages\",\n\"data\": {\n\"metadata\":
-        {\n\"chat_id\": \"personal_01ARZ3NDEKTSV4RRFFQ69G5FAV_01K2MTX9R5BQAB4A650AHMJMZ6\",\n\"cursor\":
-        \"01HJKMNP2R5BQAB4A650AHMJMZ6\",\n\"limit\": 25\n}\n}\n}\n```"
-      responses: {}
-      security:
-      - BearerAuth: []
-      summary: WebSocket Chat Connection
-      tags:
-      - WebSocket
 securityDefinitions:
   BearerAuth:
     description: Type "Bearer" followed by a space and your token.
