@@ -56,6 +56,14 @@ definitions:
         example: "8234567890"
         type: string
     type: object
+  chats.CreatePersonalChatRequest:
+    properties:
+      toUserId:
+        example: 01ARZ3NDEKTSV4RRFFQ69G5FAV
+        type: string
+    required:
+    - toUserId
+    type: object
   cloudinary.ResourceType:
     enum:
     - image
@@ -297,6 +305,85 @@ paths:
       summary: Verify Login OTP
       tags:
       - auth
+  /chat/chats:
+    get:
+      consumes:
+      - application/json
+      description: Retrieves all active chats for the user with their last messages
+        and unread counts
+      produces:
+      - application/json
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Get active chats with last messages
+      tags:
+      - chats
+  /chat/chats/personal:
+    post:
+      consumes:
+      - application/json
+      description: Creates a personal chat with another user if it doesn't exist,
+        or returns the existing chat ID.
+      parameters:
+      - description: Request body containing the ID of the user to chat with
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/chats.CreatePersonalChatRequest'
+      produces:
+      - application/json
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Create or find a personal chat with another user
+      tags:
+      - chats
+  /chat/messages/{chatId}:
+    get:
+      consumes:
+      - application/json
+      description: Retrieves messages in a chat with pagination support using cursor-based
+        pagination
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Chat ID
+        in: path
+        name: chatId
+        required: true
+        type: string
+      - description: Cursor for pagination (ULID of last message)
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Messages retrieved successfully
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad request
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get paginated messages in a chat
+      tags:
+      - chats
   /follow/{id}:
     post:
       consumes:

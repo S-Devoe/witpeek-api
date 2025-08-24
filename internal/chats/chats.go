@@ -16,20 +16,19 @@ import (
 	ws "github.com/witpeek/internal/websocket"
 )
 
+// CreatePersonalChatRequest represents the request body for creating a personal chat
 type CreatePersonalChatRequest struct {
-	ToUserID string `json:"toUserId"`
+	ToUserID string `json:"toUserId" example:"01ARZ3NDEKTSV4RRFFQ69G5FAV" validate:"required"`
 }
 
-// @Summary: Create or find a personal chat with another user
-// @Description: Creates a personal chat with another user if it doesn't exist, or returns the existing chat ID.
-// @Tags: chats
-// @Accept: json
-// @Produce: json
-// @Param: Authorization header string
-// @Param: body body CreatePersonalChatRequest true "Request body containing the ID of the user to chat with"
-// @Success: 200 {object} "Chat created or found successfully"
-// @Security: BearerAuth
-// @Router: /chat/chats/personal [post]
+// @Summary Create or find a personal chat with another user
+// @Description Creates a personal chat with another user if it doesn't exist, or returns the existing chat ID.
+// @Tags chats
+// @Accept json
+// @Produce json
+// @Param body body CreatePersonalChatRequest true "Request body containing the ID of the user to chat with"
+// @Security BearerAuth
+// @Router /chat/chats/personal [post]
 func (h *Handler) GetOrCreatePersonalChatHandler(c *fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 
@@ -67,6 +66,13 @@ func (h *Handler) GetOrCreatePersonalChatHandler(c *fiber.Ctx) error {
 	return responses.OKResponse(c, fiber.Map{"chatId": chatID}, "Chat created or found successfully")
 }
 
+// @Summary Get active chats with last messages
+// @Description Retrieves all active chats for the user with their last messages and unread counts
+// @Tags chats
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Router /chat/chats [get]
 func (h *Handler) GetActiveChatLastMessagesHandler(c *fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 
@@ -113,11 +119,18 @@ func (h *Handler) GetActiveChatLastMessagesHandler(c *fiber.Ctx) error {
 
 		// Add last message if it exists
 		if chat.LastMessageID.Valid {
+
+			var senderImageUrl *string
+			if chat.LastMessageSenderImageUrl.Valid && chat.LastMessageSenderImageUrl.String != "" {
+				senderImageUrl = &chat.LastMessageSenderImageUrl.String
+			}
+
 			chatInfo.LastMessage = LastMessage{
 				ID:          chat.LastMessageID.String,
 				Content:     helpers.PGTextToString(chat.LastMessageContent),
 				SenderID:    helpers.PGTextToString(chat.LastMessageSenderID),
 				SenderName:  helpers.PGTextToString(chat.LastMessageSenderName),
+				ImageUrl:    senderImageUrl,
 				MessageType: chat.LastMessageType,
 				FileData:    chat.LastMessageFileData,
 				CreatedAt:   *helpers.PGTimestamptzToTimeOrNil(chat.LastMessageAt),
@@ -157,15 +170,19 @@ func (h *Handler) GetActiveChatLastMessagesHandler(c *fiber.Ctx) error {
 
 }
 
-// @Summary: Get paginated messages in a chat
-// @Description: Retrieves messages in a chat with pagination support.
-// @Tags: chats
-// @Accept: json
-// @Produce: json
-// @Param: chatId path string true "Chat ID"
-// @Param: cursor query string false "Cursor for pagination (ULID)"
-// @Security: BearerAuth
-// @Router: /messages/:chatId [get]
+// @Summary Get paginated messages in a chat
+// @Description Retrieves messages in a chat with pagination support using cursor-based pagination
+// @Tags chats
+// @Accept json
+// @Produce json
+// @Param Authorization header string true "Bearer token"
+// @Param chatId path string true "Chat ID"
+// @Param cursor query string false "Cursor for pagination (ULID of last message)"
+// @Success 200 {object} map[string]interface{} "Messages retrieved successfully"
+// @Failure 400 {object} map[string]interface{} "Bad request"
+// @Failure 500 {object} map[string]interface{} "Internal server error"
+// @Security BearerAuth
+// @Router /chat/messages/{chatId} [get]
 func (h *Handler) GetMessagesInChatHandler(c *fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 
