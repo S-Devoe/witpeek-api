@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"log"
 	"sync"
 	"time"
 
@@ -92,22 +93,20 @@ func (h *Hub) HandleMessage(message Message, sender *Client) {
 		// Handle user focusing on a chat
 		if message.RoomID != nil {
 			sender.activeChat = *message.RoomID
-			// Auto-mark messages as read when user focuses on chat
-			h.wsServer.HandleMarkMessagesAsRead(sender.UserID, *message.RoomID)
+			// Read receipts are now handled automatically by the frontend
 		}
 	case MessageTypeChatBlur:
 		// Handle user leaving/unfocusing a chat
 		sender.activeChat = ""
+	case MessageTypeReadReceipt:
+		// Handle read receipt from client
+		h.handleReadReceipt(message, sender)
 	case MessageTypeMarkAsRead:
-		// Handle explicit mark as read requests
-		if message.RoomID != nil {
-			h.wsServer.HandleMarkMessagesAsRead(sender.UserID, *message.RoomID)
-		}
+		// Handle explicit mark as read requests - replaced with automatic read receipts
+		// Read receipts are now handled automatically by the frontend
 	case MessageTypeStatusUpdate:
-		// Handle read status updates
-		if message.Content == "read" && message.RoomID != nil {
-			h.wsServer.HandleMarkMessagesAsRead(sender.UserID, *message.RoomID)
-		}
+		// Handle read status updates - replaced with automatic read receipts
+		// Read receipts are now handled automatically by the frontend
 	case MessageTypeTypingStart, MessageTypeTypingStop:
 		// Handle typing indicators
 		if message.RoomID != nil {
@@ -475,4 +474,58 @@ func (h *Hub) IsUserActivelyViewingChat(userID ulid.ULID, chatID string) bool {
 		}
 	}
 	return false
+}
+
+// handleReadReceipt processes read receipt messages from clients
+func (h *Hub) handleReadReceipt(message Message, sender *Client) {
+	if h.wsServer == nil {
+		log.Printf("No WSServer reference, cannot process read receipt")
+		return
+	}
+
+	// For read receipts, the data comes in the event format where the actual data is in message metadata or as JSON in content
+	// The frontend sends: { event: "read_receipt", data: { chat_id: "123", last_read_message_id: "456", ... } }
+
+	var chatID, lastReadMessageID string
+
+	// Try to parse data from the message - it could be in RoomID for compatibility or in content
+	if message.RoomID != nil {
+		chatID = *message.RoomID
+	}
+
+	// The lastReadMessageID might be in the Content field or we need to parse from metadata
+	if message.Content != "" {
+		lastReadMessageID = message.Content
+	}
+
+	// If we still don't have the required data, try to parse from a JSON structure in Content
+	if chatID == "" || lastReadMessageID == "" {
+		log.Printf("Read receipt missing required data - chatID: '%s', lastReadMessageID: '%s'", chatID, lastReadMessageID)
+		log.Printf("Message details - Type: %s, Content: '%s', RoomID: %v", message.Type, message.Content, message.RoomID)
+		return
+	}
+
+	log.Printf("Processing read receipt from user %s for chat %s, last read message: %s",
+		sender.UserID, chatID, lastReadMessageID)
+
+	// Use the WSServer to mark messages as read up to the specified message ID
+	err := h.wsServer.HandleMarkMessagesAsReadUpTo(sender.UserID, chatID, lastReadMessageID)
+	if err != nil {
+		log.Printf("Failed to process read receipt: %v", err)
+		// Send error back to client
+		errorMsg := Message{
+			Type:      MessageTypeError,
+			Content:   "Failed to mark messages as read",
+			From:      sender.UserID,
+			Timestamp: time.Now(),
+		}
+		errorMsgID, _ := ulid.New(ulid.Now(), nil)
+		errorMsg.ID = errorMsgID
+
+		select {
+		case sender.send <- errorMsg:
+		default:
+			close(sender.send)
+		}
+	}
 }

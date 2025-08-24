@@ -13,6 +13,8 @@ import (
 type Querier interface {
 	// Chat Participants Management
 	AddChatParticipant(ctx context.Context, arg AddChatParticipantParams) (ChatParticipant, error)
+	BatchMarkMessagesAsRead(ctx context.Context, arg BatchMarkMessagesAsReadParams) error
+	BulkCreateMessageStatus(ctx context.Context, arg BulkCreateMessageStatusParams) error
 	CountChatMessages(ctx context.Context, chatID string) (int64, error)
 	CountChatParticipants(ctx context.Context, chatID string) (int64, error)
 	CountMessagesByType(ctx context.Context, arg CountMessagesByTypeParams) (int64, error)
@@ -83,8 +85,8 @@ type Querier interface {
 	MarkMessagesAsDelivered(ctx context.Context, arg MarkMessagesAsDeliveredParams) error
 	// Mark all undelivered messages as delivered when user comes online
 	MarkMessagesAsDeliveredForUser(ctx context.Context, userID string) error
-	// Mark messages as read for a specific user in a chat
-	MarkMessagesAsRead(ctx context.Context, arg MarkMessagesAsReadParams) error
+	// Mark messages as read for a specific user in a chat up to and including a specific message
+	MarkMessagesAsReadUpToMessage(ctx context.Context, arg MarkMessagesAsReadUpToMessageParams) error
 	MarkSpecificMessageAsRead(ctx context.Context, arg MarkSpecificMessageAsReadParams) (MessageStatus, error)
 	RemoveChatParticipant(ctx context.Context, arg RemoveChatParticipantParams) (ChatParticipant, error)
 	SearchFilesByName(ctx context.Context, arg SearchFilesByNameParams) ([]SearchFilesByNameRow, error)

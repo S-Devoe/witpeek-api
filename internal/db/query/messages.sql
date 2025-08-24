@@ -142,13 +142,26 @@ DO UPDATE SET
     END,
     at = NOW();
 
--- name: MarkMessagesAsRead :exec
--- Mark messages as read for a specific user in a chat
+
+-- name: MarkMessagesAsReadUpToMessage :exec
+-- Mark messages as read for a specific user in a chat up to and including a specific message
 INSERT INTO message_status (message_id, user_id, state)
 SELECT m.id, $1, 'read'::message_state
 FROM messages m
 WHERE m.chat_id = $2
 AND m.sender_id != $1
+AND m.created_at <= (
+    SELECT m2.created_at 
+    FROM messages m2
+    WHERE m2.id = $3 
+    AND m2.chat_id = $2
+)
+AND NOT EXISTS (
+    SELECT 1 FROM message_status ms 
+    WHERE ms.message_id = m.id 
+    AND ms.user_id = $1 
+    AND ms.state = 'read'
+)
 ON CONFLICT (message_id, user_id) 
 DO UPDATE SET state = 'read'::message_state, at = NOW();
 

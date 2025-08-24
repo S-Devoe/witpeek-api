@@ -144,6 +144,7 @@ last_messages AS (
         m.file_data,
         m.sender_id,
         u.name as sender_name,
+        u.image_url as sender_image_url,
         m.created_at
     FROM messages m
     JOIN users u ON m.sender_id = u.id
@@ -180,6 +181,7 @@ SELECT
     lm.file_data as last_message_file_data,
     lm.sender_id as last_message_sender_id,
     lm.sender_name as last_message_sender_name,
+    lm.sender_image_url as last_message_sender_image_url,
     lm.created_at as last_message_at,
     COALESCE(uc.unread_count, 0) as unread_count
 FROM chat_other_users cou

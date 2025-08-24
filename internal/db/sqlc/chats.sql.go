@@ -618,6 +618,7 @@ last_messages AS (
         m.file_data,
         m.sender_id,
         u.name as sender_name,
+        u.image_url as sender_image_url,
         m.created_at
     FROM messages m
     JOIN users u ON m.sender_id = u.id
@@ -654,6 +655,7 @@ SELECT
     lm.file_data as last_message_file_data,
     lm.sender_id as last_message_sender_id,
     lm.sender_name as last_message_sender_name,
+    lm.sender_image_url as last_message_sender_image_url,
     lm.created_at as last_message_at,
     COALESCE(uc.unread_count, 0) as unread_count
 FROM chat_other_users cou
@@ -663,23 +665,24 @@ ORDER BY lm.created_at DESC NULLS LAST
 `
 
 type GetUserChatsWithLastMessageRow struct {
-	ChatID                string             `json:"chatId"`
-	Type                  string             `json:"type"`
-	Name                  pgtype.Text        `json:"name"`
-	ImageUrl              pgtype.Text        `json:"imageUrl"`
-	CreatedAt             time.Time          `json:"createdAt"`
-	UpdatedAt             time.Time          `json:"updatedAt"`
-	OtherUserID           interface{}        `json:"otherUserId"`
-	OtherUserName         interface{}        `json:"otherUserName"`
-	OtherUserImageUrl     interface{}        `json:"otherUserImageUrl"`
-	LastMessageID         pgtype.Text        `json:"lastMessageId"`
-	LastMessageContent    pgtype.Text        `json:"lastMessageContent"`
-	LastMessageType       NullMType          `json:"lastMessageType"`
-	LastMessageFileData   []byte             `json:"lastMessageFileData"`
-	LastMessageSenderID   pgtype.Text        `json:"lastMessageSenderId"`
-	LastMessageSenderName pgtype.Text        `json:"lastMessageSenderName"`
-	LastMessageAt         pgtype.Timestamptz `json:"lastMessageAt"`
-	UnreadCount           int32              `json:"unreadCount"`
+	ChatID                    string             `json:"chatId"`
+	Type                      string             `json:"type"`
+	Name                      pgtype.Text        `json:"name"`
+	ImageUrl                  pgtype.Text        `json:"imageUrl"`
+	CreatedAt                 time.Time          `json:"createdAt"`
+	UpdatedAt                 time.Time          `json:"updatedAt"`
+	OtherUserID               interface{}        `json:"otherUserId"`
+	OtherUserName             interface{}        `json:"otherUserName"`
+	OtherUserImageUrl         interface{}        `json:"otherUserImageUrl"`
+	LastMessageID             pgtype.Text        `json:"lastMessageId"`
+	LastMessageContent        pgtype.Text        `json:"lastMessageContent"`
+	LastMessageType           NullMType          `json:"lastMessageType"`
+	LastMessageFileData       []byte             `json:"lastMessageFileData"`
+	LastMessageSenderID       pgtype.Text        `json:"lastMessageSenderId"`
+	LastMessageSenderName     pgtype.Text        `json:"lastMessageSenderName"`
+	LastMessageSenderImageUrl pgtype.Text        `json:"lastMessageSenderImageUrl"`
+	LastMessageAt             pgtype.Timestamptz `json:"lastMessageAt"`
+	UnreadCount               int32              `json:"unreadCount"`
 }
 
 // Chat List Queries
@@ -708,6 +711,7 @@ func (q *Queries) GetUserChatsWithLastMessage(ctx context.Context, userID string
 			&i.LastMessageFileData,
 			&i.LastMessageSenderID,
 			&i.LastMessageSenderName,
+			&i.LastMessageSenderImageUrl,
 			&i.LastMessageAt,
 			&i.UnreadCount,
 		); err != nil {

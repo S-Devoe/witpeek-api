@@ -1,4 +1,3 @@
-
 BEGIN;
 
 -- 1) Drop triggers (must go before dropping trigger functions)
@@ -19,7 +18,7 @@ DROP TABLE IF EXISTS chats;
 
 -- 4) Drop enum types (after tables that use them are gone)
 DROP TYPE IF EXISTS message_state;
-DROP TYPE IF EXISTS message_type;
+DROP TYPE IF EXISTS m_type;
 
 -- 5) Drop helper functions last
 DROP FUNCTION IF EXISTS is_ulid(TEXT);

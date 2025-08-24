@@ -447,10 +447,11 @@ func TestMarkMessagesAsRead(t *testing.T) {
 		Role:   "member",
 	})
 
-	// Mark messages as read
-	err := testStore.MarkMessagesAsRead(context.Background(), MarkMessagesAsReadParams{
+	// Mark messages as read up to this message
+	err := testStore.MarkMessagesAsReadUpToMessage(context.Background(), MarkMessagesAsReadUpToMessageParams{
 		UserID: user.ID,
 		ChatID: message.ChatID,
+		ID:     message.ID,
 	})
 
 	require.NoError(t, err)
@@ -491,10 +492,11 @@ func TestGetUnreadMessagesCount(t *testing.T) {
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, count, int64(1))
 
-	// Mark messages as read
-	testStore.MarkMessagesAsRead(context.Background(), MarkMessagesAsReadParams{
+	// Mark messages as read up to this message
+	testStore.MarkMessagesAsReadUpToMessage(context.Background(), MarkMessagesAsReadUpToMessageParams{
 		UserID: user.ID,
 		ChatID: message.ChatID,
+		ID:     message.ID,
 	})
 
 	// Count should be 0 now
