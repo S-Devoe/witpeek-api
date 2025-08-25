@@ -12,7 +12,14 @@ import "github.com/gofiber/fiber/v2"
 // @Description
 // @Description **Message Format:** All messages use event-based structure with "event" and "data" fields
 // @Description
-// @Description **Supported Events:**
+// @Description All WebSocket messages use the following general structure:
+// @Description ```json
+// @Description {
+// @Description   "event": "event_name",
+// @Description   "data": { ... }
+// @Description }
+// @Description ```
+// @Description ## Incoming Messages (Client -> Server)
 // @Description
 // @Description ### 1. Chat Message (Personal)
 // @Description ```json

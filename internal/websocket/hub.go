@@ -156,19 +156,25 @@ func (h *Hub) HandleMessage(message Message, sender *Client) {
 
 // handlePersonalMessage handles one-on-one chat messages with database integration
 func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
+	log.Printf("DEBUG: handlePersonalMessage called - messageID: %s, from: %s, to: %s, content: %s", message.ID, sender.UserID, message.To, message.Content)
+
 	if message.To == nil {
+		log.Printf("DEBUG: Personal message has no recipient, returning")
 		return // Personal messages must have a recipient
 	}
 
 	// Use WSServer to send the message (which handles database saving)
 	var err error
 	if message.Type == MessageTypeFile && message.File != nil {
-		err = h.wsServer.SendPersonalFileMessage(sender.UserID, *message.To, *message.File, message.Content)
+		log.Printf("DEBUG: Calling SendPersonalFileMessage")
+		err = h.wsServer.SendPersonalFileMessageWithID(message.ID, sender.UserID, *message.To, *message.File, message.Content)
 	} else {
-		err = h.wsServer.SendPersonalMessage(sender.UserID, *message.To, message.Content)
+		log.Printf("DEBUG: Calling SendPersonalMessage")
+		err = h.wsServer.SendPersonalMessageWithID(message.ID, sender.UserID, *message.To, message.Content)
 	}
 
 	if err != nil {
+		log.Printf("DEBUG: Error sending message: %v", err)
 		// Send error back to sender
 		errorMsg := Message{
 			Type:      MessageTypeError,
@@ -179,6 +185,8 @@ func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
 		errorMsgID, _ := ulid.New(ulid.Now(), nil)
 		errorMsg.ID = errorMsgID
 		h.SendToUser(sender.UserID, errorMsg)
+	} else {
+		log.Printf("DEBUG: Message sent successfully, no error to report")
 	}
 }
 
@@ -277,31 +285,37 @@ func (h *Hub) BroadcastToAll(message Message) {
 
 // SendToUserDistributed sends a message to a user locally and via Redis
 func (s *WSServer) SendToUserDistributed(userID ulid.ULID, message Message) {
+	log.Printf("DEBUG: SendToUserDistributed called - userID: %s, messageID: %s, from: %s", userID, message.ID, message.From)
+
 	// Send locally first
 	s.Hub.SendToUser(userID, message)
 
-	// Publish to Redis if available
+	// Publish to Redis for other servers (with server ID to prevent echo)
 	if s.Deps.RedisClient != nil {
+		log.Printf("DEBUG: Publishing to Redis for cross-server delivery")
 		broadcast := WSBroadcast{
-			Type:    "user",
-			UserID:  userID.String(),
-			Message: message,
+			Type:     "user",
+			UserID:   userID.String(),
+			Message:  message,
+			ServerID: s.ServerID,
 		}
 		PublishWS(s.Deps.RedisClient, broadcast)
 	}
-}
-
-// SendToRoomDistributed sends a message to a room locally and via Redis
+} // SendToRoomDistributed sends a message to a room locally and via Redis
 func (s *WSServer) SendToRoomDistributed(roomID string, message Message) {
+	log.Printf("DEBUG: SendToRoomDistributed called - roomID: %s, messageID: %s", roomID, message.ID)
+
 	// Send locally first
 	s.Hub.SendToRoom(roomID, message)
 
-	// Publish to Redis if available
+	// Publish to Redis for other servers (with server ID to prevent echo)
 	if s.Deps.RedisClient != nil {
+		log.Printf("DEBUG: Publishing room message to Redis for cross-server delivery")
 		broadcast := WSBroadcast{
-			Type:    "room",
-			RoomID:  roomID,
-			Message: message,
+			Type:     "room",
+			RoomID:   roomID,
+			Message:  message,
+			ServerID: s.ServerID,
 		}
 		PublishWS(s.Deps.RedisClient, broadcast)
 	}
@@ -312,11 +326,12 @@ func (s *WSServer) BroadcastToAllDistributed(message Message) {
 	// Send locally first
 	s.Hub.BroadcastToAll(message)
 
-	// Publish to Redis if available
+	// Publish to Redis for other servers (with server ID to prevent echo)
 	if s.Deps.RedisClient != nil {
 		broadcast := WSBroadcast{
-			Type:    "global",
-			Message: message,
+			Type:     "global",
+			Message:  message,
+			ServerID: s.ServerID,
 		}
 		PublishWS(s.Deps.RedisClient, broadcast)
 	}

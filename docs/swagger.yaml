@@ -611,7 +611,14 @@ paths:
 
         **Message Format:** All messages use event-based structure with "event" and "data" fields
 
-        **Supported Events:**
+        All WebSocket messages use the following general structure:
+        ```json
+        {
+        "event": "event_name",
+        "data": { ... }
+        }
+        ```
+        ## Incoming Messages (Client -> Server)
 
         ### 1. Chat Message (Personal)
         ```json

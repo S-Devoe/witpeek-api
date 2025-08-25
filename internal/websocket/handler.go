@@ -21,13 +21,18 @@ type WSServer struct {
 	Deps                      *deps.Dependencies
 	Hub                       *Hub
 	BatchReadReceiptProcessor *BatchedReadReceiptProcessor
+	ServerID                  string // Unique server ID to prevent Redis echo
 }
 
 func NewWSServer(h *Hub, deps *deps.Dependencies) *WSServer {
+	// Generate unique server ID
+	serverID, _ := helpers.GenerateULID()
+
 	server := &WSServer{
 		Hub:                       h,
 		Deps:                      deps,
 		BatchReadReceiptProcessor: NewBatchedReadReceiptProcessor(deps),
+		ServerID:                  serverID.String(),
 	}
 	// Set the server reference in the hub for message handling
 	h.SetWSServer(server)
@@ -88,12 +93,24 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 
 // SendPersonalMessage sends a direct message between two users and saves to database
 func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content string) error {
-	// Generate message ID
-	messageID, err := helpers.GenerateULID()
-	if err != nil {
-		log.Printf("Failed to generate message ID: %v", err)
-		return err
+	return s.SendPersonalMessageWithID(ulid.ULID{}, fromUserID, toUserID, content)
+}
+
+// SendPersonalMessageWithID sends a direct message with a specific ID (for WebSocket messages)
+func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, fromUserID, toUserID ulid.ULID, content string) error {
+	log.Printf("DEBUG: SendPersonalMessageWithID called - messageID: %s, from: %s, to: %s, content: %s", messageID, fromUserID, toUserID, content)
+
+	// Generate message ID if not provided
+	if messageID.String() == "00000000000000000000000000" {
+		var err error
+		messageID, err = helpers.GenerateULID()
+		if err != nil {
+			log.Printf("Failed to generate message ID: %v", err)
+			return err
+		}
 	}
+
+	log.Printf("DEBUG: Using message ID: %s", messageID)
 
 	// Find or create personal chat between users
 	chatID, err := s.findOrCreatePersonalChat(fromUserID, toUserID)
@@ -131,6 +148,7 @@ func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content s
 	isRecipientOnline := s.Hub.IsUserOnline(toUserID)
 
 	if isRecipientOnline {
+		log.Printf("DEBUG: Recipient %s is online, sending message %s", toUserID, messageID)
 		// User is online, send via WebSocket
 		s.SendToUserDistributed(toUserID, message)
 
@@ -154,18 +172,26 @@ func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content s
 		}
 	}
 
-	// Always send back to sender for confirmation
-	s.SendToUserDistributed(fromUserID, message)
+	log.Printf("DEBUG: SendPersonalMessage completed successfully - NOT sending back to sender %s", fromUserID)
+	// Don't send back to sender - they already have it locally
 	return nil
 }
 
 // SendPersonalFileMessage sends a file message between two users and saves to database
 func (s *WSServer) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file FileAttachment, caption string) error {
-	// Generate message ID
-	messageID, err := helpers.GenerateULID()
-	if err != nil {
-		log.Printf("Failed to generate message ID: %v", err)
-		return err
+	return s.SendPersonalFileMessageWithID(ulid.ULID{}, fromUserID, toUserID, file, caption)
+}
+
+// SendPersonalFileMessageWithID sends a file message with a specific ID (for WebSocket messages)
+func (s *WSServer) SendPersonalFileMessageWithID(messageID ulid.ULID, fromUserID, toUserID ulid.ULID, file FileAttachment, caption string) error {
+	// Generate message ID if not provided
+	if messageID.String() == "00000000000000000000000000" {
+		var err error
+		messageID, err = helpers.GenerateULID()
+		if err != nil {
+			log.Printf("Failed to generate message ID: %v", err)
+			return err
+		}
 	}
 
 	// Find or create personal chat between users
@@ -254,8 +280,7 @@ func (s *WSServer) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file 
 		}
 	}
 
-	// Always send back to sender for confirmation
-	s.SendToUserDistributed(fromUserID, message)
+	// Don't send back to sender - they already have it locally
 	return nil
 }
 
@@ -293,8 +318,21 @@ func (s *WSServer) SendGroupMessage(fromUserID ulid.ULID, roomID, content string
 		Timestamp: dbMessage.CreatedAt,
 	}
 
-	// Send to all participants in the room
-	s.Hub.SendToRoom(roomID, message)
+	// Send to all other participants in the room (from DB participants) - not including sender
+	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), roomID)
+	if err != nil {
+		log.Printf("Failed to get chat participants for room %s: %v", roomID, err)
+		return err
+	}
+	for _, p := range participants {
+		if p.UserID == fromUserID.String() {
+			continue // Skip sender
+		}
+		pid, err := ulid.Parse(p.UserID)
+		if err == nil {
+			s.SendToUserDistributed(pid, message)
+		}
+	}
 	return nil
 }
 
@@ -359,12 +397,25 @@ func (s *WSServer) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, fil
 		Timestamp: dbMessage.CreatedAt,
 	}
 
-	// Send to all participants in the room
-	s.Hub.SendToRoom(roomID, message)
+	// Send to all other participants in the room (from DB participants) - not including sender
+	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), roomID)
+	if err != nil {
+		log.Printf("Failed to get chat participants for room %s: %v", roomID, err)
+		return err
+	}
+	for _, p := range participants {
+		if p.UserID == fromUserID.String() {
+			continue // Skip sender
+		}
+		pid, err := ulid.Parse(p.UserID)
+		if err == nil {
+			s.SendToUserDistributed(pid, message)
+		}
+	}
 	return nil
 }
 
-// NotifyUserOnline sends online status to all user's contacts
+// NotifyUserOnline sends online status to users who have chats with this user
 func (s *WSServer) NotifyUserOnline(userID ulid.ULID) {
 	message := Message{
 		Type:      MessageTypeUserOnline,
@@ -374,9 +425,13 @@ func (s *WSServer) NotifyUserOnline(userID ulid.ULID) {
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	// You might want to implement a friends/contacts system
-	// For now, this broadcasts to all connected clients
-	s.Hub.broadcast <- message
+	// Get all users who have active chats with this user
+	relatedUsers := s.getUsersWithActiveChats(userID)
+
+	// Send status update only to users with existing relationships
+	for _, relatedUserID := range relatedUsers {
+		s.SendToUserDistributed(relatedUserID, message)
+	}
 }
 
 // NotifyUserOffline sends offline status when user disconnects
@@ -389,7 +444,13 @@ func (s *WSServer) NotifyUserOffline(userID ulid.ULID) {
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	s.Hub.broadcast <- message
+	// Get all users who have active chats with this user
+	relatedUsers := s.getUsersWithActiveChats(userID)
+
+	// Send status update only to users with existing relationships
+	for _, relatedUserID := range relatedUsers {
+		s.SendToUserDistributed(relatedUserID, message)
+	}
 }
 
 // storeOfflineMessage stores a message for offline users using Redis
@@ -1121,4 +1182,50 @@ func (p *BatchedReadReceiptProcessor) Stop() {
 	defer p.mu.Unlock()
 	// Process any remaining items
 	p.flushBatch()
+}
+
+// getUsersWithActiveChats returns all user IDs who have active chats with the given user
+func (s *WSServer) getUsersWithActiveChats(userID ulid.ULID) []ulid.ULID {
+	// Get all active chats for this user
+	chats, err := s.Deps.Store.GetUserActiveChats(context.Background(), userID.String())
+	if err != nil {
+		log.Printf("Failed to get user active chats for %s: %v", userID, err)
+		return []ulid.ULID{}
+	}
+
+	var relatedUserIDs []ulid.ULID
+
+	// For each chat, get all participants (excluding the user themselves)
+	for _, chat := range chats {
+		participantIDs, err := s.Deps.Store.GetChatParticipantIDs(context.Background(), chat.ID)
+		if err != nil {
+			log.Printf("Failed to get chat participants for chat %s: %v", chat.ID, err)
+			continue
+		}
+
+		// Add all participants except the user themselves
+		for _, participantIDStr := range participantIDs {
+			participantID, err := ulid.Parse(participantIDStr)
+			if err != nil {
+				log.Printf("Failed to parse participant ID %s: %v", participantIDStr, err)
+				continue
+			}
+
+			if participantID != userID {
+				// Check if we already have this user to avoid duplicates
+				exists := false
+				for _, existingID := range relatedUserIDs {
+					if existingID == participantID {
+						exists = true
+						break
+					}
+				}
+				if !exists {
+					relatedUserIDs = append(relatedUserIDs, participantID)
+				}
+			}
+		}
+	}
+
+	return relatedUserIDs
 }

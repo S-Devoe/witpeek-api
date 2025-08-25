@@ -1201,7 +1201,7 @@
       }
 
       function fetchUserProfile(userId) {
-        return fetch(`${SERVER_URL}/api/v1/chat/users/profile/${userId}`, {
+        return fetch(`${SERVER_URL}/api/v1/users/${userId}`, {
           headers: {
             Authorization: `Bearer ${document.getElementById("token").value}`,
           },
@@ -1219,23 +1219,40 @@
       }
 
       function handleChatMessage(message) {
+        console.log("=== Handling chat message ===");
+        console.log("Message:", message);
+
         const fromUser = message.from;
         const toUser = message.to;
         const currentUserId = getCurrentUserId();
 
-        // Determine which user this chat is with
+        console.log("Users:", { fromUser, toUser, currentUserId });
+
+        // Determine which chat this is for
         let chatUserId;
-        if (fromUser === currentUserId) {
-          chatUserId = toUser;
+
+        // Handle group messages (they have roomId and no specific 'to' user)
+        if (message.chatType === "group" && message.roomId) {
+          // For group messages, use roomId as the chat identifier
+          chatUserId = message.roomId;
+          console.log("Handling group message for room:", chatUserId);
         } else {
-          chatUserId = fromUser;
+          // Handle personal messages
+          if (fromUser === currentUserId) {
+            chatUserId = toUser;
+          } else {
+            chatUserId = fromUser;
+          }
+
+          // Don't add the current user to their own chat list for personal messages
+          if (chatUserId === currentUserId) {
+            console.log("Ignoring message to/from self:", message);
+            return;
+          }
         }
 
-        // Don't add the current user to their own chat list
-        if (chatUserId === currentUserId) {
-          console.log("Ignoring message to/from self:", message);
-          return;
-        }
+        console.log("Determined chatUserId:", chatUserId);
+        console.log("Current active chat:", currentChatUser);
 
         // If we don't have this user in our chat list, add them
         if (!onlineUsers.has(chatUserId)) {
@@ -1289,6 +1306,7 @@
           });
         } else {
           // User already exists, just add the message
+          console.log("User exists, adding message to history...");
           addMessageToHistory(chatUserId, message, fromUser === currentUserId);
 
           // If this is an incoming message and not from current active chat, increment unread count
@@ -1304,6 +1322,7 @@
 
           // If this is the current active chat, display the message
           if (currentChatUser === chatUserId) {
+            console.log("This is the current active chat, updating display...");
             displayChatHistory(chatUserId);
             // Check if we should mark new messages as read (auto-read on new message arrival)
             if (isWindowFocused && fromUser !== currentUserId) {
@@ -1311,6 +1330,14 @@
                 checkAndMarkMessagesAsRead();
               }, 300); // Small delay to ensure message is rendered
             }
+          } else {
+            console.log(
+              "This is NOT the current active chat (current:",
+              currentChatUser,
+              "message for:",
+              chatUserId,
+              ")"
+            );
           }
         }
       }
@@ -1338,10 +1365,14 @@
           senderId: message.senderId || message.from,
           senderName:
             message.senderName ||
-            (isSent ? getCurrentUserName() : getUserName(chatUserId)),
+            (isSent
+              ? getCurrentUserName()
+              : getUserName(message.from || chatUserId)),
           senderImageUrl:
             message.senderImageUrl ||
-            (isSent ? getCurrentUserImage() : getUserImageUrl(chatUserId)),
+            (isSent
+              ? getCurrentUserImage()
+              : getUserImageUrl(message.from || chatUserId)),
           recipientId: message.recipientId || message.to,
           content: message.content,
           timestamp: new Date(message.timestamp || Date.now()),
@@ -2662,16 +2693,28 @@
 
         const currentUserId = getCurrentUserId();
 
+        // Determine if this is a group chat based on currentChatUser
+        // For now, assume all chats are personal unless currentChatUser starts with a room pattern
+        const isGroupChat =
+          currentChatUser.startsWith("group_") ||
+          currentChatUser.startsWith("room_");
+
         const message = {
           event: "chat_message",
           data: {
-            chatType: "personal",
+            chatType: isGroupChat ? "group" : "personal",
             content: content,
-            to: currentChatUser,
             from: currentUserId,
             timestamp: new Date().toISOString(),
           },
         };
+
+        // Add appropriate recipient field
+        if (isGroupChat) {
+          message.data.roomId = currentChatUser;
+        } else {
+          message.data.to = currentChatUser;
+        }
 
         console.log("Sending message:", message);
         ws.send(JSON.stringify(message));
@@ -2883,6 +2926,70 @@
           console.error("Failed to decode JWT token:", error);
           return null;
         }
+      }
+
+      function getCurrentUserName() {
+        const currentUserId = getCurrentUserId();
+        if (!currentUserId) return "You";
+
+        const user = onlineUsers.get(currentUserId);
+        if (user && user.name) {
+          return user.name;
+        }
+
+        // Try to get from JWT token
+        const token = document.getElementById("token").value;
+        if (token) {
+          try {
+            const parts = token.split(".");
+            const payload = JSON.parse(atob(parts[1]));
+            return payload.name || payload.username || "You";
+          } catch (error) {
+            console.error("Failed to decode name from JWT:", error);
+          }
+        }
+
+        return "You";
+      }
+
+      function getCurrentUserImage() {
+        const currentUserId = getCurrentUserId();
+        if (!currentUserId) return null;
+
+        const user = onlineUsers.get(currentUserId);
+        if (user && user.imageUrl) {
+          return user.imageUrl;
+        }
+
+        // Try to get from JWT token
+        const token = document.getElementById("token").value;
+        if (token) {
+          try {
+            const parts = token.split(".");
+            const payload = JSON.parse(atob(parts[1]));
+            return payload.imageUrl || payload.avatar || null;
+          } catch (error) {
+            console.error("Failed to decode image from JWT:", error);
+          }
+        }
+
+        return null;
+      }
+
+      function getUserName(userId) {
+        const user = onlineUsers.get(userId);
+        if (user && user.name) {
+          return user.name;
+        }
+        return `User ${userId.substring(0, 8)}`;
+      }
+
+      function getUserImageUrl(userId) {
+        const user = onlineUsers.get(userId);
+        if (user && user.imageUrl) {
+          return user.imageUrl;
+        }
+        return null;
       }
 
       function getInitials(name) {

@@ -15,17 +15,18 @@ var ctx = context.Background()
 
 // WSBroadcast represents a message to be broadcast via Redis
 type WSBroadcast struct {
-	Type    string  `json:"type"` // "user", "room", or "global"
-	UserID  string  `json:"user_id,omitempty"`
-	RoomID  string  `json:"room_id,omitempty"`
-	Message Message `json:"message"`
+	Type     string  `json:"type"` // "user", "room", or "global"
+	UserID   string  `json:"user_id,omitempty"`
+	RoomID   string  `json:"room_id,omitempty"`
+	Message  Message `json:"message"`
+	ServerID string  `json:"server_id"` // ID of the server that sent this broadcast
 }
 
-func StartRedisSubscriber(hub *Hub, rdb *redis.Client) {
+func StartRedisSubscriber(hub *Hub, rdb *redis.Client, serverID string) {
 	pubsub := rdb.Subscribe(ctx, RedisChannel)
 	defer pubsub.Close()
 
-	log.Println("Redis subscriber started for WebSocket broadcasts")
+	log.Printf("Redis subscriber started for WebSocket broadcasts (ServerID: %s)", serverID)
 
 	// Listen for messages
 	ch := pubsub.Channel()
@@ -35,6 +36,14 @@ func StartRedisSubscriber(hub *Hub, rdb *redis.Client) {
 			log.Printf("Error unmarshaling Redis message: %v", err)
 			continue
 		}
+
+		// Ignore messages from the same server to prevent duplication
+		if broadcast.ServerID == serverID {
+			log.Printf("DEBUG: Ignoring Redis message from same server (ID: %s)", serverID)
+			continue
+		}
+
+		log.Printf("DEBUG: Processing Redis message from server %s (current: %s)", broadcast.ServerID, serverID)
 
 		// Route the message based on type
 		switch broadcast.Type {

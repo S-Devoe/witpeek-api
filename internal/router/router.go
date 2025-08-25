@@ -74,7 +74,7 @@ func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 
 	// Start Redis subscriber for offline message delivery (if Redis is available)
 	if appDeps.RedisClient != nil {
-		go ws.StartRedisSubscriber(hub, appDeps.RedisClient)
+		go ws.StartRedisSubscriber(hub, appDeps.RedisClient, wsServer.ServerID)
 	}
 
 	// Add WebSocket upgrade middleware check
