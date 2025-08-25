@@ -32,8 +32,8 @@ const (
 )
 
 type Client struct {
-	ID         ulid.ULID // Add client ID
-	hub        *Hub
+	ID         ulid.ULID    // Add client ID
+	hub        HubInterface // Changed from *Hub to HubInterface
 	conn       *websocket.Conn
 	send       chan Message
 	UserID     ulid.ULID
@@ -42,7 +42,7 @@ type Client struct {
 }
 
 // NewClient creates a new client
-func NewClient(userID ulid.ULID, hub *Hub, conn *websocket.Conn) *Client {
+func NewClient(userID ulid.ULID, hub HubInterface, conn *websocket.Conn) *Client {
 	clientID, _ := helpers.GenerateULID()
 	return &Client{
 		ID:     clientID,
@@ -70,9 +70,9 @@ func (c *Client) IsInRoom(roomID string) bool {
 	return exists
 }
 
-func (c *Client) readPump(hub *Hub) {
+func (c *Client) readPump(hub HubInterface) {
 	defer func() {
-		hub.unregister <- c
+		hub.UnregisterClient(c)
 		c.conn.Close()
 	}()
 	c.conn.SetReadLimit(maxMessageSize)
@@ -131,7 +131,7 @@ func (c *Client) readPump(hub *Hub) {
 				// Handle file data if present
 				if file, ok := data["file"].(map[string]interface{}); ok {
 					message.File = &FileAttachment{
-						URL:      getStringFromMap(file, "url"),
+						FileUrl:  getStringFromMap(file, "fileUrl"),
 						FileName: getStringFromMap(file, "fileName"),
 						FileSize: getInt64FromMap(file, "fileSize"),
 						MimeType: getStringFromMap(file, "mimeType"),

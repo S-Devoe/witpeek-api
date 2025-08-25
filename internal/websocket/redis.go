@@ -22,7 +22,7 @@ type WSBroadcast struct {
 	ServerID string  `json:"server_id"` // ID of the server that sent this broadcast
 }
 
-func StartRedisSubscriber(hub *Hub, rdb *redis.Client, serverID string) {
+func StartRedisSubscriber(hub HubInterface, rdb *redis.Client, serverID string) {
 	pubsub := rdb.Subscribe(ctx, RedisChannel)
 	defer pubsub.Close()
 

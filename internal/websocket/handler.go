@@ -19,12 +19,12 @@ import (
 
 type WSServer struct {
 	Deps                      *deps.Dependencies
-	Hub                       *Hub
+	Hub                       HubInterface // Changed from *Hub to HubInterface
 	BatchReadReceiptProcessor *BatchedReadReceiptProcessor
 	ServerID                  string // Unique server ID to prevent Redis echo
 }
 
-func NewWSServer(h *Hub, deps *deps.Dependencies) *WSServer {
+func NewWSServer(h HubInterface, deps *deps.Dependencies) *WSServer {
 	// Generate unique server ID
 	serverID, _ := helpers.GenerateULID()
 
@@ -70,8 +70,8 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 		// Create new client
 		client := NewClient(userID, s.Hub, c)
 
-		// Register client with hub
-		s.Hub.register <- client
+		// Register client with hub using interface method
+		s.Hub.RegisterClient(client)
 
 		// Notify that user is online
 		s.NotifyUserOnline(userID)
@@ -203,10 +203,10 @@ func (s *WSServer) SendPersonalFileMessageWithID(messageID ulid.ULID, fromUserID
 
 	// Create file data JSON
 	fileData := map[string]interface{}{
-		"url":       file.URL,
-		"name":      file.FileName,
-		"size":      file.FileSize,
-		"mime_type": file.MimeType,
+		"fileUrl":  file.FileUrl,
+		"name":     file.FileName,
+		"size":     file.FileSize,
+		"mimeType": file.MimeType,
 	}
 	fileDataJSON, err := json.Marshal(fileData)
 	if err != nil {
@@ -216,15 +216,21 @@ func (s *WSServer) SendPersonalFileMessageWithID(messageID ulid.ULID, fromUserID
 
 	// Determine message type based on MIME type
 	var messageType db.MType
-	switch {
-	case file.MimeType[:5] == "image":
-		messageType = db.MTypeImage
-	case file.MimeType[:5] == "video":
-		messageType = db.MTypeVideo
-	case file.MimeType[:5] == "audio":
-		messageType = db.MTypeAudio
-	default:
+	if file.MimeType != "" && len(file.MimeType) >= 5 {
+		switch {
+		case file.MimeType[:5] == "image":
+			messageType = db.MTypeImage
+		case file.MimeType[:5] == "video":
+			messageType = db.MTypeVideo
+		case file.MimeType[:5] == "audio":
+			messageType = db.MTypeAudio
+		default:
+			messageType = db.MTypeFile
+		}
+	} else {
+		// Default to file type if MIME type is empty or invalid
 		messageType = db.MTypeFile
+		log.Printf("Warning: Empty or invalid MIME type '%s' for file, defaulting to 'file' type", file.MimeType)
 	}
 
 	// Save message to database
@@ -347,10 +353,10 @@ func (s *WSServer) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, fil
 
 	// Create file data JSON
 	fileData := map[string]interface{}{
-		"url":       file.URL,
-		"name":      file.FileName,
-		"size":      file.FileSize,
-		"mime_type": file.MimeType,
+		"fileUrl":  file.FileUrl,
+		"name":     file.FileName,
+		"size":     file.FileSize,
+		"mimeType": file.MimeType,
 	}
 	fileDataJSON, err := json.Marshal(fileData)
 	if err != nil {
@@ -360,15 +366,21 @@ func (s *WSServer) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, fil
 
 	// Determine message type based on MIME type
 	var messageType db.MType
-	switch {
-	case file.MimeType[:5] == "image":
-		messageType = db.MTypeImage
-	case file.MimeType[:5] == "video":
-		messageType = db.MTypeVideo
-	case file.MimeType[:5] == "audio":
-		messageType = db.MTypeAudio
-	default:
+	if file.MimeType != "" && len(file.MimeType) >= 5 {
+		switch {
+		case file.MimeType[:5] == "image":
+			messageType = db.MTypeImage
+		case file.MimeType[:5] == "video":
+			messageType = db.MTypeVideo
+		case file.MimeType[:5] == "audio":
+			messageType = db.MTypeAudio
+		default:
+			messageType = db.MTypeFile
+		}
+	} else {
+		// Default to file type if MIME type is empty or invalid
 		messageType = db.MTypeFile
+		log.Printf("Warning: Empty or invalid MIME type '%s' for file, defaulting to 'file' type", file.MimeType)
 	}
 
 	// Save message to database
@@ -692,10 +704,10 @@ func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
 			var fileData map[string]interface{}
 			if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 				wsMessage.File = &FileAttachment{
-					URL:      fileData["url"].(string),
+					FileUrl:  fileData["fileUrl"].(string),
 					FileName: fileData["name"].(string),
 					FileSize: int64(fileData["size"].(float64)),
-					MimeType: fileData["mime_type"].(string),
+					MimeType: fileData["mimeType"].(string),
 				}
 			}
 		}
@@ -1002,10 +1014,10 @@ func (s *WSServer) convertGetChatMessagesRowToWS(dbMsg db.GetChatMessagesRow) Me
 		var fileData map[string]interface{}
 		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 			wsMessage.File = &FileAttachment{
-				URL:      fileData["url"].(string),
+				FileUrl:  fileData["fileUrl"].(string),
 				FileName: fileData["name"].(string),
 				FileSize: int64(fileData["size"].(float64)),
-				MimeType: fileData["mime_type"].(string),
+				MimeType: fileData["mimeType"].(string),
 			}
 		}
 	}
@@ -1035,10 +1047,10 @@ func (s *WSServer) convertGetFileMessagesRowToWS(dbMsg db.GetFileMessagesRow) Me
 		var fileData map[string]interface{}
 		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 			wsMessage.File = &FileAttachment{
-				URL:      fileData["url"].(string),
+				FileUrl:  fileData["fileUrl"].(string),
 				FileName: fileData["name"].(string),
 				FileSize: int64(fileData["size"].(float64)),
-				MimeType: fileData["mime_type"].(string),
+				MimeType: fileData["mimeType"].(string),
 			}
 		}
 	}
@@ -1078,10 +1090,10 @@ func (s *WSServer) convertGetUndeliveredMessagesRowToWS(dbMsg db.GetUndeliveredM
 		var fileData map[string]interface{}
 		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 			wsMessage.File = &FileAttachment{
-				URL:      fileData["url"].(string),
+				FileUrl:  fileData["fileUrl"].(string),
 				FileName: fileData["name"].(string),
 				FileSize: int64(fileData["size"].(float64)),
-				MimeType: fileData["mime_type"].(string),
+				MimeType: fileData["mimeType"].(string),
 			}
 		}
 	}

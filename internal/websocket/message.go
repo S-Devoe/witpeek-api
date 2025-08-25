@@ -44,7 +44,7 @@ const (
 
 // FileAttachment represents a file attachment in a message
 type FileAttachment struct {
-	URL      string `json:"url"`      // Cloudinary URL or file URL
+	FileUrl  string `json:"fileUrl"`  // Cloudinary URL or file URL
 	FileName string `json:"fileName"` // Original filename
 	FileSize int64  `json:"fileSize"` // File size in bytes
 	MimeType string `json:"mimeType"` // MIME type (e.g., "application/pdf", "image/jpeg")
@@ -105,6 +105,12 @@ type GetFileMessagesRequest struct {
 	ChatID string `json:"chatId"`
 	Cursor string `json:"cursor,omitempty"` // ULID cursor for pagination
 	Limit  int32  `json:"limit,omitempty"`  // Number of messages to retrieve
+}
+
+// ReadReceiptRequest represents a read receipt request
+type ReadReceiptRequest struct {
+	ChatID            string `json:"chat_id"`
+	LastReadMessageID string `json:"last_read_message_id"`
 }
 
 // PersonalChat represents a one-on-one chat
