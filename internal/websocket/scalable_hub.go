@@ -9,6 +9,7 @@ import (
 
 	"github.com/oklog/ulid"
 	"github.com/redis/go-redis/v9"
+	db "github.com/witpeek/internal/db/sqlc"
 )
 
 // ScalableHub - Redesigned for high concurrency with minimal mutex contention
@@ -424,20 +425,63 @@ func (h *ScalableHub) processReadReceiptBatches() {
 
 // processBatch - Process read receipts in batches for better DB performance
 func (h *ScalableHub) processBatch(batch []ReadReceiptJob) {
-	// Group by chat_id for more efficient DB operations
-	chatGroups := make(map[string][]ReadReceiptJob)
-	for _, job := range batch {
-		chatGroups[job.ChatID] = append(chatGroups[job.ChatID], job)
+	if len(batch) == 0 {
+		return
 	}
 
-	// Process each chat's read receipts
-	for chatID, jobs := range chatGroups {
-		// For now, process sequentially, but could be parallelized further
-		for _, job := range jobs {
-			// This would call your existing HandleMarkMessagesAsReadUpTo
-			// but could be optimized with batch SQL operations
-			log.Printf("Processing read receipt for chat %s, user %s, message %s",
-				chatID, job.UserID, job.LastReadMessageID)
+	// Use direct database batch processing instead of going through BatchedReadReceiptProcessor
+	// to avoid double-batching and potential bottlenecks
+	if h.wsServer != nil && h.wsServer.Deps != nil && h.wsServer.Deps.Store != nil {
+		// Prepare batch parameters for direct database call
+		userIDs := make([]string, len(batch))
+		chatIDs := make([]string, len(batch))
+		messageIDs := make([]string, len(batch))
+		timestamps := make([]time.Time, len(batch))
+
+		for i, job := range batch {
+			userIDs[i] = job.UserID.String()
+			chatIDs[i] = job.ChatID
+			messageIDs[i] = job.LastReadMessageID
+			timestamps[i] = job.Timestamp
+		}
+
+		// Direct database batch call - more efficient than going through BatchedReadReceiptProcessor
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		err := h.wsServer.Deps.Store.BatchMarkMessagesAsRead(ctx, db.BatchMarkMessagesAsReadParams{
+			UserIds:          userIDs,
+			ChatIds:          chatIDs,
+			LastMessageIds:   messageIDs,
+			ReadAtTimestamps: timestamps,
+		})
+
+		if err != nil {
+			log.Printf("ScalableHub: Failed to process read receipt batch of %d items: %v", len(batch), err)
+		} else {
+			// log.Printf("ScalableHub: Successfully processed read receipt batch of %d items", len(batch))
+
+			// Notify other participants about read status changes
+			h.notifyBatchReadStatusUpdates(batch)
+		}
+	} else {
+		log.Printf("ScalableHub: WSServer or dependencies not available for batch processing")
+	}
+}
+
+// notifyBatchReadStatusUpdates notifies other chat participants about batch read status changes
+func (h *ScalableHub) notifyBatchReadStatusUpdates(batch []ReadReceiptJob) {
+	// Group notifications by chat to avoid spam
+	chatNotifications := make(map[string]ulid.ULID) // chatID -> userID who read
+
+	for _, job := range batch {
+		chatNotifications[job.ChatID] = job.UserID
+	}
+
+	// Send notifications for each chat
+	for chatID, userID := range chatNotifications {
+		if h.wsServer != nil {
+			go h.wsServer.notifyMessageStatusUpdate(userID, chatID, "read")
 		}
 	}
 }
@@ -488,9 +532,9 @@ func (h *ScalableHub) removeClient(client *Client) {
 	// Remove the connection from manager
 	h.connectionManager.RemoveConnection(client.UserID)
 
-	totalConnections, _ := h.connectionManager.GetConnectionStats()
-	log.Printf("Client removed for user %s. Total connections: %d",
-		client.UserID, totalConnections)
+	// totalConnections, _ := h.connectionManager.GetConnectionStats()
+	// log.Printf("Client removed for user %s. Total connections: %d",
+	// 	client.UserID, totalConnections)
 }
 
 // MessageWorker processes messages asynchronously
@@ -498,10 +542,8 @@ func (w *MessageWorker) Start(wg *sync.WaitGroup) {
 	defer wg.Done()
 
 	for job := range w.jobQueue {
-		log.Printf("MessageWorker processing job type: %s, UserID: %s", job.Type, job.UserID)
 		switch job.Type {
 		case "handle_message":
-			log.Printf("Processing handle_message job for user %s, message type: %s", job.UserID, job.Message.Type)
 			w.hub.processMessage(job.Message, job.Client)
 		case "send_user":
 			w.hub.SendToUserOptimized(job.UserID, job.Message)
@@ -556,9 +598,9 @@ func (h *ScalableHub) RegisterClient(client *Client) {
 	// Record the connection
 	h.connectionManager.AddConnection(client.UserID)
 
-	totalConnections, _ := h.connectionManager.GetConnectionStats()
-	log.Printf("Client registered for user %s. Total connections: %d",
-		client.UserID, totalConnections)
+	// totalConnections, _ := h.connectionManager.GetConnectionStats()
+	// log.Printf("Client registered for user %s. Total connections: %d",
+	// 	client.UserID, totalConnections)
 } // UnregisterClient removes a client from its shard
 func (h *ScalableHub) UnregisterClient(client *Client) {
 	h.removeClient(client)
@@ -625,9 +667,6 @@ func (h *ScalableHub) handlePersonalMessage(message Message, sender *Client) {
 		return
 	}
 
-	log.Printf("ScalableHub: Processing personal message from %s to %s, content: %s",
-		sender.UserID, *message.To, message.Content)
-
 	var err error
 	if message.Type == MessageTypeFile && message.File != nil {
 		err = h.wsServer.SendPersonalFileMessageWithID(message.ID, sender.UserID, *message.To, *message.File, message.Content)
@@ -676,17 +715,33 @@ func (h *ScalableHub) handleGroupMessage(message Message, sender *Client) {
 
 // handleReadReceipt processes read receipt messages from clients
 func (h *ScalableHub) handleReadReceipt(message Message, sender *Client) {
-	chatID := ""
-	lastReadMessageID := ""
+	var chatID, lastReadMessageID string
 
-	if message.RoomID != nil {
+	// First try to get data from Metadata (new proper format)
+	if message.Metadata != nil {
+		if receipt, ok := message.Metadata.(ReadReceiptRequest); ok {
+			chatID = receipt.ChatID
+			lastReadMessageID = receipt.LastReadMessageID
+		} else if receiptMap, ok := message.Metadata.(map[string]interface{}); ok {
+			if cID, hasChat := receiptMap["chatId"].(string); hasChat {
+				chatID = cID
+			}
+			if lmID, hasMsg := receiptMap["lastReadMessageId"].(string); hasMsg {
+				lastReadMessageID = lmID
+			}
+		}
+	}
+
+	// Fallback to old format for backward compatibility
+	if chatID == "" && message.RoomID != nil {
 		chatID = *message.RoomID
 	}
-	if message.Content != "" {
+	if lastReadMessageID == "" && message.Content != "" {
 		lastReadMessageID = message.Content
 	}
 
 	if chatID == "" || lastReadMessageID == "" {
+		log.Printf("ScalableHub: Invalid read receipt data - chatID: %s, lastReadMessageID: %s", chatID, lastReadMessageID)
 		return
 	}
 

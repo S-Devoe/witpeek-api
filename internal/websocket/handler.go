@@ -50,7 +50,6 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 			return
 		}
 
-		log.Printf("Verifying token for WebSocket connection")
 		payload, err := s.Deps.TokenMaker.VerifyToken(tokenStr)
 		if err != nil {
 			log.Printf("Token verification failed: %v", err)
@@ -65,8 +64,6 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 			return
 		}
 
-		log.Printf("WebSocket connection authenticated for user: %s", userID)
-
 		// Create new client
 		client := NewClient(userID, s.Hub, c)
 
@@ -77,7 +74,6 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 		s.NotifyUserOnline(userID)
 
 		// Deliver any offline messages from database
-		log.Printf("Attempting to deliver undelivered messages for user: %s", userID)
 		s.deliverUndeliveredMessagesFromDB(userID)
 
 		// Start pumps in separate goroutines
@@ -98,7 +94,6 @@ func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content s
 
 // SendPersonalMessageWithID sends a direct message with a specific ID (for WebSocket messages)
 func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, fromUserID, toUserID ulid.ULID, content string) error {
-	log.Printf("DEBUG: SendPersonalMessageWithID called - messageID: %s, from: %s, to: %s, content: %s", messageID, fromUserID, toUserID, content)
 
 	// Generate message ID if not provided
 	if messageID.String() == "00000000000000000000000000" {
@@ -109,8 +104,6 @@ func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, fromUserID, to
 			return err
 		}
 	}
-
-	log.Printf("DEBUG: Using message ID: %s", messageID)
 
 	// Find or create personal chat between users
 	chatID, err := s.findOrCreatePersonalChat(fromUserID, toUserID)
@@ -148,7 +141,6 @@ func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, fromUserID, to
 	isRecipientOnline := s.Hub.IsUserOnline(toUserID)
 
 	if isRecipientOnline {
-		log.Printf("DEBUG: Recipient %s is online, sending message %s", toUserID, messageID)
 		// User is online, send via WebSocket
 		s.SendToUserDistributed(toUserID, message)
 
@@ -164,7 +156,6 @@ func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, fromUserID, to
 		}
 	} else {
 		// User is offline, they'll get it when they come online
-		log.Printf("User %s is offline, message will be delivered when they connect", toUserID)
 		// Create message_status entry with 'sent' state so GetUndeliveredMessages finds it
 		err := s.markMessageAsSent(dbMessage.ID, toUserID.String())
 		if err != nil {
@@ -172,8 +163,6 @@ func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, fromUserID, to
 		}
 	}
 
-	log.Printf("DEBUG: SendPersonalMessage completed successfully - NOT sending back to sender %s", fromUserID)
-	// Don't send back to sender - they already have it locally
 	return nil
 }
 
@@ -512,8 +501,6 @@ func (s *WSServer) deliverOfflineMessages(userID ulid.ULID) {
 		return
 	}
 
-	log.Printf("Delivering %d offline messages to user %s", len(messages), userID)
-
 	// Deliver messages in reverse order (oldest first)
 	for i := len(messages) - 1; i >= 0; i-- {
 		var message Message
@@ -652,7 +639,6 @@ func (s *WSServer) markMessageAsRead(messageID, userID string) error {
 
 // deliverUndeliveredMessages delivers messages from database when user comes online
 func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
-	log.Printf("Starting delivery of undelivered messages for user: %s", userID)
 
 	// Get undelivered messages from database
 	messages, err := s.Deps.Store.GetUndeliveredMessages(context.Background(), userID.String())
@@ -661,13 +647,9 @@ func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
 		return
 	}
 
-	log.Printf("Found %d undelivered messages for user %s", len(messages), userID)
-
 	if len(messages) == 0 {
 		return
 	}
-
-	log.Printf("Delivering %d undelivered messages from DB to user %s", len(messages), userID)
 
 	// Convert DB messages to WebSocket messages and send them
 	for _, dbMsg := range messages {
@@ -1191,9 +1173,10 @@ func (p *BatchedReadReceiptProcessor) flushBatch() {
 
 	if err != nil {
 		log.Printf("Failed to process read receipt batch of %d items: %v", len(p.batchBuffer), err)
-	} else {
-		log.Printf("Successfully processed read receipt batch of %d items", len(p.batchBuffer))
 	}
+	//  else {
+	// 	log.Printf("Successfully processed read receipt batch of %d items", len(p.batchBuffer))
+	// }
 
 	// Clear the buffer
 	p.batchBuffer = p.batchBuffer[:0]

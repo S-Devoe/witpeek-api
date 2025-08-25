@@ -109,8 +109,8 @@ type GetFileMessagesRequest struct {
 
 // ReadReceiptRequest represents a read receipt request
 type ReadReceiptRequest struct {
-	ChatID            string `json:"chat_id"`
-	LastReadMessageID string `json:"last_read_message_id"`
+	ChatID            string `json:"chatId"`
+	LastReadMessageID string `json:"lastReadMessageId"`
 }
 
 // PersonalChat represents a one-on-one chat

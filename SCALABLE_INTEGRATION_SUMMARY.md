@@ -488,7 +488,7 @@ Group messages:
 
 Read receipts:
 
-- Client sends `read_receipt` with `{ chat_id, last_read_message_id }`.
+- Client sends `read_receipt` with `{ chatId, lastReadMessageId }`.
 - `Hub.handleReadReceipt` calls `WSServer.HandleMarkMessagesAsReadUpTo` which updates DB (often batched).
 
 Pagination:

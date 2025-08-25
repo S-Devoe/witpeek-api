@@ -1731,7 +1731,7 @@
           event: "get_file_messages",
           data: {
             metadata: {
-              chat_id: getChatId(chatUserId),
+              chatId: getChatId(chatUserId),
               cursor: cursor,
               limit: 25,
             },
@@ -2502,9 +2502,9 @@
         const readReceiptMessage = {
           event: "read_receipt",
           data: {
-            chat_id: chatId,
-            last_read_message_id: lastReadMessageId,
-            user_id: getCurrentUserId(),
+            chatId: chatId,
+            lastReadMessageId: lastReadMessageId,
+            userId: getCurrentUserId(),
             timestamp: new Date().toISOString(),
           },
         };

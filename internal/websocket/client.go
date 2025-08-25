@@ -121,13 +121,28 @@ func (c *Client) readPump(hub HubInterface) {
 				if roomId, ok := data["roomId"].(string); ok {
 					message.RoomID = &roomId
 				}
-				// Handle read receipt specific data
-				if chatId, ok := data["chat_id"].(string); ok {
-					message.RoomID = &chatId // Use RoomID to store chat_id for read receipts
+
+				// Handle read receipt specific data - store in Metadata for proper processing
+				if message.Type == MessageTypeReadReceipt {
+					var readReceipt ReadReceiptRequest
+					if chatId, ok := data["chatId"].(string); ok {
+						readReceipt.ChatID = chatId
+					}
+					if lastReadMessageId, ok := data["lastReadMessageId"].(string); ok {
+						readReceipt.LastReadMessageID = lastReadMessageId
+					}
+					// Set the read receipt data in Metadata
+					message.Metadata = readReceipt
+				} else {
+					// For other message types, handle chatId and lastReadMessageId as before
+					if chatId, ok := data["chatId"].(string); ok {
+						message.RoomID = &chatId
+					}
+					if lastReadMessageId, ok := data["lastReadMessageId"].(string); ok {
+						message.Content = lastReadMessageId
+					}
 				}
-				if lastReadMessageId, ok := data["last_read_message_id"].(string); ok {
-					message.Content = lastReadMessageId // Use Content to store last_read_message_id for read receipts
-				}
+
 				// Handle file data if present
 				if file, ok := data["file"].(map[string]interface{}); ok {
 					message.File = &FileAttachment{

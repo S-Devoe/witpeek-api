@@ -157,20 +157,16 @@ func (h *Hub) HandleMessage(message Message, sender *Client) {
 
 // handlePersonalMessage handles one-on-one chat messages with database integration
 func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
-	log.Printf("DEBUG: handlePersonalMessage called - messageID: %s, from: %s, to: %s, content: %s", message.ID, sender.UserID, message.To, message.Content)
 
 	if message.To == nil {
-		log.Printf("DEBUG: Personal message has no recipient, returning")
 		return // Personal messages must have a recipient
 	}
 
 	// Use WSServer to send the message (which handles database saving)
 	var err error
 	if message.Type == MessageTypeFile && message.File != nil {
-		log.Printf("DEBUG: Calling SendPersonalFileMessage")
 		err = h.wsServer.SendPersonalFileMessageWithID(message.ID, sender.UserID, *message.To, *message.File, message.Content)
 	} else {
-		log.Printf("DEBUG: Calling SendPersonalMessage")
 		err = h.wsServer.SendPersonalMessageWithID(message.ID, sender.UserID, *message.To, message.Content)
 	}
 
@@ -186,9 +182,8 @@ func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
 		errorMsgID, _ := ulid.New(ulid.Now(), nil)
 		errorMsg.ID = errorMsgID
 		h.SendToUser(sender.UserID, errorMsg)
-	} else {
-		log.Printf("DEBUG: Message sent successfully, no error to report")
 	}
+
 }
 
 // handleGroupMessage handles group chat messages with database integration
@@ -286,8 +281,6 @@ func (h *Hub) BroadcastToAll(message Message) {
 
 // SendToUserDistributed sends a message to a user locally and via Redis
 func (s *WSServer) SendToUserDistributed(userID ulid.ULID, message Message) {
-	log.Printf("DEBUG: SendToUserDistributed called - userID: %s, messageID: %s, from: %s", userID, message.ID, message.From)
-
 	// Enrich message with sender information before sending
 	s.enrichMessageWithSenderInfo(&message)
 
@@ -296,7 +289,6 @@ func (s *WSServer) SendToUserDistributed(userID ulid.ULID, message Message) {
 
 	// Publish to Redis for other servers (with server ID to prevent echo)
 	if s.Deps.RedisClient != nil {
-		log.Printf("DEBUG: Publishing to Redis for cross-server delivery")
 		broadcast := WSBroadcast{
 			Type:     "user",
 			UserID:   userID.String(),
@@ -307,14 +299,13 @@ func (s *WSServer) SendToUserDistributed(userID ulid.ULID, message Message) {
 	}
 } // SendToRoomDistributed sends a message to a room locally and via Redis
 func (s *WSServer) SendToRoomDistributed(roomID string, message Message) {
-	log.Printf("DEBUG: SendToRoomDistributed called - roomID: %s, messageID: %s", roomID, message.ID)
 
 	// Send locally first
 	s.Hub.SendToRoom(roomID, message)
 
 	// Publish to Redis for other servers (with server ID to prevent echo)
 	if s.Deps.RedisClient != nil {
-		log.Printf("DEBUG: Publishing room message to Redis for cross-server delivery")
+		// log.Printf("DEBUG: Publishing room message to Redis for cross-server delivery")
 		broadcast := WSBroadcast{
 			Type:     "room",
 			RoomID:   roomID,
@@ -516,6 +507,7 @@ func (h *Hub) IsUserActivelyViewingChat(userID ulid.ULID, chatID string) bool {
 // handleReadReceipt processes read receipt messages
 func (h *Hub) handleReadReceipt(message Message, sender *Client) {
 	if message.Metadata == nil {
+		log.Printf("Hub: Read receipt missing metadata for user %s", sender.UserID)
 		return
 	}
 
@@ -523,11 +515,18 @@ func (h *Hub) handleReadReceipt(message Message, sender *Client) {
 	if receipt, ok := message.Metadata.(ReadReceiptRequest); ok {
 		readReceipt = receipt
 	} else if receiptMap, ok := message.Metadata.(map[string]interface{}); ok {
-		readReceipt = ReadReceiptRequest{
-			ChatID:            receiptMap["chat_id"].(string),
-			LastReadMessageID: receiptMap["last_read_message_id"].(string),
+		if chatID, hasChat := receiptMap["chatId"].(string); hasChat {
+			readReceipt.ChatID = chatID
+		}
+		if lastMsgID, hasMsg := receiptMap["lastReadMessageId"].(string); hasMsg {
+			readReceipt.LastReadMessageID = lastMsgID
 		}
 	} else {
+		log.Printf("Hub: Invalid read receipt metadata format for user %s", sender.UserID)
+		return
+	}
+
+	if readReceipt.ChatID == "" || readReceipt.LastReadMessageID == "" {
 		return
 	}
 

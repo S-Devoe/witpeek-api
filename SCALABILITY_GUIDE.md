@@ -376,7 +376,7 @@ From `internal/websocket/message.go`:
 ```json
 {
   "event": "read_receipt",
-  "data": { "chat_id": "<chat_id>", "last_read_message_id": "<ULID>" }
+  "data": { "chatId": "<chat_id>", "lastReadMessageId": "<ULID>" }
 }
 ```
 
@@ -477,7 +477,7 @@ Where this lives in code:
 
 ## Read receipts
 
-- Client sends `read_receipt` with `chat_id` and `last_read_message_id`.
+- Client sends `read_receipt` with `chatId` and `lastReadMessageId`.
 - Server marks messages up to the provided ULID as read for the user (`HandleMarkMessagesAsReadUpTo`).
 - Batched processor groups updates to reduce DB load.
 

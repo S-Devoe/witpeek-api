@@ -78,8 +78,8 @@ import "github.com/gofiber/fiber/v2"
 // @Description {
 // @Description   "event": "read_receipt",
 // @Description   "data": {
-// @Description     "chat_id": "chat_123",
-// @Description     "last_read_message_id": "01HJQM9X7G8YK2N3P4QRST6VWX"
+// @Description     "chatId": "chat_123",
+// @Description     "lastReadMessageId": "01HJQM9X7G8YK2N3P4QRST6VWX"
 // @Description   }
 // @Description }
 // @Description ```
@@ -149,7 +149,7 @@ import "github.com/gofiber/fiber/v2"
 // @Description - Personal and group chat support
 // @Description - File sharing with Cloudinary integration
 // @Description - Real-time typing indicators
-// @Description - Read receipt tracking with chat_id and last_read_message_id
+// @Description - Read receipt tracking with chatId and lastReadMessageId
 // @Description - Message history pagination (25 messages per page)
 // @Description - Multi-device support
 // @Description - Automatic connection cleanup
