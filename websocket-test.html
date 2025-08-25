@@ -1892,17 +1892,6 @@
             const shouldInclude =
               hasMessages || isManuallyAdded || isAutoAdded || isOnline;
 
-            console.log(`User ${user.name} (${user.id}):`, {
-              hasMessages,
-              isManuallyAdded,
-              isAutoAdded,
-              isOnline,
-              shouldInclude,
-              chatHistoryLength: chatHistory.has(user.id)
-                ? chatHistory.get(user.id).length
-                : 0,
-            });
-
             return shouldInclude;
           }
         );
