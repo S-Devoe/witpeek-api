@@ -1260,16 +1260,25 @@
           fetchUserProfile(chatUserId).then((profile) => {
             let userName,
               phoneNumber,
+              imageUrl,
               isOnline = false;
 
             if (profile) {
               userName = profile.name;
               phoneNumber = profile.phoneNumber;
+              imageUrl = profile.imageUrl;
               isOnline = profile.isOnline;
             } else {
               // Create placeholder if not found
               userName = `User ${chatUserId.substring(0, 8)}`;
               phoneNumber = "Unknown";
+              imageUrl = null;
+            }
+
+            // Check if message has senderInfo and use it
+            if (message.senderInfo && fromUser !== currentUserId) {
+              userName = message.senderInfo.name || userName;
+              imageUrl = message.senderInfo.imageUrl || imageUrl;
             }
 
             // Add user to chat list
@@ -1279,7 +1288,7 @@
               lastSeen: new Date(),
               name: userName,
               phoneNumber: phoneNumber,
-              imageUrl: profile?.imageUrl || null,
+              imageUrl: imageUrl,
               isAutoAdded: true, // Flag to indicate this was auto-added from incoming message
               unreadCount: fromUser !== currentUserId ? 1 : 0, // Set unread count for incoming messages
               hasUnread: fromUser !== currentUserId,
@@ -1305,13 +1314,22 @@
             }
           });
         } else {
-          // User already exists, just add the message
+          // User already exists, update profile info if message has senderInfo
+          const user = onlineUsers.get(chatUserId);
+          if (message.senderInfo && fromUser !== currentUserId) {
+            if (message.senderInfo.name) {
+              user.name = message.senderInfo.name;
+            }
+            if (message.senderInfo.imageUrl) {
+              user.imageUrl = message.senderInfo.imageUrl;
+            }
+          }
+
           console.log("User exists, adding message to history...");
           addMessageToHistory(chatUserId, message, fromUser === currentUserId);
 
           // If this is an incoming message and not from current active chat, increment unread count
           if (fromUser !== currentUserId && currentChatUser !== chatUserId) {
-            const user = onlineUsers.get(chatUserId);
             if (user) {
               user.unreadCount = (user.unreadCount || 0) + 1;
               user.hasUnread = true;
@@ -2019,9 +2037,17 @@
           unreadBadge = `<div class="unread-badge">${displayCount}</div>`;
         }
 
+        // Create avatar with image or initials
+        let avatarContent;
+        if (user.imageUrl) {
+          avatarContent = `<img src="${user.imageUrl}" alt="${user.name}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
+        } else {
+          avatarContent = getInitials(user.name);
+        }
+
         chatItem.innerHTML = `
           <div class="chat-avatar">
-            ${getInitials(user.name)}
+            ${avatarContent}
             <div class="status-indicator ${statusClass}"></div>
           </div>
           <div class="chat-info">
@@ -2050,28 +2076,50 @@
         currentChatUser = userId;
         currentChatName = userName;
 
+        // Clear unread count for this user
+        const user = onlineUsers.get(userId);
+        if (user) {
+          user.unreadCount = 0;
+          user.hasUnread = false;
+        }
+
         // Send chat focus for new chat
-        sendChatFocus();
+        sendChatFocus(userId);
 
-        // Hide welcome screen and show chat
-        document.getElementById("welcome-screen").style.display = "none";
-        document.getElementById("chat-header").style.display = "flex";
-        document.getElementById("messages-container").style.display = "flex";
-        document.getElementById("typing-indicator-container").style.display =
-          "none"; // Will be shown when needed
-        document.getElementById("message-input-container").style.display =
-          "flex";
+        // Hide welcome screen and show chat elements with null checks
+        const welcomeScreen = document.getElementById("welcome-screen");
+        const chatHeader = document.getElementById("chat-header");
+        const messagesContainer = document.getElementById("messages-container");
+        const typingIndicatorContainer = document.getElementById(
+          "typing-indicator-container"
+        );
+        const messageInputContainer = document.getElementById(
+          "message-input-container"
+        );
+        const loadMoreContainer = document.getElementById(
+          "load-more-container"
+        );
 
-        // Show load more button
-        document.getElementById("load-more-container").style.display = "block";
+        if (welcomeScreen) welcomeScreen.style.display = "none";
+        if (chatHeader) chatHeader.style.display = "flex";
+        if (messagesContainer) messagesContainer.style.display = "flex";
+        if (typingIndicatorContainer)
+          typingIndicatorContainer.style.display = "none";
+        if (messageInputContainer) messageInputContainer.style.display = "flex";
+        if (loadMoreContainer) loadMoreContainer.style.display = "block";
+
+        // Update chat header FIRST, before updating chat list
+        updateChatHeader();
 
         // Update active chat in sidebar
         updateChatList();
 
-        // Update chat header
-        updateChatHeader();
+        // Clear messages container and display new chat messages
+        if (messagesContainer) {
+          messagesContainer.innerHTML = "";
+        }
 
-        // Display chat messages
+        // Display chat messages for the new chat
         displayChatHistory(userId);
 
         // Initialize pagination state for this chat if not exists
@@ -2082,18 +2130,17 @@
         // Auto-load initial history if no messages exist or only has the last message
         const messages = chatHistory.get(userId);
         if (!messages || messages.length <= 1) {
-          console.log("Loading full message history for chat:", userId);
           setTimeout(() => loadChatHistory(userId), 500); // Small delay to ensure connection
         }
-
-        // Don't automatically mark messages as read when opening chat
-        // Let user manually read them or mark as read when they actually scroll/interact
 
         // Add scroll listener for read receipts
         setupReadReceiptListeners();
 
         // Focus message input
-        document.getElementById("message-input").focus();
+        const messageInput = document.getElementById("message-input");
+        if (messageInput) {
+          messageInput.focus();
+        }
       }
 
       // Setup scroll and focus listeners for read receipts
@@ -2123,17 +2170,36 @@
       }
 
       function updateChatHeader() {
-        if (!currentChatUser) return;
+        if (!currentChatUser) {
+          return;
+        }
 
         const user = onlineUsers.get(currentChatUser);
-        if (!user) return;
+        if (!user) {
+          return;
+        }
 
-        document.getElementById("chat-header-avatar").textContent = getInitials(
-          user.name
-        );
-        document.getElementById("chat-header-name").textContent = user.name;
-
+        // Update chat header avatar with image or initials
+        const avatarElement = document.getElementById("chat-header-avatar");
+        const nameElement = document.getElementById("chat-header-name");
         const statusElement = document.getElementById("chat-header-status");
+
+        if (!avatarElement || !nameElement || !statusElement) {
+          return;
+        }
+
+        if (user.imageUrl) {
+          // Clear text content and add image
+          avatarElement.textContent = "";
+          avatarElement.innerHTML = `<img src="${user.imageUrl}" alt="${user.name}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
+        } else {
+          // Show initials if no image
+          avatarElement.innerHTML = "";
+          const initials = getInitials(user.name);
+          avatarElement.textContent = initials;
+        }
+
+        nameElement.textContent = user.name;
 
         // Always show normal status in header
         const statusText =
@@ -2719,8 +2785,20 @@
         console.log("Sending message:", message);
         ws.send(JSON.stringify(message));
 
-        // Don't add to local chat history - wait for server confirmation
-        // This prevents duplicate messages
+        // Add sent message to local chat history immediately for better UX
+        const sentMessage = {
+          id: `temp_${Date.now()}_${Math.random()}`,
+          from: currentUserId,
+          to: currentChatUser,
+          content: content,
+          timestamp: new Date().toISOString(),
+          chatType: isGroupChat ? "group" : "personal",
+          roomId: isGroupChat ? currentChatUser : null,
+        };
+
+        // Add to local history as sent message
+        addMessageToHistory(currentChatUser, sentMessage, true);
+        displayChatHistory(currentChatUser);
 
         // Clear input and enable send button
         input.value = "";

@@ -287,6 +287,9 @@ func (h *Hub) BroadcastToAll(message Message) {
 func (s *WSServer) SendToUserDistributed(userID ulid.ULID, message Message) {
 	log.Printf("DEBUG: SendToUserDistributed called - userID: %s, messageID: %s, from: %s", userID, message.ID, message.From)
 
+	// Enrich message with sender information before sending
+	s.enrichMessageWithSenderInfo(&message)
+
 	// Send locally first
 	s.Hub.SendToUser(userID, message)
 

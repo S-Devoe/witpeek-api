@@ -700,6 +700,9 @@ func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
 			}
 		}
 
+		// Enrich message with sender information
+		s.enrichMessageWithSenderInfo(&wsMessage)
+
 		// Send the message to the user (they are now online)
 		s.SendToUserDistributed(userID, wsMessage)
 	}
@@ -1007,6 +1010,9 @@ func (s *WSServer) convertGetChatMessagesRowToWS(dbMsg db.GetChatMessagesRow) Me
 		}
 	}
 
+	// Enrich message with sender information
+	s.enrichMessageWithSenderInfo(&wsMessage)
+
 	return wsMessage
 }
 
@@ -1036,6 +1042,9 @@ func (s *WSServer) convertGetFileMessagesRowToWS(dbMsg db.GetFileMessagesRow) Me
 			}
 		}
 	}
+
+	// Enrich message with sender information
+	s.enrichMessageWithSenderInfo(&wsMessage)
 
 	return wsMessage
 }
@@ -1076,6 +1085,9 @@ func (s *WSServer) convertGetUndeliveredMessagesRowToWS(dbMsg db.GetUndeliveredM
 			}
 		}
 	}
+
+	// Enrich message with sender information
+	s.enrichMessageWithSenderInfo(&wsMessage)
 
 	return wsMessage
 }
@@ -1228,4 +1240,32 @@ func (s *WSServer) getUsersWithActiveChats(userID ulid.ULID) []ulid.ULID {
 	}
 
 	return relatedUserIDs
+}
+
+// getSenderInfo fetches sender information for display in messages
+func (s *WSServer) getSenderInfo(senderID ulid.ULID) *SenderInfo {
+	// Get user by ID from database
+	user, err := s.Deps.Store.GetUserByIdOrEmailorFullPhoneNumber(context.Background(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
+		ID: senderID.String(),
+	})
+	if err != nil {
+		log.Printf("Failed to get sender info for user %s: %v", senderID, err)
+		return nil
+	}
+
+	// Convert to SenderInfo
+	senderInfo := &SenderInfo{
+		ID:       user.ID,
+		Name:     helpers.PGTextToStringOrNil(user.Name),
+		ImageUrl: helpers.PGTextToStringOrNil(user.ImageUrl),
+	}
+
+	return senderInfo
+}
+
+// enrichMessageWithSenderInfo adds sender information to a message
+func (s *WSServer) enrichMessageWithSenderInfo(message *Message) {
+	if message.SenderInfo == nil {
+		message.SenderInfo = s.getSenderInfo(message.From)
+	}
 }
