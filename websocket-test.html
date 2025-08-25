@@ -1023,8 +1023,46 @@
         console.log("Received message:", message);
 
         // Handle both old format (message.type) and new format (message.event)
-        const eventType = message.event || message.type;
-        const messageData = message.data || message;
+        let eventType = message.event || message.type;
+        let messageData = message.data || message;
+
+        // Handle Go server message format - map message types to events
+        if (message.type && !message.event) {
+          switch (message.type) {
+            case "typing_start":
+              eventType = "typing_start";
+              messageData = message;
+              break;
+            case "typing_stop":
+              eventType = "typing_stop";
+              messageData = message;
+              break;
+            case "chat":
+              eventType = "chat_message";
+              messageData = message;
+              break;
+            case "file":
+              eventType = "file_message";
+              messageData = message;
+              break;
+            case "user_online":
+              eventType = "user_online";
+              messageData = message;
+              break;
+            case "user_offline":
+              eventType = "user_offline";
+              messageData = message;
+              break;
+            case "error":
+              eventType = "error";
+              messageData = message;
+              break;
+            default:
+              console.log("Unknown message type:", message.type);
+              eventType = message.type;
+              messageData = message;
+          }
+        }
 
         console.log("Processing event:", eventType, "with data:", messageData);
 
@@ -1038,17 +1076,21 @@
             handleUserStatusChange(messageData.from, false);
             break;
           case "chat_message":
+          case "chat":
             console.log("Chat message received:", messageData);
             handleChatMessage(messageData);
             break;
           case "file_message":
+          case "file":
             handleFileMessage(messageData);
             break;
           case "typing_start":
-            handleTypingIndicator(messageData, true);
+            console.log("Processing typing_start event");
+            handleTypingStart(messageData);
             break;
           case "typing_stop":
-            handleTypingIndicator(messageData, false);
+            console.log("Processing typing_stop event");
+            handleTypingStop(messageData);
             break;
           case "message_status":
             handleMessageStatusUpdate(messageData);
@@ -1143,6 +1185,75 @@
         // Update current chat header if this is the active user
         if (currentChatUser === userId) {
           updateChatHeader();
+        }
+      }
+
+      function handleTypingStart(message) {
+        console.log("Received typing start:", message);
+        console.log("Full message object:", JSON.stringify(message, null, 2));
+        const fromUser = message.from;
+        const roomId = message.roomId; // Use roomId instead of to
+        const currentUserId = getCurrentUserId();
+
+        console.log("Typing start check:", {
+          fromUser,
+          roomId,
+          currentUserId,
+          isCurrentChat: currentChatUser === fromUser,
+          currentChatUser: currentChatUser,
+        });
+
+        // For personal chats, roomId should be the user ID of the other person
+        // Only show typing indicator if this is from the user we're chatting with
+        if (currentChatUser === fromUser) {
+          console.log("Adding typing user to map for:", fromUser);
+          typingUsers.set(fromUser, {
+            timestamp: new Date(),
+            timeout: setTimeout(() => {
+              console.log("Auto-clearing typing indicator for:", fromUser);
+              typingUsers.delete(fromUser);
+              if (currentChatUser === fromUser) {
+                updateTypingIndicator();
+              }
+            }, 3000), // Auto-clear after 3 seconds
+          });
+
+          console.log("Showing typing indicator for current chat");
+          console.log(
+            "typingUsers map now contains:",
+            Array.from(typingUsers.keys())
+          );
+          updateTypingIndicator();
+        } else {
+          console.log("Not showing typing indicator - different chat user");
+        }
+      }
+
+      function handleTypingStop(message) {
+        console.log("Received typing stop:", message);
+        console.log("Full message object:", JSON.stringify(message, null, 2));
+        const fromUser = message.from;
+
+        console.log("Checking if user is in typing map:", {
+          fromUser,
+          hasTypingUser: typingUsers.has(fromUser),
+          typingUsersKeys: Array.from(typingUsers.keys()),
+        });
+
+        if (typingUsers.has(fromUser)) {
+          const typingData = typingUsers.get(fromUser);
+          if (typingData.timeout) {
+            clearTimeout(typingData.timeout);
+          }
+          typingUsers.delete(fromUser);
+
+          // Update typing indicator if this is the current active chat
+          if (currentChatUser === fromUser) {
+            console.log("Clearing typing indicator for current chat");
+            updateTypingIndicator();
+          }
+        } else {
+          console.log("User not found in typing map, cannot clear");
         }
       }
 
@@ -2212,22 +2323,33 @@
           hasTypingUsers: typingUsers.size > 0,
           typingUsersArray: Array.from(typingUsers.keys()),
           isUserTyping: typingUsers.has(currentChatUser),
+          containerExists: !!typingContainer,
         });
 
+        if (!typingContainer) {
+          console.error("Typing indicator container not found!");
+          return;
+        }
+
         if (!currentChatUser) {
+          console.log("No current chat user, hiding typing indicator");
           typingContainer.style.display = "none";
           return;
         }
 
         const user = onlineUsers.get(currentChatUser);
         if (!user) {
+          console.log("User not found in onlineUsers, hiding typing indicator");
           typingContainer.style.display = "none";
           return;
         }
 
         // Check if user is typing
         if (typingUsers.has(currentChatUser)) {
-          console.log("Showing typing indicator for:", user.name);
+          console.log(
+            "User is typing! Showing typing indicator for:",
+            user.name
+          );
           typingContainer.style.display = "flex";
           typingContainer.innerHTML = `
             <div class="bottom-typing-indicator">
@@ -2239,8 +2361,12 @@
               </div>
             </div>
           `;
+          console.log(
+            "Typing indicator content set, container display:",
+            typingContainer.style.display
+          );
         } else {
-          console.log("Hiding typing indicator");
+          console.log("User not typing, hiding typing indicator");
           typingContainer.style.display = "none";
         }
       }
