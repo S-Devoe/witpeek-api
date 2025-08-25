@@ -112,7 +112,10 @@ func (h *Hub) HandleMessage(message Message, sender *Client) {
 		// Handle typing indicators
 		if message.RoomID != nil {
 			isTyping := message.Type == MessageTypeTypingStart
+			log.Printf("Hub: Processing typing indicator - from: %s, chatID: %s, isTyping: %v", sender.UserID, *message.RoomID, isTyping)
 			h.wsServer.HandleTypingIndicator(sender.UserID, *message.RoomID, isTyping)
+		} else {
+			log.Printf("Hub: Typing indicator missing roomID from user %s", sender.UserID)
 		}
 	case MessageTypeGetMessages:
 		// Handle pagination requests for messages

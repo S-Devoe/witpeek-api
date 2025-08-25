@@ -134,8 +134,8 @@ func (c *Client) readPump(hub HubInterface) {
 					// Set the read receipt data in Metadata
 					message.Metadata = readReceipt
 				} else {
-					// For other message types, handle chatId and lastReadMessageId as before
-					if chatId, ok := data["chatId"].(string); ok {
+					// For other message types, handle chatId as roomId if roomId wasn't already set
+					if chatId, ok := data["chatId"].(string); ok && message.RoomID == nil {
 						message.RoomID = &chatId
 					}
 					if lastReadMessageId, ok := data["lastReadMessageId"].(string); ok {
@@ -207,7 +207,15 @@ func (c *Client) writePump() {
 		case message, ok := <-c.send:
 			if !ok {
 				// The hub closed the channel, so we close the connection
-				c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				if c.conn != nil {
+					c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				}
+				return
+			}
+
+			// Check if connection is still valid before sending message
+			if c.conn == nil {
+				log.Printf("writePump: connection is nil, cannot send message")
 				return
 			}
 
@@ -226,6 +234,12 @@ func (c *Client) writePump() {
 			}
 
 		case <-ticker.C:
+			// Check if connection is still valid before sending ping
+			if c.conn == nil {
+				log.Printf("writePump: connection is nil, stopping")
+				return
+			}
+
 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				log.Printf("writePump ping error: %v", err)

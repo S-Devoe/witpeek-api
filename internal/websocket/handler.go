@@ -749,10 +749,44 @@ func (s *WSServer) notifyMessageStatusUpdate(userID ulid.ULID, chatID, status st
 
 // HandleTypingIndicator handles typing indicator messages
 func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID string, isTyping bool) {
-	// Get chat participants
-	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID)
+	log.Printf("HandleTypingIndicator: from %s, chatID: %s, isTyping: %v", fromUserID, chatID, isTyping)
+
+	// First check if this is a group chat by getting chat info
+	chat, err := s.Deps.Store.GetChatByID(context.Background(), chatID)
 	if err != nil {
-		log.Printf("Failed to get chat participants for typing indicator: %v", err)
+
+		s.handlePersonalChatTypingIndicator(fromUserID, chatID, isTyping)
+		return
+	}
+
+	// Handle based on chat type
+	if chat.Type == "personal" {
+		// For personal chats, get participants from chat_participants table
+		participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID)
+		if err != nil {
+			log.Printf("Failed to get personal chat participants for typing indicator: %v", err)
+			return
+		}
+		log.Printf("Found %d participants for personal chat typing indicator in chat %s", len(participants), chatID)
+		s.sendTypingIndicatorToParticipants(fromUserID, chatID, isTyping, participants)
+	} else {
+		// For group chats, get participants from chat_participants table
+		participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID)
+		if err != nil {
+			log.Printf("Failed to get group chat participants for typing indicator: %v", err)
+			return
+		}
+		log.Printf("Found %d participants for group chat typing indicator in chat %s", len(participants), chatID)
+		s.sendTypingIndicatorToParticipants(fromUserID, chatID, isTyping, participants)
+	}
+}
+
+// handlePersonalChatTypingIndicator handles typing indicators for personal chats where chatID might be the other user's ID
+func (s *WSServer) handlePersonalChatTypingIndicator(fromUserID ulid.ULID, chatID string, isTyping bool) {
+	// Try to parse chatID as a user ID (common pattern for personal chats)
+	toUserID, err := ulid.Parse(chatID)
+	if err != nil {
+		log.Printf("ChatID %s is not a valid user ID for personal chat typing indicator", chatID)
 		return
 	}
 
@@ -767,6 +801,29 @@ func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID string, is
 	typingMessage := Message{
 		Type:      msgType,
 		From:      fromUserID,
+		RoomID:    &chatID, // Include chatID in the message
+		Timestamp: time.Now(),
+	}
+	typingMsgID, _ := ulid.New(ulid.Now(), nil)
+	typingMessage.ID = typingMsgID
+
+	s.SendToUserDistributed(toUserID, typingMessage)
+}
+
+// sendTypingIndicatorToParticipants sends typing indicator to all participants except sender
+func (s *WSServer) sendTypingIndicatorToParticipants(fromUserID ulid.ULID, chatID string, isTyping bool, participants []db.GetChatParticipantsRow) {
+	// Create typing indicator message
+	var msgType MessageType
+	if isTyping {
+		msgType = MessageTypeTypingStart
+	} else {
+		msgType = MessageTypeTypingStop
+	}
+
+	typingMessage := Message{
+		Type:      msgType,
+		From:      fromUserID,
+		RoomID:    &chatID, // Include chatID in the message
 		Timestamp: time.Now(),
 	}
 	typingMsgID, _ := ulid.New(ulid.Now(), nil)
@@ -777,6 +834,7 @@ func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID string, is
 		if participant.UserID != fromUserID.String() {
 			participantID, err := ulid.Parse(participant.UserID)
 			if err == nil {
+				log.Printf("Sending typing indicator to participant %s", participantID)
 				s.SendToUserDistributed(participantID, typingMessage)
 			}
 		}
