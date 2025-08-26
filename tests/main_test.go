@@ -12,6 +12,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"github.com/witpeek/config"
 	"github.com/witpeek/helpers"
@@ -84,6 +85,9 @@ func TestMain(m *testing.M) {
 		TwilioAccountSID:  getEnvOrDefault("TWILIO_ACCOUNT_SID", "test_sid"),
 		TwilioAuthToken:   getEnvOrDefault("TWILIO_AUTH_TOKEN", "test_token"),
 		TwilioPhoneNumber: getEnvOrDefault("TWILIO_PHONE_NUMBER", "+1234567890"),
+		RedisAddress:      getEnvOrDefault("REDIS_ADDRESS", "localhost:6379"),
+		RedisPassword:     getEnvOrDefault("REDIS_PASSWORD", ""),
+		RedisUsername:     getEnvOrDefault("REDIS_USERNAME", ""),
 	}
 
 	// Create database connection pool
@@ -122,14 +126,28 @@ func TestMain(m *testing.M) {
 		log.Fatal("cannot create cloudinary client: ", err)
 	}
 
+	// Initialize Redis client for tests (use a mock or test Redis instance)
+	redisClient := redis.NewClient(&redis.Options{
+		Addr:     cfg.RedisAddress,
+		Password: cfg.RedisPassword,
+		Username: cfg.RedisUsername,
+		DB:       1, // use test DB (different from production)
+	})
+
+	// Test Redis connection (non-fatal for tests, just log if fails)
+	if err := redisClient.Ping(context.Background()).Err(); err != nil {
+		log.Printf("Warning: Redis connection failed, tests may fail if Redis operations are required: %v", err)
+	}
+
 	testDeps = &deps.Dependencies{
-		App:        app,
-		Store:      store,
-		Config:     cfg,
-		Logger:     logger,
-		TokenMaker: tokenMaker,
-		Twilio:     twilioClient,
-		Cloudinary: cloudinaryClient,
+		App:         app,
+		Store:       store,
+		Config:      cfg,
+		Logger:      logger,
+		TokenMaker:  tokenMaker,
+		Twilio:      twilioClient,
+		Cloudinary:  cloudinaryClient,
+		RedisClient: redisClient,
 	}
 
 	// Set up routes
