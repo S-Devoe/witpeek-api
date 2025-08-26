@@ -2874,6 +2874,14 @@
 
         const currentUserId = getCurrentUserId();
 
+        // Get the chat ID from the user (if available)
+        const user = onlineUsers.get(currentChatUser);
+        let chatId = currentChatUser; // Fallback to userId if no chatId available
+
+        if (user && user.chatId) {
+          chatId = user.chatId;
+        }
+
         // Determine if this is a group chat based on currentChatUser
         // For now, assume all chats are personal unless currentChatUser starts with a room pattern
         const isGroupChat =
@@ -2886,6 +2894,7 @@
             chatType: isGroupChat ? "group" : "personal",
             content: content,
             from: currentUserId,
+            chatId: chatId, // Include chatId in the data
             timestamp: new Date().toISOString(),
           },
         };
@@ -2982,6 +2991,10 @@
             chatType: "personal",
             to: currentChatUser,
             from: getCurrentUserId(),
+            chatId: (() => {
+              const user = onlineUsers.get(currentChatUser);
+              return user && user.chatId ? user.chatId : currentChatUser;
+            })(),
             timestamp: new Date().toISOString(),
             content: `📎 ${
               mockCloudinaryResponse.original_filename || file.name

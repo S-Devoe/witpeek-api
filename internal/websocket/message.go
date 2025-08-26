@@ -67,9 +67,10 @@ type Message struct {
 	From       ulid.ULID       `json:"from"`
 	SenderInfo *SenderInfo     `json:"senderInfo,omitempty"` // Sender's display information
 	To         *ulid.ULID      `json:"to,omitempty"`         // For personal chats
-	RoomID     *string         `json:"roomId,omitempty"`     // For group chats
-	Timestamp  time.Time       `json:"timestamp"`
-	Metadata   interface{}     `json:"metadata,omitempty"` // For extra data like typing indicators
+	// RoomID     *string         `json:"roomId,omitempty"`     // For group chats
+	ChatID    ulid.ULID   `json:"chatId,omitempty"` // For personal chats, can also be in roomId for groups
+	Timestamp time.Time   `json:"timestamp"`
+	Metadata  interface{} `json:"metadata,omitempty"` // For extra data like typing indicators
 }
 
 // Room represents a chat room for group chats

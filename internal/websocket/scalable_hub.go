@@ -633,18 +633,26 @@ func (h *ScalableHub) HandleMessage(message Message, sender *Client) {
 func (h *ScalableHub) processMessage(message Message, sender *Client) {
 	switch message.Type {
 	case MessageTypeChatFocus:
-		if message.RoomID != nil {
-			sender.activeChat = *message.RoomID
+		// check if ChatId is a valid ulid
+		if _, err := ulid.Parse(message.ChatID.String()); err != nil {
+			log.Printf("ScalableHub: Invalid ChatID in ChatFocus message: %s", message.ChatID)
+			return
 		}
+		sender.activeChat = message.ChatID.String()
+
 	case MessageTypeChatBlur:
 		sender.activeChat = ""
 	case MessageTypeReadReceipt:
 		h.handleReadReceipt(message, sender)
 	case MessageTypeTypingStart, MessageTypeTypingStop:
-		if message.RoomID != nil {
-			isTyping := message.Type == MessageTypeTypingStart
-			h.wsServer.HandleTypingIndicator(sender.UserID, *message.RoomID, isTyping)
+		if _, err := ulid.Parse(message.ChatID.String()); err != nil {
+			log.Printf("ScalableHub: Invalid ChatID in TypingIndicator message: %s", message.ChatID)
+			return
 		}
+
+		isTyping := message.Type == MessageTypeTypingStart
+		h.wsServer.HandleTypingIndicator(sender.UserID, message.ChatID, isTyping)
+
 	case MessageTypeGetMessages:
 		if message.Metadata != nil {
 			if request, ok := message.Metadata.(GetMessagesRequest); ok {
@@ -669,9 +677,9 @@ func (h *ScalableHub) handlePersonalMessage(message Message, sender *Client) {
 
 	var err error
 	if message.Type == MessageTypeFile && message.File != nil {
-		err = h.wsServer.SendPersonalFileMessageWithID(message.ID, sender.UserID, *message.To, *message.File, message.Content)
+		err = h.wsServer.SendPersonalFileMessageWithID(message.ID, message.ChatID, sender.UserID, *message.To, *message.File, message.Content)
 	} else {
-		err = h.wsServer.SendPersonalMessageWithID(message.ID, sender.UserID, *message.To, message.Content)
+		err = h.wsServer.SendPersonalMessageWithID(message.ID, message.ChatID, sender.UserID, *message.To, message.Content)
 	}
 
 	if err != nil {
@@ -689,15 +697,16 @@ func (h *ScalableHub) handlePersonalMessage(message Message, sender *Client) {
 
 // handleGroupMessage handles group chat messages
 func (h *ScalableHub) handleGroupMessage(message Message, sender *Client) {
-	if message.RoomID == nil {
+	if _, err := ulid.Parse(message.ChatID.String()); err != nil {
+		log.Printf("ScalableHub: Invalid ChatID in group message: %s", message.ChatID)
 		return
 	}
 
 	var err error
 	if message.Type == MessageTypeFile && message.File != nil {
-		err = h.wsServer.SendGroupFileMessage(sender.UserID, *message.RoomID, *message.File, message.Content)
+		err = h.wsServer.SendGroupFileMessage(sender.UserID, message.ChatID, *message.File, message.Content)
 	} else {
-		err = h.wsServer.SendGroupMessage(sender.UserID, *message.RoomID, message.Content)
+		err = h.wsServer.SendGroupMessage(sender.UserID, message.ChatID, message.Content)
 	}
 
 	if err != nil {
@@ -732,10 +741,7 @@ func (h *ScalableHub) handleReadReceipt(message Message, sender *Client) {
 		}
 	}
 
-	// Fallback to old format for backward compatibility
-	if chatID == "" && message.RoomID != nil {
-		chatID = *message.RoomID
-	}
+	// Fallback to using Content field if lastReadMessageID is missing
 	if lastReadMessageID == "" && message.Content != "" {
 		lastReadMessageID = message.Content
 	}

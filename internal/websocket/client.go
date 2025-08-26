@@ -118,8 +118,15 @@ func (c *Client) readPump(hub HubInterface) {
 				if chatType, ok := data["chatType"].(string); ok {
 					message.ChatType = ChatType(chatType)
 				}
-				if roomId, ok := data["roomId"].(string); ok {
-					message.RoomID = &roomId
+				// if roomId, ok := data["roomId"].(string); ok {
+				// 	message.RoomID = &roomId
+				// }
+
+				if chatId, ok := data["chatId"].(string); ok {
+					ulid, err := ulid.Parse(chatId)
+					if err == nil {
+						message.ChatID = ulid
+					}
 				}
 
 				// Handle read receipt specific data - store in Metadata for proper processing
@@ -135,8 +142,12 @@ func (c *Client) readPump(hub HubInterface) {
 					message.Metadata = readReceipt
 				} else {
 					// For other message types, handle chatId as roomId if roomId wasn't already set
-					if chatId, ok := data["chatId"].(string); ok && message.RoomID == nil {
-						message.RoomID = &chatId
+					if chatId, ok := data["chatId"].(string); ok {
+						// message.RoomID = &chatId
+						ulid, err := ulid.Parse(chatId)
+						if err == nil {
+							message.ChatID = ulid
+						}
 					}
 					if lastReadMessageId, ok := data["lastReadMessageId"].(string); ok {
 						message.Content = lastReadMessageId

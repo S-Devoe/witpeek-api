@@ -92,10 +92,10 @@ func (h *Hub) HandleMessage(message Message, sender *Client) {
 	switch message.Type {
 	case MessageTypeChatFocus:
 		// Handle user focusing on a chat
-		if message.RoomID != nil {
-			sender.activeChat = *message.RoomID
-			// Read receipts are now handled automatically by the frontend
-		}
+
+		sender.activeChat = message.ChatID.String()
+		// Read receipts are now handled automatically by the frontend
+
 	case MessageTypeChatBlur:
 		// Handle user leaving/unfocusing a chat
 		sender.activeChat = ""
@@ -110,13 +110,11 @@ func (h *Hub) HandleMessage(message Message, sender *Client) {
 		// Read receipts are now handled automatically by the frontend
 	case MessageTypeTypingStart, MessageTypeTypingStop:
 		// Handle typing indicators
-		if message.RoomID != nil {
-			isTyping := message.Type == MessageTypeTypingStart
-			log.Printf("Hub: Processing typing indicator - from: %s, chatID: %s, isTyping: %v", sender.UserID, *message.RoomID, isTyping)
-			h.wsServer.HandleTypingIndicator(sender.UserID, *message.RoomID, isTyping)
-		} else {
-			log.Printf("Hub: Typing indicator missing roomID from user %s", sender.UserID)
-		}
+
+		isTyping := message.Type == MessageTypeTypingStart
+		log.Printf("Hub: Processing typing indicator - from: %s, chatID: %s, isTyping: %v", sender.UserID, message.ChatID, isTyping)
+		h.wsServer.HandleTypingIndicator(sender.UserID, message.ChatID, isTyping)
+
 	case MessageTypeGetMessages:
 		// Handle pagination requests for messages
 		if message.Metadata != nil {
@@ -168,9 +166,9 @@ func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
 	// Use WSServer to send the message (which handles database saving)
 	var err error
 	if message.Type == MessageTypeFile && message.File != nil {
-		err = h.wsServer.SendPersonalFileMessageWithID(message.ID, sender.UserID, *message.To, *message.File, message.Content)
+		err = h.wsServer.SendPersonalFileMessageWithID(message.ID, message.ChatID, sender.UserID, *message.To, *message.File, message.Content)
 	} else {
-		err = h.wsServer.SendPersonalMessageWithID(message.ID, sender.UserID, *message.To, message.Content)
+		err = h.wsServer.SendPersonalMessageWithID(message.ID, message.ChatID, sender.UserID, *message.To, message.Content)
 	}
 
 	if err != nil {
@@ -191,12 +189,14 @@ func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
 
 // handleGroupMessage handles group chat messages with database integration
 func (h *Hub) handleGroupMessage(message Message, sender *Client) {
-	if message.RoomID == nil {
-		return // Group messages must have a room ID
+	//verify the chat ID is a valid ulid
+	if _, err := ulid.Parse(message.ChatID.String()); err != nil {
+		log.Printf("Hub: Invalid chat ID format - from: %s, chatID: %s, error: %v", sender.UserID, message.ChatID, err)
+		return
 	}
 
 	h.mu.RLock()
-	room, exists := h.rooms[*message.RoomID]
+	room, exists := h.rooms[message.ChatID.String()]
 	h.mu.RUnlock()
 
 	if !exists {
@@ -211,9 +211,9 @@ func (h *Hub) handleGroupMessage(message Message, sender *Client) {
 	// Use WSServer to send the group message (which handles database saving)
 	var err error
 	if message.Type == MessageTypeFile && message.File != nil {
-		err = h.wsServer.SendGroupFileMessage(sender.UserID, *message.RoomID, *message.File, message.Content)
+		err = h.wsServer.SendGroupFileMessage(sender.UserID, message.ChatID, *message.File, message.Content)
 	} else {
-		err = h.wsServer.SendGroupMessage(sender.UserID, *message.RoomID, message.Content)
+		err = h.wsServer.SendGroupMessage(sender.UserID, message.ChatID, message.Content)
 	}
 
 	if err != nil {

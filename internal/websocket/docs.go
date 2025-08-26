@@ -19,9 +19,9 @@ import "github.com/gofiber/fiber/v2"
 // @Description   "data": { ... }
 // @Description }
 // @Description ```
-// @Description ## Incoming Messages (Client -> Server)
+// @Description ## Outgoing Messages (Client\ -> Server)
 // @Description
-// @Description ### 1. Chat Message (Personal)
+// @Description ### 1. Send Chat Message
 // @Description ```json
 // @Description {
 // @Description   "event": "chat_message",
