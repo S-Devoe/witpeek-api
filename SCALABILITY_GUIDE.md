@@ -255,7 +255,7 @@ sequenceDiagram
     SH->>R: Publish for distributed delivery
   else Group Message
     SH->>DB: Save group message
-    SH->>SH: SendToRoomOptimized(roomID)
+    SH->>SH: SendToRoomOptimized(chatID)
     SH->>R: Publish for distributed delivery
   end
 
@@ -341,7 +341,7 @@ From `internal/websocket/message.go`:
   "event": "chat_message",
   "data": {
     "chatType": "group",
-    "roomId": "<room_id>",
+    "chatID": "<room_id>",
     "content": "Hello everyone"
   }
 }

@@ -2709,7 +2709,7 @@
             data: {
               chatType: "personal",
               to: currentChatUser,
-              roomId: currentChatUser, // Use as room ID for typing indicators
+              chatId: currentChatUser, // Use as room ID for typing indicators
               from: getCurrentUserId(),
               timestamp: new Date().toISOString(),
             },
@@ -2755,7 +2755,7 @@
           data: {
             chatType: "personal",
             to: currentChatUser,
-            roomId: currentChatUser, // Use as room ID for typing indicators
+            chatId: currentChatUser, // Use as room ID for typing indicators
             from: getCurrentUserId(),
             timestamp: new Date().toISOString(),
           },
@@ -2968,20 +2968,15 @@
             /\.[^/.]+$/,
             ""
           )}`,
-          width: file.type.startsWith("image/") ? 800 : null,
-          height: file.type.startsWith("image/") ? 600 : null,
-          format: file.name.split(".").pop()?.toLowerCase() || "bin",
-          resource_type: file.type.startsWith("image/")
-            ? "image"
-            : file.type.startsWith("video/")
-            ? "video"
-            : "raw",
+          width: 600,
+          height: 920,
+          format: "jpg",
+          resource_type: image,
           created_at: new Date().toISOString(),
           bytes: file.size,
-          secure_url: `https://res.cloudinary.com/deverzv03/image/upload/v${Date.now()}/uploads/${
-            file.name
-          }`,
-          original_filename: file.name.replace(/\.[^/.]+$/, ""),
+          secure_url:
+            "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+          original_filename: "handsome_man",
         };
 
         // Send file message with only relevant properties

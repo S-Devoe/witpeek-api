@@ -645,6 +645,9 @@ func (h *ScalableHub) processMessage(message Message, sender *Client) {
 	case MessageTypeReadReceipt:
 		h.handleReadReceipt(message, sender)
 	case MessageTypeTypingStart, MessageTypeTypingStop:
+		log.Printf("ScalableHub: Handling typing indicator for user %s in chat %s", sender.UserID, message.ChatID)
+
+		// Validate ChatID
 		if _, err := ulid.Parse(message.ChatID.String()); err != nil {
 			log.Printf("ScalableHub: Invalid ChatID in TypingIndicator message: %s", message.ChatID)
 			return
