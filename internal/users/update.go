@@ -56,7 +56,14 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 
 	profileCacheKey := redis.UserProfileKey(updatedUser.ID)
 
-	_ = h.Deps.RedisClient.Del(goCtx, profileCacheKey).Err()
+	err = h.Deps.RedisClient.Del(goCtx, profileCacheKey).Err()
+
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "Error deleting user profile cache",
+		})
+	}
 
 	return responses.OKResponse(ctx, &UserResponseWithLocation{
 		ID:                    updatedUser.ID,
