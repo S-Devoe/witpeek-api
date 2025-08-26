@@ -29,13 +29,13 @@ type HubInterface interface {
 
     // Message delivery
     SendToUser(userID ulid.ULID, message Message)
-    SendToRoom(roomID string, message Message)
+    SendToRoom(chatID string, message Message)
     BroadcastToAll(message Message)
 
     // Room management
-    CreateRoom(roomID, name string, createdBy ulid.ULID, members []ulid.ULID) *Room
-    JoinRoom(roomID string, userID ulid.ULID) error
-    LeaveRoom(roomID string, userID ulid.ULID) error
+    CreateRoom(chatID, name string, createdBy ulid.ULID, members []ulid.ULID) *Room
+    JoinRoom(chatID string, userID ulid.ULID) error
+    LeaveRoom(chatID string, userID ulid.ULID) error
 
     // User status tracking
     IsUserOnline(userID ulid.ULID) bool
@@ -502,7 +502,7 @@ Typing:
 ## 5) Fanout APIs in Hub
 
 - `SendToUser(userID, msg)` — sends to all connections for a user.
-- `SendToRoom(roomID, msg)` — iterates room member IDs and calls `SendToUser`.
+- `SendToRoom(chatID, msg)` — iterates room member IDs and calls `SendToUser`.
 - `BroadcastToAll(msg)` — fanout to every connected client.
 
 Distributed helpers in `WSServer` mirror these with Redis publish:
