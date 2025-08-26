@@ -2,6 +2,7 @@ package router
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/gofiber/contrib/websocket"
 	"github.com/gofiber/fiber/v2"
@@ -62,10 +63,30 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 }
 
 // setupWebSocketRoutes configures WebSocket chat system routes
+// setupWebSocketRoutes configures WebSocket chat system routes with scalable architecture
 func setupWebSocketRoutes(appDeps *deps.Dependencies) {
-	// Create and start the WebSocket hub
-	hub := ws.NewHub()
-	go hub.Run()
+	// Create and start the ScalableHub with optimal settings for 100K users
+	shardCount := 64  // Increase shards for 100K users (64 shards = ~1,562 users per shard)
+	workerCount := 16 // Increase workers based on server CPU cores
+	nodeID := fmt.Sprintf("node-%d", time.Now().Unix())
+
+	// Use ScalableHub for high concurrency
+	var hub ws.HubInterface
+	if appDeps.RedisClient != nil {
+		// Use ScalableHub with Redis for distributed setup
+		scalableHub := ws.NewScalableHub(shardCount, workerCount, appDeps.RedisClient, nodeID)
+		go scalableHub.Run() // Start the scalable hub
+		hub = scalableHub
+
+		// Start distributed WebSocket manager for cross-server communication
+		distManager := ws.NewDistributedWSManager(nodeID, appDeps.RedisClient, scalableHub)
+		go distManager.Start()
+	} else {
+		// Fallback to regular Hub if no Redis
+		regularHub := ws.NewHub()
+		go regularHub.Run()
+		hub = regularHub
+	}
 
 	wsServer := ws.NewWSServer(hub, appDeps)
 
@@ -74,7 +95,7 @@ func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 
 	// Start Redis subscriber for offline message delivery (if Redis is available)
 	if appDeps.RedisClient != nil {
-		go ws.StartRedisSubscriber(hub, appDeps.RedisClient)
+		go ws.StartRedisSubscriber(hub, appDeps.RedisClient, wsServer.ServerID)
 	}
 
 	// Add WebSocket upgrade middleware check

@@ -3,7 +3,6 @@ package ws
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -19,15 +18,20 @@ import (
 
 type WSServer struct {
 	Deps                      *deps.Dependencies
-	Hub                       *Hub
+	Hub                       HubInterface // Changed from *Hub to HubInterface
 	BatchReadReceiptProcessor *BatchedReadReceiptProcessor
+	ServerID                  string // Unique server ID to prevent Redis echo
 }
 
-func NewWSServer(h *Hub, deps *deps.Dependencies) *WSServer {
+func NewWSServer(h HubInterface, deps *deps.Dependencies) *WSServer {
+	// Generate unique server ID
+	serverID, _ := helpers.GenerateULID()
+
 	server := &WSServer{
 		Hub:                       h,
 		Deps:                      deps,
 		BatchReadReceiptProcessor: NewBatchedReadReceiptProcessor(deps),
+		ServerID:                  serverID.String(),
 	}
 	// Set the server reference in the hub for message handling
 	h.SetWSServer(server)
@@ -45,7 +49,6 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 			return
 		}
 
-		log.Printf("Verifying token for WebSocket connection")
 		payload, err := s.Deps.TokenMaker.VerifyToken(tokenStr)
 		if err != nil {
 			log.Printf("Token verification failed: %v", err)
@@ -60,19 +63,16 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 			return
 		}
 
-		log.Printf("WebSocket connection authenticated for user: %s", userID)
-
 		// Create new client
 		client := NewClient(userID, s.Hub, c)
 
-		// Register client with hub
-		s.Hub.register <- client
+		// Register client with hub using interface method
+		s.Hub.RegisterClient(client)
 
 		// Notify that user is online
 		s.NotifyUserOnline(userID)
 
 		// Deliver any offline messages from database
-		log.Printf("Attempting to deliver undelivered messages for user: %s", userID)
 		s.deliverUndeliveredMessagesFromDB(userID)
 
 		// Start pumps in separate goroutines
@@ -87,25 +87,35 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 // Example usage functions
 
 // SendPersonalMessage sends a direct message between two users and saves to database
-func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content string) error {
-	// Generate message ID
-	messageID, err := helpers.GenerateULID()
-	if err != nil {
-		log.Printf("Failed to generate message ID: %v", err)
-		return err
+func (s *WSServer) SendPersonalMessage(chatID, fromUserID, toUserID ulid.ULID, content string) error {
+	return s.SendPersonalMessageWithID(ulid.ULID{}, chatID, fromUserID, toUserID, content)
+}
+
+// SendPersonalMessageWithID sends a direct message with a specific ID (for WebSocket messages)
+func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, chatID, fromUserID, toUserID ulid.ULID, content string) error {
+
+	// Generate message ID if not provided
+	if messageID.String() == "00000000000000000000000000" {
+		var err error
+		messageID, err = helpers.GenerateULID()
+		if err != nil {
+			log.Printf("Failed to generate message ID: %v", err)
+			return err
+		}
 	}
 
+	log.Printf("Sending personal message %s in chat %s", messageID, chatID)
 	// Find or create personal chat between users
-	chatID, err := s.findOrCreatePersonalChat(fromUserID, toUserID)
-	if err != nil {
-		log.Printf("Failed to find/create personal chat: %v", err)
-		return err
-	}
+	// chatID, err := s.findOrCreatePersonalChat(fromUserID, toUserID)
+	// if err != nil {
+	// 	log.Printf("Failed to find/create personal chat: %v", err)
+	// 	return err
+	// }
 
 	// Save message to database
 	dbMessage, err := s.saveMessageToDB(db.CreateMessageParams{
 		ID:          messageID.String(),
-		ChatID:      chatID,
+		ChatID:      chatID.String(),
 		SenderID:    fromUserID.String(),
 		Content:     pgtype.Text{String: content, Valid: true},
 		MessageType: db.MTypeText,
@@ -135,7 +145,7 @@ func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content s
 		s.SendToUserDistributed(toUserID, message)
 
 		// Check if user is actively viewing this chat
-		isActivelyViewing := s.Hub.IsUserActivelyViewingChat(toUserID, chatID)
+		isActivelyViewing := s.Hub.IsUserActivelyViewingChat(toUserID, chatID.String())
 
 		if isActivelyViewing {
 			// Auto-mark as read since user is viewing the chat
@@ -146,7 +156,6 @@ func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content s
 		}
 	} else {
 		// User is offline, they'll get it when they come online
-		log.Printf("User %s is offline, message will be delivered when they connect", toUserID)
 		// Create message_status entry with 'sent' state so GetUndeliveredMessages finds it
 		err := s.markMessageAsSent(dbMessage.ID, toUserID.String())
 		if err != nil {
@@ -154,33 +163,39 @@ func (s *WSServer) SendPersonalMessage(fromUserID, toUserID ulid.ULID, content s
 		}
 	}
 
-	// Always send back to sender for confirmation
-	s.SendToUserDistributed(fromUserID, message)
 	return nil
 }
 
 // SendPersonalFileMessage sends a file message between two users and saves to database
-func (s *WSServer) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file FileAttachment, caption string) error {
-	// Generate message ID
-	messageID, err := helpers.GenerateULID()
-	if err != nil {
-		log.Printf("Failed to generate message ID: %v", err)
-		return err
+func (s *WSServer) SendPersonalFileMessage(chatID, fromUserID, toUserID ulid.ULID, file FileAttachment, caption string) error {
+	return s.SendPersonalFileMessageWithID(ulid.ULID{}, chatID, fromUserID, toUserID, file, caption)
+}
+
+// SendPersonalFileMessageWithID sends a file message with a specific ID (for WebSocket messages)
+func (s *WSServer) SendPersonalFileMessageWithID(messageID ulid.ULID, chatID ulid.ULID, fromUserID, toUserID ulid.ULID, file FileAttachment, caption string) error {
+	// Generate message ID if not provided
+	if messageID.String() == "00000000000000000000000000" {
+		var err error
+		messageID, err = helpers.GenerateULID()
+		if err != nil {
+			log.Printf("Failed to generate message ID: %v", err)
+			return err
+		}
 	}
 
 	// Find or create personal chat between users
-	chatID, err := s.findOrCreatePersonalChat(fromUserID, toUserID)
-	if err != nil {
-		log.Printf("Failed to find/create personal chat: %v", err)
-		return err
-	}
+	// chatID, err := s.findOrCreatePersonalChat(fromUserID, toUserID)
+	// if err != nil {
+	// 	log.Printf("Failed to find/create personal chat: %v", err)
+	// 	return err
+	// }
 
 	// Create file data JSON
 	fileData := map[string]interface{}{
-		"url":       file.URL,
-		"name":      file.FileName,
-		"size":      file.FileSize,
-		"mime_type": file.MimeType,
+		"fileUrl":  file.FileUrl,
+		"name":     file.FileName,
+		"size":     file.FileSize,
+		"mimeType": file.MimeType,
 	}
 	fileDataJSON, err := json.Marshal(fileData)
 	if err != nil {
@@ -190,21 +205,27 @@ func (s *WSServer) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file 
 
 	// Determine message type based on MIME type
 	var messageType db.MType
-	switch {
-	case file.MimeType[:5] == "image":
-		messageType = db.MTypeImage
-	case file.MimeType[:5] == "video":
-		messageType = db.MTypeVideo
-	case file.MimeType[:5] == "audio":
-		messageType = db.MTypeAudio
-	default:
+	if file.MimeType != "" && len(file.MimeType) >= 5 {
+		switch {
+		case file.MimeType[:5] == "image":
+			messageType = db.MTypeImage
+		case file.MimeType[:5] == "video":
+			messageType = db.MTypeVideo
+		case file.MimeType[:5] == "audio":
+			messageType = db.MTypeAudio
+		default:
+			messageType = db.MTypeFile
+		}
+	} else {
+		// Default to file type if MIME type is empty or invalid
 		messageType = db.MTypeFile
+		log.Printf("Warning: Empty or invalid MIME type '%s' for file, defaulting to 'file' type", file.MimeType)
 	}
 
 	// Save message to database
 	dbMessage, err := s.saveMessageToDB(db.CreateMessageParams{
 		ID:          messageID.String(),
-		ChatID:      chatID,
+		ChatID:      chatID.String(),
 		SenderID:    fromUserID.String(),
 		Content:     pgtype.Text{String: caption, Valid: caption != ""},
 		MessageType: messageType,
@@ -235,7 +256,7 @@ func (s *WSServer) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file 
 		s.SendToUserDistributed(toUserID, message)
 
 		// Check if user is actively viewing this chat
-		isActivelyViewing := s.Hub.IsUserActivelyViewingChat(toUserID, chatID)
+		isActivelyViewing := s.Hub.IsUserActivelyViewingChat(toUserID, chatID.String())
 
 		if isActivelyViewing {
 			// Auto-mark as read since user is viewing the chat
@@ -254,13 +275,12 @@ func (s *WSServer) SendPersonalFileMessage(fromUserID, toUserID ulid.ULID, file 
 		}
 	}
 
-	// Always send back to sender for confirmation
-	s.SendToUserDistributed(fromUserID, message)
+	// Don't send back to sender - they already have it locally
 	return nil
 }
 
 // SendGroupMessage sends a message to a group chat room and saves to database
-func (s *WSServer) SendGroupMessage(fromUserID ulid.ULID, roomID, content string) error {
+func (s *WSServer) SendGroupMessage(fromUserID, chatID ulid.ULID, content string) error {
 	// Generate message ID
 	messageID, err := helpers.GenerateULID()
 	if err != nil {
@@ -271,7 +291,7 @@ func (s *WSServer) SendGroupMessage(fromUserID ulid.ULID, roomID, content string
 	// Save message to database
 	dbMessage, err := s.saveMessageToDB(db.CreateMessageParams{
 		ID:          messageID.String(),
-		ChatID:      roomID,
+		ChatID:      chatID.String(),
 		SenderID:    fromUserID.String(),
 		Content:     pgtype.Text{String: content, Valid: true},
 		MessageType: db.MTypeText,
@@ -289,17 +309,30 @@ func (s *WSServer) SendGroupMessage(fromUserID ulid.ULID, roomID, content string
 		ChatType:  ChatTypeGroup,
 		Content:   content,
 		From:      fromUserID,
-		RoomID:    &roomID,
+		ChatID:    chatID,
 		Timestamp: dbMessage.CreatedAt,
 	}
 
-	// Send to all participants in the room
-	s.Hub.SendToRoom(roomID, message)
+	// Send to all other participants in the room (from DB participants) - not including sender
+	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
+	if err != nil {
+		log.Printf("Failed to get chat participants for room %s: %v", chatID.String(), err)
+		return err
+	}
+	for _, p := range participants {
+		if p.UserID == fromUserID.String() {
+			continue // Skip sender
+		}
+		pid, err := ulid.Parse(p.UserID)
+		if err == nil {
+			s.SendToUserDistributed(pid, message)
+		}
+	}
 	return nil
 }
 
 // SendGroupFileMessage sends a file message to a group chat room and saves to database
-func (s *WSServer) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, file FileAttachment, caption string) error {
+func (s *WSServer) SendGroupFileMessage(fromUserID, chatID ulid.ULID, file FileAttachment, caption string) error {
 	// Generate message ID
 	messageID, err := helpers.GenerateULID()
 	if err != nil {
@@ -309,10 +342,10 @@ func (s *WSServer) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, fil
 
 	// Create file data JSON
 	fileData := map[string]interface{}{
-		"url":       file.URL,
-		"name":      file.FileName,
-		"size":      file.FileSize,
-		"mime_type": file.MimeType,
+		"fileUrl":  file.FileUrl,
+		"name":     file.FileName,
+		"size":     file.FileSize,
+		"mimeType": file.MimeType,
 	}
 	fileDataJSON, err := json.Marshal(fileData)
 	if err != nil {
@@ -322,21 +355,27 @@ func (s *WSServer) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, fil
 
 	// Determine message type based on MIME type
 	var messageType db.MType
-	switch {
-	case file.MimeType[:5] == "image":
-		messageType = db.MTypeImage
-	case file.MimeType[:5] == "video":
-		messageType = db.MTypeVideo
-	case file.MimeType[:5] == "audio":
-		messageType = db.MTypeAudio
-	default:
+	if file.MimeType != "" && len(file.MimeType) >= 5 {
+		switch {
+		case file.MimeType[:5] == "image":
+			messageType = db.MTypeImage
+		case file.MimeType[:5] == "video":
+			messageType = db.MTypeVideo
+		case file.MimeType[:5] == "audio":
+			messageType = db.MTypeAudio
+		default:
+			messageType = db.MTypeFile
+		}
+	} else {
+		// Default to file type if MIME type is empty or invalid
 		messageType = db.MTypeFile
+		log.Printf("Warning: Empty or invalid MIME type '%s' for file, defaulting to 'file' type", file.MimeType)
 	}
 
 	// Save message to database
 	dbMessage, err := s.saveMessageToDB(db.CreateMessageParams{
 		ID:          messageID.String(),
-		ChatID:      roomID,
+		ChatID:      chatID.String(),
 		SenderID:    fromUserID.String(),
 		Content:     pgtype.Text{String: caption, Valid: caption != ""},
 		MessageType: messageType,
@@ -355,16 +394,29 @@ func (s *WSServer) SendGroupFileMessage(fromUserID ulid.ULID, roomID string, fil
 		Content:   caption,
 		File:      &file,
 		From:      fromUserID,
-		RoomID:    &roomID,
+		ChatID:    chatID,
 		Timestamp: dbMessage.CreatedAt,
 	}
 
-	// Send to all participants in the room
-	s.Hub.SendToRoom(roomID, message)
+	// Send to all other participants in the room (from DB participants) - not including sender
+	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
+	if err != nil {
+		log.Printf("Failed to get chat participants for room %s: %v", chatID.String(), err)
+		return err
+	}
+	for _, p := range participants {
+		if p.UserID == fromUserID.String() {
+			continue // Skip sender
+		}
+		pid, err := ulid.Parse(p.UserID)
+		if err == nil {
+			s.SendToUserDistributed(pid, message)
+		}
+	}
 	return nil
 }
 
-// NotifyUserOnline sends online status to all user's contacts
+// NotifyUserOnline sends online status to users who have chats with this user
 func (s *WSServer) NotifyUserOnline(userID ulid.ULID) {
 	message := Message{
 		Type:      MessageTypeUserOnline,
@@ -374,9 +426,13 @@ func (s *WSServer) NotifyUserOnline(userID ulid.ULID) {
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	// You might want to implement a friends/contacts system
-	// For now, this broadcasts to all connected clients
-	s.Hub.broadcast <- message
+	// Get all users who have active chats with this user
+	relatedUsers := s.getUsersWithActiveChats(userID)
+
+	// Send status update only to users with existing relationships
+	for _, relatedUserID := range relatedUsers {
+		s.SendToUserDistributed(relatedUserID, message)
+	}
 }
 
 // NotifyUserOffline sends offline status when user disconnects
@@ -389,72 +445,13 @@ func (s *WSServer) NotifyUserOffline(userID ulid.ULID) {
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	s.Hub.broadcast <- message
-}
+	// Get all users who have active chats with this user
+	relatedUsers := s.getUsersWithActiveChats(userID)
 
-// storeOfflineMessage stores a message for offline users using Redis
-func (s *WSServer) storeOfflineMessage(userID ulid.ULID, message Message) {
-	if s.Deps.RedisClient == nil {
-		log.Printf("Redis not available, cannot store offline message for user %s", userID)
-		return
+	// Send status update only to users with existing relationships
+	for _, relatedUserID := range relatedUsers {
+		s.SendToUserDistributed(relatedUserID, message)
 	}
-
-	// Store message in Redis with user-specific key
-	key := "offline_messages:" + userID.String()
-	messageData, err := json.Marshal(message)
-	if err != nil {
-		log.Printf("Failed to marshal message for offline storage: %v", err)
-		return
-	}
-
-	// Add message to Redis list (LPUSH for newest first)
-	err = s.Deps.RedisClient.LPush(context.Background(), key, messageData).Err()
-	if err != nil {
-		log.Printf("Failed to store offline message in Redis: %v", err)
-		return
-	}
-
-	// Set expiration for offline messages (7 days)
-	s.Deps.RedisClient.Expire(context.Background(), key, 7*24*time.Hour)
-
-	log.Printf("Stored offline message for user %s", userID)
-}
-
-// deliverOfflineMessages delivers stored offline messages when user comes online
-func (s *WSServer) deliverOfflineMessages(userID ulid.ULID) {
-	if s.Deps.RedisClient == nil {
-		return
-	}
-
-	key := "offline_messages:" + userID.String()
-
-	// Get all offline messages for this user
-	messages, err := s.Deps.RedisClient.LRange(context.Background(), key, 0, -1).Result()
-	if err != nil {
-		log.Printf("Failed to retrieve offline messages for user %s: %v", userID, err)
-		return
-	}
-
-	if len(messages) == 0 {
-		return
-	}
-
-	log.Printf("Delivering %d offline messages to user %s", len(messages), userID)
-
-	// Deliver messages in reverse order (oldest first)
-	for i := len(messages) - 1; i >= 0; i-- {
-		var message Message
-		if err := json.Unmarshal([]byte(messages[i]), &message); err != nil {
-			log.Printf("Failed to unmarshal offline message: %v", err)
-			continue
-		}
-
-		// Send the offline message to the now-online user
-		s.SendToUserDistributed(userID, message)
-	}
-
-	// Clear delivered messages from Redis
-	s.Deps.RedisClient.Del(context.Background(), key)
 }
 
 // Database Helper Functions
@@ -539,34 +536,6 @@ func (s *WSServer) markMessageAsSent(messageID, userID string) error {
 	return err
 }
 
-// markMessagesAsSentBulk marks multiple messages as sent for offline users using bulk insert
-func (s *WSServer) markMessagesAsSentBulk(messageIDs []string, userIDs []string) error {
-	if len(messageIDs) != len(userIDs) {
-		return fmt.Errorf("messageIDs and userIDs slices must have the same length")
-	}
-
-	// Prepare states slice - all 'sent' for offline users
-	states := make([]db.MessageState, len(messageIDs))
-	for i := range states {
-		states[i] = db.MessageStateSent
-	}
-
-	// Use the new scalable BulkCreateMessageStatus function
-	err := s.Deps.Store.BulkCreateMessageStatus(context.Background(), db.BulkCreateMessageStatusParams{
-		MessageIds: messageIDs, // message_ids
-		UserIds:    userIDs,    // user_ids
-		States:     states,     // states (all 'sent')
-	})
-
-	if err != nil {
-		log.Printf("Failed to bulk mark %d messages as sent: %v", len(messageIDs), err)
-		return err
-	}
-
-	log.Printf("Successfully bulk marked %d messages as sent for offline users", len(messageIDs))
-	return nil
-}
-
 // markMessageAsRead marks a message as read for a specific user
 func (s *WSServer) markMessageAsRead(messageID, userID string) error {
 	_, err := s.Deps.Store.CreateMessageStatus(context.Background(), db.CreateMessageStatusParams{
@@ -579,7 +548,6 @@ func (s *WSServer) markMessageAsRead(messageID, userID string) error {
 
 // deliverUndeliveredMessages delivers messages from database when user comes online
 func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
-	log.Printf("Starting delivery of undelivered messages for user: %s", userID)
 
 	// Get undelivered messages from database
 	messages, err := s.Deps.Store.GetUndeliveredMessages(context.Background(), userID.String())
@@ -588,13 +556,9 @@ func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
 		return
 	}
 
-	log.Printf("Found %d undelivered messages for user %s", len(messages), userID)
-
 	if len(messages) == 0 {
 		return
 	}
-
-	log.Printf("Delivering %d undelivered messages from DB to user %s", len(messages), userID)
 
 	// Convert DB messages to WebSocket messages and send them
 	for _, dbMsg := range messages {
@@ -631,13 +595,16 @@ func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
 			var fileData map[string]interface{}
 			if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 				wsMessage.File = &FileAttachment{
-					URL:      fileData["url"].(string),
+					FileUrl:  fileData["fileUrl"].(string),
 					FileName: fileData["name"].(string),
 					FileSize: int64(fileData["size"].(float64)),
-					MimeType: fileData["mime_type"].(string),
+					MimeType: fileData["mimeType"].(string),
 				}
 			}
 		}
+
+		// Enrich message with sender information
+		s.enrichMessageWithSenderInfo(&wsMessage)
 
 		// Send the message to the user (they are now online)
 		s.SendToUserDistributed(userID, wsMessage)
@@ -690,13 +657,47 @@ func (s *WSServer) notifyMessageStatusUpdate(userID ulid.ULID, chatID, status st
 }
 
 // HandleTypingIndicator handles typing indicator messages
-func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID string, isTyping bool) {
-	// Get chat participants
-	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID)
+func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID ulid.ULID, isTyping bool) {
+	log.Printf("HandleTypingIndicator: from %s, chatID: %s, isTyping: %v", fromUserID, chatID, isTyping)
+
+	// First check if this is a group chat by getting chat info
+	chat, err := s.Deps.Store.GetChatByID(context.Background(), chatID.String())
 	if err != nil {
-		log.Printf("Failed to get chat participants for typing indicator: %v", err)
+
+		s.handlePersonalChatTypingIndicator(fromUserID, chatID, isTyping)
 		return
 	}
+
+	// Handle based on chat type
+	if chat.Type == "personal" {
+		// For personal chats, get participants from chat_participants table
+		participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
+		if err != nil {
+			log.Printf("Failed to get personal chat participants for typing indicator: %v", err)
+			return
+		}
+		log.Printf("Found %d participants for personal chat typing indicator in chat %s", len(participants), chatID)
+		s.sendTypingIndicatorToParticipants(fromUserID, chatID, isTyping, participants)
+	} else {
+		// For group chats, get participants from chat_participants table
+		participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
+		if err != nil {
+			log.Printf("Failed to get group chat participants for typing indicator: %v", err)
+			return
+		}
+		log.Printf("Found %d participants for group chat typing indicator in chat %s", len(participants), chatID)
+		s.sendTypingIndicatorToParticipants(fromUserID, chatID, isTyping, participants)
+	}
+}
+
+// handlePersonalChatTypingIndicator handles typing indicators for personal chats where chatID might be the other user's ID
+func (s *WSServer) handlePersonalChatTypingIndicator(fromUserID ulid.ULID, chatID ulid.ULID, isTyping bool) {
+	// Try to parse chatID as a user ID (common pattern for personal chats)
+	// toUserID, err := ulid.Parse(chatID)
+	// if err != nil {
+	// 	log.Printf("ChatID %s is not a valid user ID for personal chat typing indicator", chatID)
+	// 	return
+	// }
 
 	// Create typing indicator message
 	var msgType MessageType
@@ -709,6 +710,29 @@ func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID string, is
 	typingMessage := Message{
 		Type:      msgType,
 		From:      fromUserID,
+		ChatID:    chatID,
+		Timestamp: time.Now(),
+	}
+	typingMsgID, _ := ulid.New(ulid.Now(), nil)
+	typingMessage.ID = typingMsgID
+
+	s.SendToUserDistributed(chatID, typingMessage)
+}
+
+// sendTypingIndicatorToParticipants sends typing indicator to all participants except sender
+func (s *WSServer) sendTypingIndicatorToParticipants(fromUserID, chatID ulid.ULID, isTyping bool, participants []db.GetChatParticipantsRow) {
+	// Create typing indicator message
+	var msgType MessageType
+	if isTyping {
+		msgType = MessageTypeTypingStart
+	} else {
+		msgType = MessageTypeTypingStop
+	}
+
+	typingMessage := Message{
+		Type:      msgType,
+		From:      fromUserID,
+		ChatID:    chatID,
 		Timestamp: time.Now(),
 	}
 	typingMsgID, _ := ulid.New(ulid.Now(), nil)
@@ -719,6 +743,7 @@ func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID string, is
 		if participant.UserID != fromUserID.String() {
 			participantID, err := ulid.Parse(participant.UserID)
 			if err == nil {
+				log.Printf("Sending typing indicator to participant %s", participantID)
 				s.SendToUserDistributed(participantID, typingMessage)
 			}
 		}
@@ -938,13 +963,16 @@ func (s *WSServer) convertGetChatMessagesRowToWS(dbMsg db.GetChatMessagesRow) Me
 		var fileData map[string]interface{}
 		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 			wsMessage.File = &FileAttachment{
-				URL:      fileData["url"].(string),
+				FileUrl:  fileData["fileUrl"].(string),
 				FileName: fileData["name"].(string),
 				FileSize: int64(fileData["size"].(float64)),
-				MimeType: fileData["mime_type"].(string),
+				MimeType: fileData["mimeType"].(string),
 			}
 		}
 	}
+
+	// Enrich message with sender information
+	s.enrichMessageWithSenderInfo(&wsMessage)
 
 	return wsMessage
 }
@@ -968,13 +996,16 @@ func (s *WSServer) convertGetFileMessagesRowToWS(dbMsg db.GetFileMessagesRow) Me
 		var fileData map[string]interface{}
 		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 			wsMessage.File = &FileAttachment{
-				URL:      fileData["url"].(string),
+				FileUrl:  fileData["fileUrl"].(string),
 				FileName: fileData["name"].(string),
 				FileSize: int64(fileData["size"].(float64)),
-				MimeType: fileData["mime_type"].(string),
+				MimeType: fileData["mimeType"].(string),
 			}
 		}
 	}
+
+	// Enrich message with sender information
+	s.enrichMessageWithSenderInfo(&wsMessage)
 
 	return wsMessage
 }
@@ -1008,13 +1039,16 @@ func (s *WSServer) convertGetUndeliveredMessagesRowToWS(dbMsg db.GetUndeliveredM
 		var fileData map[string]interface{}
 		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
 			wsMessage.File = &FileAttachment{
-				URL:      fileData["url"].(string),
+				FileUrl:  fileData["fileUrl"].(string),
 				FileName: fileData["name"].(string),
 				FileSize: int64(fileData["size"].(float64)),
-				MimeType: fileData["mime_type"].(string),
+				MimeType: fileData["mimeType"].(string),
 			}
 		}
 	}
+
+	// Enrich message with sender information
+	s.enrichMessageWithSenderInfo(&wsMessage)
 
 	return wsMessage
 }
@@ -1106,9 +1140,10 @@ func (p *BatchedReadReceiptProcessor) flushBatch() {
 
 	if err != nil {
 		log.Printf("Failed to process read receipt batch of %d items: %v", len(p.batchBuffer), err)
-	} else {
-		log.Printf("Successfully processed read receipt batch of %d items", len(p.batchBuffer))
 	}
+	//  else {
+	// 	log.Printf("Successfully processed read receipt batch of %d items", len(p.batchBuffer))
+	// }
 
 	// Clear the buffer
 	p.batchBuffer = p.batchBuffer[:0]
@@ -1121,4 +1156,78 @@ func (p *BatchedReadReceiptProcessor) Stop() {
 	defer p.mu.Unlock()
 	// Process any remaining items
 	p.flushBatch()
+}
+
+// getUsersWithActiveChats returns all user IDs who have active chats with the given user
+func (s *WSServer) getUsersWithActiveChats(userID ulid.ULID) []ulid.ULID {
+	// Get all active chats for this user
+	chats, err := s.Deps.Store.GetUserActiveChats(context.Background(), userID.String())
+	if err != nil {
+		log.Printf("Failed to get user active chats for %s: %v", userID, err)
+		return []ulid.ULID{}
+	}
+
+	var relatedUserIDs []ulid.ULID
+
+	// For each chat, get all participants (excluding the user themselves)
+	for _, chat := range chats {
+		participantIDs, err := s.Deps.Store.GetChatParticipantIDs(context.Background(), chat.ID)
+		if err != nil {
+			log.Printf("Failed to get chat participants for chat %s: %v", chat.ID, err)
+			continue
+		}
+
+		// Add all participants except the user themselves
+		for _, participantIDStr := range participantIDs {
+			participantID, err := ulid.Parse(participantIDStr)
+			if err != nil {
+				log.Printf("Failed to parse participant ID %s: %v", participantIDStr, err)
+				continue
+			}
+
+			if participantID != userID {
+				// Check if we already have this user to avoid duplicates
+				exists := false
+				for _, existingID := range relatedUserIDs {
+					if existingID == participantID {
+						exists = true
+						break
+					}
+				}
+				if !exists {
+					relatedUserIDs = append(relatedUserIDs, participantID)
+				}
+			}
+		}
+	}
+
+	return relatedUserIDs
+}
+
+// getSenderInfo fetches sender information for display in messages
+func (s *WSServer) getSenderInfo(senderID ulid.ULID) *SenderInfo {
+	// Get user by ID from database
+	user, err := s.Deps.Store.GetUserByIdOrEmailorFullPhoneNumber(context.Background(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
+		ID: senderID.String(),
+	})
+	if err != nil {
+		log.Printf("Failed to get sender info for user %s: %v", senderID, err)
+		return nil
+	}
+
+	// Convert to SenderInfo
+	senderInfo := &SenderInfo{
+		ID:       user.ID,
+		Name:     helpers.PGTextToStringOrNil(user.Name),
+		ImageUrl: helpers.PGTextToStringOrNil(user.ImageUrl),
+	}
+
+	return senderInfo
+}
+
+// enrichMessageWithSenderInfo adds sender information to a message
+func (s *WSServer) enrichMessageWithSenderInfo(message *Message) {
+	if message.SenderInfo == nil {
+		message.SenderInfo = s.getSenderInfo(message.From)
+	}
 }

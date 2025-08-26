@@ -1023,8 +1023,46 @@
         console.log("Received message:", message);
 
         // Handle both old format (message.type) and new format (message.event)
-        const eventType = message.event || message.type;
-        const messageData = message.data || message;
+        let eventType = message.event || message.type;
+        let messageData = message.data || message;
+
+        // Handle Go server message format - map message types to events
+        if (message.type && !message.event) {
+          switch (message.type) {
+            case "typing_start":
+              eventType = "typing_start";
+              messageData = message;
+              break;
+            case "typing_stop":
+              eventType = "typing_stop";
+              messageData = message;
+              break;
+            case "chat":
+              eventType = "chat_message";
+              messageData = message;
+              break;
+            case "file":
+              eventType = "file_message";
+              messageData = message;
+              break;
+            case "user_online":
+              eventType = "user_online";
+              messageData = message;
+              break;
+            case "user_offline":
+              eventType = "user_offline";
+              messageData = message;
+              break;
+            case "error":
+              eventType = "error";
+              messageData = message;
+              break;
+            default:
+              console.log("Unknown message type:", message.type);
+              eventType = message.type;
+              messageData = message;
+          }
+        }
 
         console.log("Processing event:", eventType, "with data:", messageData);
 
@@ -1038,17 +1076,21 @@
             handleUserStatusChange(messageData.from, false);
             break;
           case "chat_message":
+          case "chat":
             console.log("Chat message received:", messageData);
             handleChatMessage(messageData);
             break;
           case "file_message":
+          case "file":
             handleFileMessage(messageData);
             break;
           case "typing_start":
-            handleTypingIndicator(messageData, true);
+            console.log("Processing typing_start event");
+            handleTypingStart(messageData);
             break;
           case "typing_stop":
-            handleTypingIndicator(messageData, false);
+            console.log("Processing typing_stop event");
+            handleTypingStop(messageData);
             break;
           case "message_status":
             handleMessageStatusUpdate(messageData);
@@ -1146,6 +1188,75 @@
         }
       }
 
+      function handleTypingStart(message) {
+        console.log("Received typing start:", message);
+        console.log("Full message object:", JSON.stringify(message, null, 2));
+        const fromUser = message.from;
+        const roomId = message.roomId; // Use roomId instead of to
+        const currentUserId = getCurrentUserId();
+
+        console.log("Typing start check:", {
+          fromUser,
+          roomId,
+          currentUserId,
+          isCurrentChat: currentChatUser === fromUser,
+          currentChatUser: currentChatUser,
+        });
+
+        // For personal chats, roomId should be the user ID of the other person
+        // Only show typing indicator if this is from the user we're chatting with
+        if (currentChatUser === fromUser) {
+          console.log("Adding typing user to map for:", fromUser);
+          typingUsers.set(fromUser, {
+            timestamp: new Date(),
+            timeout: setTimeout(() => {
+              console.log("Auto-clearing typing indicator for:", fromUser);
+              typingUsers.delete(fromUser);
+              if (currentChatUser === fromUser) {
+                updateTypingIndicator();
+              }
+            }, 3000), // Auto-clear after 3 seconds
+          });
+
+          console.log("Showing typing indicator for current chat");
+          console.log(
+            "typingUsers map now contains:",
+            Array.from(typingUsers.keys())
+          );
+          updateTypingIndicator();
+        } else {
+          console.log("Not showing typing indicator - different chat user");
+        }
+      }
+
+      function handleTypingStop(message) {
+        console.log("Received typing stop:", message);
+        console.log("Full message object:", JSON.stringify(message, null, 2));
+        const fromUser = message.from;
+
+        console.log("Checking if user is in typing map:", {
+          fromUser,
+          hasTypingUser: typingUsers.has(fromUser),
+          typingUsersKeys: Array.from(typingUsers.keys()),
+        });
+
+        if (typingUsers.has(fromUser)) {
+          const typingData = typingUsers.get(fromUser);
+          if (typingData.timeout) {
+            clearTimeout(typingData.timeout);
+          }
+          typingUsers.delete(fromUser);
+
+          // Update typing indicator if this is the current active chat
+          if (currentChatUser === fromUser) {
+            console.log("Clearing typing indicator for current chat");
+            updateTypingIndicator();
+          }
+        } else {
+          console.log("User not found in typing map, cannot clear");
+        }
+      }
+
       function handleTypingIndicator(message) {
         console.log("Received typing indicator:", message);
         const fromUser = message.from;
@@ -1201,7 +1312,7 @@
       }
 
       function fetchUserProfile(userId) {
-        return fetch(`${SERVER_URL}/api/v1/chat/users/profile/${userId}`, {
+        return fetch(`${SERVER_URL}/api/v1/users/${userId}`, {
           headers: {
             Authorization: `Bearer ${document.getElementById("token").value}`,
           },
@@ -1219,23 +1330,40 @@
       }
 
       function handleChatMessage(message) {
+        console.log("=== Handling chat message ===");
+        console.log("Message:", message);
+
         const fromUser = message.from;
         const toUser = message.to;
         const currentUserId = getCurrentUserId();
 
-        // Determine which user this chat is with
+        console.log("Users:", { fromUser, toUser, currentUserId });
+
+        // Determine which chat this is for
         let chatUserId;
-        if (fromUser === currentUserId) {
-          chatUserId = toUser;
+
+        // Handle group messages (they have roomId and no specific 'to' user)
+        if (message.chatType === "group" && message.roomId) {
+          // For group messages, use roomId as the chat identifier
+          chatUserId = message.roomId;
+          console.log("Handling group message for room:", chatUserId);
         } else {
-          chatUserId = fromUser;
+          // Handle personal messages
+          if (fromUser === currentUserId) {
+            chatUserId = toUser;
+          } else {
+            chatUserId = fromUser;
+          }
+
+          // Don't add the current user to their own chat list for personal messages
+          if (chatUserId === currentUserId) {
+            console.log("Ignoring message to/from self:", message);
+            return;
+          }
         }
 
-        // Don't add the current user to their own chat list
-        if (chatUserId === currentUserId) {
-          console.log("Ignoring message to/from self:", message);
-          return;
-        }
+        console.log("Determined chatUserId:", chatUserId);
+        console.log("Current active chat:", currentChatUser);
 
         // If we don't have this user in our chat list, add them
         if (!onlineUsers.has(chatUserId)) {
@@ -1243,16 +1371,25 @@
           fetchUserProfile(chatUserId).then((profile) => {
             let userName,
               phoneNumber,
+              imageUrl,
               isOnline = false;
 
             if (profile) {
               userName = profile.name;
               phoneNumber = profile.phoneNumber;
+              imageUrl = profile.imageUrl;
               isOnline = profile.isOnline;
             } else {
               // Create placeholder if not found
               userName = `User ${chatUserId.substring(0, 8)}`;
               phoneNumber = "Unknown";
+              imageUrl = null;
+            }
+
+            // Check if message has senderInfo and use it
+            if (message.senderInfo && fromUser !== currentUserId) {
+              userName = message.senderInfo.name || userName;
+              imageUrl = message.senderInfo.imageUrl || imageUrl;
             }
 
             // Add user to chat list
@@ -1262,7 +1399,7 @@
               lastSeen: new Date(),
               name: userName,
               phoneNumber: phoneNumber,
-              imageUrl: profile?.imageUrl || null,
+              imageUrl: imageUrl,
               isAutoAdded: true, // Flag to indicate this was auto-added from incoming message
               unreadCount: fromUser !== currentUserId ? 1 : 0, // Set unread count for incoming messages
               hasUnread: fromUser !== currentUserId,
@@ -1288,12 +1425,22 @@
             }
           });
         } else {
-          // User already exists, just add the message
+          // User already exists, update profile info if message has senderInfo
+          const user = onlineUsers.get(chatUserId);
+          if (message.senderInfo && fromUser !== currentUserId) {
+            if (message.senderInfo.name) {
+              user.name = message.senderInfo.name;
+            }
+            if (message.senderInfo.imageUrl) {
+              user.imageUrl = message.senderInfo.imageUrl;
+            }
+          }
+
+          console.log("User exists, adding message to history...");
           addMessageToHistory(chatUserId, message, fromUser === currentUserId);
 
           // If this is an incoming message and not from current active chat, increment unread count
           if (fromUser !== currentUserId && currentChatUser !== chatUserId) {
-            const user = onlineUsers.get(chatUserId);
             if (user) {
               user.unreadCount = (user.unreadCount || 0) + 1;
               user.hasUnread = true;
@@ -1304,6 +1451,7 @@
 
           // If this is the current active chat, display the message
           if (currentChatUser === chatUserId) {
+            console.log("This is the current active chat, updating display...");
             displayChatHistory(chatUserId);
             // Check if we should mark new messages as read (auto-read on new message arrival)
             if (isWindowFocused && fromUser !== currentUserId) {
@@ -1311,6 +1459,14 @@
                 checkAndMarkMessagesAsRead();
               }, 300); // Small delay to ensure message is rendered
             }
+          } else {
+            console.log(
+              "This is NOT the current active chat (current:",
+              currentChatUser,
+              "message for:",
+              chatUserId,
+              ")"
+            );
           }
         }
       }
@@ -1338,10 +1494,14 @@
           senderId: message.senderId || message.from,
           senderName:
             message.senderName ||
-            (isSent ? getCurrentUserName() : getUserName(chatUserId)),
+            (isSent
+              ? getCurrentUserName()
+              : getUserName(message.from || chatUserId)),
           senderImageUrl:
             message.senderImageUrl ||
-            (isSent ? getCurrentUserImage() : getUserImageUrl(chatUserId)),
+            (isSent
+              ? getCurrentUserImage()
+              : getUserImageUrl(message.from || chatUserId)),
           recipientId: message.recipientId || message.to,
           content: message.content,
           timestamp: new Date(message.timestamp || Date.now()),
@@ -1682,7 +1842,7 @@
           event: "get_file_messages",
           data: {
             metadata: {
-              chat_id: getChatId(chatUserId),
+              chatId: getChatId(chatUserId),
               cursor: cursor,
               limit: 25,
             },
@@ -1843,17 +2003,6 @@
             const shouldInclude =
               hasMessages || isManuallyAdded || isAutoAdded || isOnline;
 
-            console.log(`User ${user.name} (${user.id}):`, {
-              hasMessages,
-              isManuallyAdded,
-              isAutoAdded,
-              isOnline,
-              shouldInclude,
-              chatHistoryLength: chatHistory.has(user.id)
-                ? chatHistory.get(user.id).length
-                : 0,
-            });
-
             return shouldInclude;
           }
         );
@@ -1988,9 +2137,17 @@
           unreadBadge = `<div class="unread-badge">${displayCount}</div>`;
         }
 
+        // Create avatar with image or initials
+        let avatarContent;
+        if (user.imageUrl) {
+          avatarContent = `<img src="${user.imageUrl}" alt="${user.name}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
+        } else {
+          avatarContent = getInitials(user.name);
+        }
+
         chatItem.innerHTML = `
           <div class="chat-avatar">
-            ${getInitials(user.name)}
+            ${avatarContent}
             <div class="status-indicator ${statusClass}"></div>
           </div>
           <div class="chat-info">
@@ -2019,28 +2176,50 @@
         currentChatUser = userId;
         currentChatName = userName;
 
+        // Clear unread count for this user
+        const user = onlineUsers.get(userId);
+        if (user) {
+          user.unreadCount = 0;
+          user.hasUnread = false;
+        }
+
         // Send chat focus for new chat
-        sendChatFocus();
+        sendChatFocus(userId);
 
-        // Hide welcome screen and show chat
-        document.getElementById("welcome-screen").style.display = "none";
-        document.getElementById("chat-header").style.display = "flex";
-        document.getElementById("messages-container").style.display = "flex";
-        document.getElementById("typing-indicator-container").style.display =
-          "none"; // Will be shown when needed
-        document.getElementById("message-input-container").style.display =
-          "flex";
+        // Hide welcome screen and show chat elements with null checks
+        const welcomeScreen = document.getElementById("welcome-screen");
+        const chatHeader = document.getElementById("chat-header");
+        const messagesContainer = document.getElementById("messages-container");
+        const typingIndicatorContainer = document.getElementById(
+          "typing-indicator-container"
+        );
+        const messageInputContainer = document.getElementById(
+          "message-input-container"
+        );
+        const loadMoreContainer = document.getElementById(
+          "load-more-container"
+        );
 
-        // Show load more button
-        document.getElementById("load-more-container").style.display = "block";
+        if (welcomeScreen) welcomeScreen.style.display = "none";
+        if (chatHeader) chatHeader.style.display = "flex";
+        if (messagesContainer) messagesContainer.style.display = "flex";
+        if (typingIndicatorContainer)
+          typingIndicatorContainer.style.display = "none";
+        if (messageInputContainer) messageInputContainer.style.display = "flex";
+        if (loadMoreContainer) loadMoreContainer.style.display = "block";
+
+        // Update chat header FIRST, before updating chat list
+        updateChatHeader();
 
         // Update active chat in sidebar
         updateChatList();
 
-        // Update chat header
-        updateChatHeader();
+        // Clear messages container and display new chat messages
+        if (messagesContainer) {
+          messagesContainer.innerHTML = "";
+        }
 
-        // Display chat messages
+        // Display chat messages for the new chat
         displayChatHistory(userId);
 
         // Initialize pagination state for this chat if not exists
@@ -2051,18 +2230,17 @@
         // Auto-load initial history if no messages exist or only has the last message
         const messages = chatHistory.get(userId);
         if (!messages || messages.length <= 1) {
-          console.log("Loading full message history for chat:", userId);
           setTimeout(() => loadChatHistory(userId), 500); // Small delay to ensure connection
         }
-
-        // Don't automatically mark messages as read when opening chat
-        // Let user manually read them or mark as read when they actually scroll/interact
 
         // Add scroll listener for read receipts
         setupReadReceiptListeners();
 
         // Focus message input
-        document.getElementById("message-input").focus();
+        const messageInput = document.getElementById("message-input");
+        if (messageInput) {
+          messageInput.focus();
+        }
       }
 
       // Setup scroll and focus listeners for read receipts
@@ -2092,17 +2270,36 @@
       }
 
       function updateChatHeader() {
-        if (!currentChatUser) return;
+        if (!currentChatUser) {
+          return;
+        }
 
         const user = onlineUsers.get(currentChatUser);
-        if (!user) return;
+        if (!user) {
+          return;
+        }
 
-        document.getElementById("chat-header-avatar").textContent = getInitials(
-          user.name
-        );
-        document.getElementById("chat-header-name").textContent = user.name;
-
+        // Update chat header avatar with image or initials
+        const avatarElement = document.getElementById("chat-header-avatar");
+        const nameElement = document.getElementById("chat-header-name");
         const statusElement = document.getElementById("chat-header-status");
+
+        if (!avatarElement || !nameElement || !statusElement) {
+          return;
+        }
+
+        if (user.imageUrl) {
+          // Clear text content and add image
+          avatarElement.textContent = "";
+          avatarElement.innerHTML = `<img src="${user.imageUrl}" alt="${user.name}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
+        } else {
+          // Show initials if no image
+          avatarElement.innerHTML = "";
+          const initials = getInitials(user.name);
+          avatarElement.textContent = initials;
+        }
+
+        nameElement.textContent = user.name;
 
         // Always show normal status in header
         const statusText =
@@ -2126,22 +2323,33 @@
           hasTypingUsers: typingUsers.size > 0,
           typingUsersArray: Array.from(typingUsers.keys()),
           isUserTyping: typingUsers.has(currentChatUser),
+          containerExists: !!typingContainer,
         });
 
+        if (!typingContainer) {
+          console.error("Typing indicator container not found!");
+          return;
+        }
+
         if (!currentChatUser) {
+          console.log("No current chat user, hiding typing indicator");
           typingContainer.style.display = "none";
           return;
         }
 
         const user = onlineUsers.get(currentChatUser);
         if (!user) {
+          console.log("User not found in onlineUsers, hiding typing indicator");
           typingContainer.style.display = "none";
           return;
         }
 
         // Check if user is typing
         if (typingUsers.has(currentChatUser)) {
-          console.log("Showing typing indicator for:", user.name);
+          console.log(
+            "User is typing! Showing typing indicator for:",
+            user.name
+          );
           typingContainer.style.display = "flex";
           typingContainer.innerHTML = `
             <div class="bottom-typing-indicator">
@@ -2153,8 +2361,12 @@
               </div>
             </div>
           `;
+          console.log(
+            "Typing indicator content set, container display:",
+            typingContainer.style.display
+          );
         } else {
-          console.log("Hiding typing indicator");
+          console.log("User not typing, hiding typing indicator");
           typingContainer.style.display = "none";
         }
       }
@@ -2416,9 +2628,9 @@
         const readReceiptMessage = {
           event: "read_receipt",
           data: {
-            chat_id: chatId,
-            last_read_message_id: lastReadMessageId,
-            user_id: getCurrentUserId(),
+            chatId: chatId,
+            lastReadMessageId: lastReadMessageId,
+            userId: getCurrentUserId(),
             timestamp: new Date().toISOString(),
           },
         };
@@ -2662,22 +2874,55 @@
 
         const currentUserId = getCurrentUserId();
 
+        // Get the chat ID from the user (if available)
+        const user = onlineUsers.get(currentChatUser);
+        let chatId = currentChatUser; // Fallback to userId if no chatId available
+
+        if (user && user.chatId) {
+          chatId = user.chatId;
+        }
+
+        // Determine if this is a group chat based on currentChatUser
+        // For now, assume all chats are personal unless currentChatUser starts with a room pattern
+        const isGroupChat =
+          currentChatUser.startsWith("group_") ||
+          currentChatUser.startsWith("room_");
+
         const message = {
           event: "chat_message",
           data: {
-            chatType: "personal",
+            chatType: isGroupChat ? "group" : "personal",
             content: content,
-            to: currentChatUser,
             from: currentUserId,
+            chatId: chatId, // Include chatId in the data
             timestamp: new Date().toISOString(),
           },
         };
 
+        // Add appropriate recipient field
+        if (isGroupChat) {
+          message.data.roomId = currentChatUser;
+        } else {
+          message.data.to = currentChatUser;
+        }
+
         console.log("Sending message:", message);
         ws.send(JSON.stringify(message));
 
-        // Don't add to local chat history - wait for server confirmation
-        // This prevents duplicate messages
+        // Add sent message to local chat history immediately for better UX
+        const sentMessage = {
+          id: `temp_${Date.now()}_${Math.random()}`,
+          from: currentUserId,
+          to: currentChatUser,
+          content: content,
+          timestamp: new Date().toISOString(),
+          chatType: isGroupChat ? "group" : "personal",
+          roomId: isGroupChat ? currentChatUser : null,
+        };
+
+        // Add to local history as sent message
+        addMessageToHistory(currentChatUser, sentMessage, true);
+        displayChatHistory(currentChatUser);
 
         // Clear input and enable send button
         input.value = "";
@@ -2746,6 +2991,10 @@
             chatType: "personal",
             to: currentChatUser,
             from: getCurrentUserId(),
+            chatId: (() => {
+              const user = onlineUsers.get(currentChatUser);
+              return user && user.chatId ? user.chatId : currentChatUser;
+            })(),
             timestamp: new Date().toISOString(),
             content: `📎 ${
               mockCloudinaryResponse.original_filename || file.name
@@ -2760,8 +3009,8 @@
               createdAt: mockCloudinaryResponse.created_at,
               fileSize: mockCloudinaryResponse.bytes,
               fileUrl: mockCloudinaryResponse.secure_url,
-              filename: mockCloudinaryResponse.original_filename || file.name,
-              mimetype: file.type,
+              fileName: mockCloudinaryResponse.original_filename || file.name,
+              mimeType: file.type,
             },
           },
         };
@@ -2883,6 +3132,70 @@
           console.error("Failed to decode JWT token:", error);
           return null;
         }
+      }
+
+      function getCurrentUserName() {
+        const currentUserId = getCurrentUserId();
+        if (!currentUserId) return "You";
+
+        const user = onlineUsers.get(currentUserId);
+        if (user && user.name) {
+          return user.name;
+        }
+
+        // Try to get from JWT token
+        const token = document.getElementById("token").value;
+        if (token) {
+          try {
+            const parts = token.split(".");
+            const payload = JSON.parse(atob(parts[1]));
+            return payload.name || payload.username || "You";
+          } catch (error) {
+            console.error("Failed to decode name from JWT:", error);
+          }
+        }
+
+        return "You";
+      }
+
+      function getCurrentUserImage() {
+        const currentUserId = getCurrentUserId();
+        if (!currentUserId) return null;
+
+        const user = onlineUsers.get(currentUserId);
+        if (user && user.imageUrl) {
+          return user.imageUrl;
+        }
+
+        // Try to get from JWT token
+        const token = document.getElementById("token").value;
+        if (token) {
+          try {
+            const parts = token.split(".");
+            const payload = JSON.parse(atob(parts[1]));
+            return payload.imageUrl || payload.avatar || null;
+          } catch (error) {
+            console.error("Failed to decode image from JWT:", error);
+          }
+        }
+
+        return null;
+      }
+
+      function getUserName(userId) {
+        const user = onlineUsers.get(userId);
+        if (user && user.name) {
+          return user.name;
+        }
+        return `User ${userId.substring(0, 8)}`;
+      }
+
+      function getUserImageUrl(userId) {
+        const user = onlineUsers.get(userId);
+        if (user && user.imageUrl) {
+          return user.imageUrl;
+        }
+        return null;
       }
 
       function getInitials(name) {

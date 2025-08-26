@@ -32,8 +32,8 @@ const (
 )
 
 type Client struct {
-	ID         ulid.ULID // Add client ID
-	hub        *Hub
+	ID         ulid.ULID    // Add client ID
+	hub        HubInterface // Changed from *Hub to HubInterface
 	conn       *websocket.Conn
 	send       chan Message
 	UserID     ulid.ULID
@@ -42,7 +42,7 @@ type Client struct {
 }
 
 // NewClient creates a new client
-func NewClient(userID ulid.ULID, hub *Hub, conn *websocket.Conn) *Client {
+func NewClient(userID ulid.ULID, hub HubInterface, conn *websocket.Conn) *Client {
 	clientID, _ := helpers.GenerateULID()
 	return &Client{
 		ID:     clientID,
@@ -70,9 +70,9 @@ func (c *Client) IsInRoom(roomID string) bool {
 	return exists
 }
 
-func (c *Client) readPump(hub *Hub) {
+func (c *Client) readPump(hub HubInterface) {
 	defer func() {
-		hub.unregister <- c
+		hub.UnregisterClient(c)
 		c.conn.Close()
 	}()
 	c.conn.SetReadLimit(maxMessageSize)
@@ -118,20 +118,46 @@ func (c *Client) readPump(hub *Hub) {
 				if chatType, ok := data["chatType"].(string); ok {
 					message.ChatType = ChatType(chatType)
 				}
-				if roomId, ok := data["roomId"].(string); ok {
-					message.RoomID = &roomId
+				// if roomId, ok := data["roomId"].(string); ok {
+				// 	message.RoomID = &roomId
+				// }
+
+				if chatId, ok := data["chatId"].(string); ok {
+					ulid, err := ulid.Parse(chatId)
+					if err == nil {
+						message.ChatID = ulid
+					}
 				}
-				// Handle read receipt specific data
-				if chatId, ok := data["chat_id"].(string); ok {
-					message.RoomID = &chatId // Use RoomID to store chat_id for read receipts
+
+				// Handle read receipt specific data - store in Metadata for proper processing
+				if message.Type == MessageTypeReadReceipt {
+					var readReceipt ReadReceiptRequest
+					if chatId, ok := data["chatId"].(string); ok {
+						readReceipt.ChatID = chatId
+					}
+					if lastReadMessageId, ok := data["lastReadMessageId"].(string); ok {
+						readReceipt.LastReadMessageID = lastReadMessageId
+					}
+					// Set the read receipt data in Metadata
+					message.Metadata = readReceipt
+				} else {
+					// For other message types, handle chatId as roomId if roomId wasn't already set
+					if chatId, ok := data["chatId"].(string); ok {
+						// message.RoomID = &chatId
+						ulid, err := ulid.Parse(chatId)
+						if err == nil {
+							message.ChatID = ulid
+						}
+					}
+					if lastReadMessageId, ok := data["lastReadMessageId"].(string); ok {
+						message.Content = lastReadMessageId
+					}
 				}
-				if lastReadMessageId, ok := data["last_read_message_id"].(string); ok {
-					message.Content = lastReadMessageId // Use Content to store last_read_message_id for read receipts
-				}
+
 				// Handle file data if present
 				if file, ok := data["file"].(map[string]interface{}); ok {
 					message.File = &FileAttachment{
-						URL:      getStringFromMap(file, "url"),
+						FileUrl:  getStringFromMap(file, "fileUrl"),
 						FileName: getStringFromMap(file, "fileName"),
 						FileSize: getInt64FromMap(file, "fileSize"),
 						MimeType: getStringFromMap(file, "mimeType"),
@@ -192,7 +218,15 @@ func (c *Client) writePump() {
 		case message, ok := <-c.send:
 			if !ok {
 				// The hub closed the channel, so we close the connection
-				c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				if c.conn != nil {
+					c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				}
+				return
+			}
+
+			// Check if connection is still valid before sending message
+			if c.conn == nil {
+				log.Printf("writePump: connection is nil, cannot send message")
 				return
 			}
 
@@ -211,6 +245,12 @@ func (c *Client) writePump() {
 			}
 
 		case <-ticker.C:
+			// Check if connection is still valid before sending ping
+			if c.conn == nil {
+				log.Printf("writePump: connection is nil, stopping")
+				return
+			}
+
 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				log.Printf("writePump ping error: %v", err)

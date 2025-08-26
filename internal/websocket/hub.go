@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -91,10 +92,10 @@ func (h *Hub) HandleMessage(message Message, sender *Client) {
 	switch message.Type {
 	case MessageTypeChatFocus:
 		// Handle user focusing on a chat
-		if message.RoomID != nil {
-			sender.activeChat = *message.RoomID
-			// Read receipts are now handled automatically by the frontend
-		}
+
+		sender.activeChat = message.ChatID.String()
+		// Read receipts are now handled automatically by the frontend
+
 	case MessageTypeChatBlur:
 		// Handle user leaving/unfocusing a chat
 		sender.activeChat = ""
@@ -109,10 +110,11 @@ func (h *Hub) HandleMessage(message Message, sender *Client) {
 		// Read receipts are now handled automatically by the frontend
 	case MessageTypeTypingStart, MessageTypeTypingStop:
 		// Handle typing indicators
-		if message.RoomID != nil {
-			isTyping := message.Type == MessageTypeTypingStart
-			h.wsServer.HandleTypingIndicator(sender.UserID, *message.RoomID, isTyping)
-		}
+
+		isTyping := message.Type == MessageTypeTypingStart
+		log.Printf("Hub: Processing typing indicator - from: %s, chatID: %s, isTyping: %v", sender.UserID, message.ChatID, isTyping)
+		h.wsServer.HandleTypingIndicator(sender.UserID, message.ChatID, isTyping)
+
 	case MessageTypeGetMessages:
 		// Handle pagination requests for messages
 		if message.Metadata != nil {
@@ -156,6 +158,7 @@ func (h *Hub) HandleMessage(message Message, sender *Client) {
 
 // handlePersonalMessage handles one-on-one chat messages with database integration
 func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
+
 	if message.To == nil {
 		return // Personal messages must have a recipient
 	}
@@ -163,12 +166,13 @@ func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
 	// Use WSServer to send the message (which handles database saving)
 	var err error
 	if message.Type == MessageTypeFile && message.File != nil {
-		err = h.wsServer.SendPersonalFileMessage(sender.UserID, *message.To, *message.File, message.Content)
+		err = h.wsServer.SendPersonalFileMessageWithID(message.ID, message.ChatID, sender.UserID, *message.To, *message.File, message.Content)
 	} else {
-		err = h.wsServer.SendPersonalMessage(sender.UserID, *message.To, message.Content)
+		err = h.wsServer.SendPersonalMessageWithID(message.ID, message.ChatID, sender.UserID, *message.To, message.Content)
 	}
 
 	if err != nil {
+		log.Printf("DEBUG: Error sending message: %v", err)
 		// Send error back to sender
 		errorMsg := Message{
 			Type:      MessageTypeError,
@@ -180,16 +184,19 @@ func (h *Hub) handlePersonalMessage(message Message, sender *Client) {
 		errorMsg.ID = errorMsgID
 		h.SendToUser(sender.UserID, errorMsg)
 	}
+
 }
 
 // handleGroupMessage handles group chat messages with database integration
 func (h *Hub) handleGroupMessage(message Message, sender *Client) {
-	if message.RoomID == nil {
-		return // Group messages must have a room ID
+	//verify the chat ID is a valid ulid
+	if _, err := ulid.Parse(message.ChatID.String()); err != nil {
+		log.Printf("Hub: Invalid chat ID format - from: %s, chatID: %s, error: %v", sender.UserID, message.ChatID, err)
+		return
 	}
 
 	h.mu.RLock()
-	room, exists := h.rooms[*message.RoomID]
+	room, exists := h.rooms[message.ChatID.String()]
 	h.mu.RUnlock()
 
 	if !exists {
@@ -204,9 +211,9 @@ func (h *Hub) handleGroupMessage(message Message, sender *Client) {
 	// Use WSServer to send the group message (which handles database saving)
 	var err error
 	if message.Type == MessageTypeFile && message.File != nil {
-		err = h.wsServer.SendGroupFileMessage(sender.UserID, *message.RoomID, *message.File, message.Content)
+		err = h.wsServer.SendGroupFileMessage(sender.UserID, message.ChatID, *message.File, message.Content)
 	} else {
-		err = h.wsServer.SendGroupMessage(sender.UserID, *message.RoomID, message.Content)
+		err = h.wsServer.SendGroupMessage(sender.UserID, message.ChatID, message.Content)
 	}
 
 	if err != nil {
@@ -277,31 +284,36 @@ func (h *Hub) BroadcastToAll(message Message) {
 
 // SendToUserDistributed sends a message to a user locally and via Redis
 func (s *WSServer) SendToUserDistributed(userID ulid.ULID, message Message) {
+	// Enrich message with sender information before sending
+	s.enrichMessageWithSenderInfo(&message)
+
 	// Send locally first
 	s.Hub.SendToUser(userID, message)
 
-	// Publish to Redis if available
+	// Publish to Redis for other servers (with server ID to prevent echo)
 	if s.Deps.RedisClient != nil {
 		broadcast := WSBroadcast{
-			Type:    "user",
-			UserID:  userID.String(),
-			Message: message,
+			Type:     "user",
+			UserID:   userID.String(),
+			Message:  message,
+			ServerID: s.ServerID,
 		}
 		PublishWS(s.Deps.RedisClient, broadcast)
 	}
-}
-
-// SendToRoomDistributed sends a message to a room locally and via Redis
+} // SendToRoomDistributed sends a message to a room locally and via Redis
 func (s *WSServer) SendToRoomDistributed(roomID string, message Message) {
+
 	// Send locally first
 	s.Hub.SendToRoom(roomID, message)
 
-	// Publish to Redis if available
+	// Publish to Redis for other servers (with server ID to prevent echo)
 	if s.Deps.RedisClient != nil {
+		// log.Printf("DEBUG: Publishing room message to Redis for cross-server delivery")
 		broadcast := WSBroadcast{
-			Type:    "room",
-			RoomID:  roomID,
-			Message: message,
+			Type:     "room",
+			RoomID:   roomID,
+			Message:  message,
+			ServerID: s.ServerID,
 		}
 		PublishWS(s.Deps.RedisClient, broadcast)
 	}
@@ -312,11 +324,12 @@ func (s *WSServer) BroadcastToAllDistributed(message Message) {
 	// Send locally first
 	s.Hub.BroadcastToAll(message)
 
-	// Publish to Redis if available
+	// Publish to Redis for other servers (with server ID to prevent echo)
 	if s.Deps.RedisClient != nil {
 		broadcast := WSBroadcast{
-			Type:    "global",
-			Message: message,
+			Type:     "global",
+			Message:  message,
+			ServerID: s.ServerID,
 		}
 		PublishWS(s.Deps.RedisClient, broadcast)
 	}
@@ -324,8 +337,58 @@ func (s *WSServer) BroadcastToAllDistributed(message Message) {
 
 // CreateRoom creates a new group chat room
 func (s *WSServer) CreateRoom(roomID, name string, createdBy ulid.ULID, members []ulid.ULID) *Room {
-	s.Hub.mu.Lock()
-	defer s.Hub.mu.Unlock()
+	return s.Hub.CreateRoom(roomID, name, createdBy, members)
+}
+
+// JoinRoom adds a user to a room
+func (s *WSServer) JoinRoom(roomID string, userID ulid.ULID) error {
+	return s.Hub.JoinRoom(roomID, userID)
+}
+
+// LeaveRoom removes a user from a room
+func (s *WSServer) LeaveRoom(roomID string, userID ulid.ULID) error {
+	return s.Hub.LeaveRoom(roomID, userID)
+}
+
+// GetRoom returns a room by its ID
+func (h *Hub) GetRoom(roomID string) (*Room, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	room, exists := h.rooms[roomID]
+	return room, exists
+}
+
+// AddClientToRoom adds a client to a room for receiving messages
+func (h *Hub) AddClientToRoom(client *Client, roomID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if room, exists := h.rooms[roomID]; exists {
+		room.Clients[client] = struct{}{}
+	}
+}
+
+// RemoveClientFromRoom removes a client from a room
+func (h *Hub) RemoveClientFromRoom(client *Client, roomID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if room, exists := h.rooms[roomID]; exists {
+		delete(room.Clients, client)
+	}
+}
+
+// Stop gracefully shuts down the hub (for interface compatibility)
+func (h *Hub) Stop() {
+	// Basic hub doesn't have a formal stop mechanism
+	// In production, you might want to add proper cleanup here
+}
+
+// CreateRoom creates a new group chat room
+func (h *Hub) CreateRoom(roomID, name string, createdBy ulid.ULID, members []ulid.ULID) *Room {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 
 	memberMap := make(map[ulid.ULID]struct{})
 	for _, member := range members {
@@ -345,67 +408,41 @@ func (s *WSServer) CreateRoom(roomID, name string, createdBy ulid.ULID, members 
 		UpdatedAt: time.Now(),
 	}
 
-	s.Hub.rooms[roomID] = room
+	h.rooms[roomID] = room
 	return room
 }
 
 // JoinRoom adds a user to a room
-func (s *WSServer) JoinRoom(roomID string, userID ulid.ULID) bool {
-	s.Hub.mu.Lock()
-	defer s.Hub.mu.Unlock()
+func (h *Hub) JoinRoom(roomID string, userID ulid.ULID) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 
-	room, exists := s.Hub.rooms[roomID]
+	room, exists := h.rooms[roomID]
 	if !exists {
-		return false
+		return fmt.Errorf("room %s does not exist", roomID)
 	}
 
 	room.Members[userID] = struct{}{}
 	room.UpdatedAt = time.Now()
-	return true
+	return nil
 }
 
 // LeaveRoom removes a user from a room
-func (s *WSServer) LeaveRoom(roomID string, userID ulid.ULID) bool {
-	s.Hub.mu.Lock()
-	defer s.Hub.mu.Unlock()
+func (h *Hub) LeaveRoom(roomID string, userID ulid.ULID) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 
-	room, exists := s.Hub.rooms[roomID]
+	room, exists := h.rooms[roomID]
 	if !exists {
-		return false
+		return fmt.Errorf("room %s does not exist", roomID)
 	}
 
 	delete(room.Members, userID)
 	room.UpdatedAt = time.Now()
-	return true
+	return nil
 }
 
-// CreatePersonalChat creates or gets a personal chat between two users
-func (s *WSServer) CreatePersonalChat(user1, user2 ulid.ULID) string {
-	s.Hub.mu.Lock()
-	defer s.Hub.mu.Unlock()
-
-	// Create a consistent chat ID regardless of parameter order
-	var chatID string
-	if user1.String() < user2.String() {
-		chatID = user1.String() + "_" + user2.String()
-	} else {
-		chatID = user2.String() + "_" + user1.String()
-	}
-
-	// Check if chat already exists
-	if _, exists := s.Hub.personalChats[chatID]; !exists {
-		s.Hub.personalChats[chatID] = &PersonalChat{
-			ID:           chatID,
-			Participant1: user1,
-			Participant2: user2,
-			CreatedAt:    time.Now(),
-		}
-	}
-
-	return chatID
-}
-
-// IsUserOnline checks if a user is currently online (has any active connections)
+// IsUserOnline checks if a user has any active connections
 func (h *Hub) IsUserOnline(userID ulid.ULID) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -414,18 +451,18 @@ func (h *Hub) IsUserOnline(userID ulid.ULID) bool {
 	return exists && len(clients) > 0
 }
 
-// GetOnlineUsers returns a list of all currently online user IDs
+// GetOnlineUsers returns a list of all currently online users
 func (h *Hub) GetOnlineUsers() []ulid.ULID {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	var onlineUsers []ulid.ULID
+	users := make([]ulid.ULID, 0, len(h.clientsByUser))
 	for userID, clients := range h.clientsByUser {
 		if len(clients) > 0 {
-			onlineUsers = append(onlineUsers, userID)
+			users = append(users, userID)
 		}
 	}
-	return onlineUsers
+	return users
 }
 
 // GetUserConnectionCount returns the number of active connections for a user
@@ -444,13 +481,7 @@ func (h *Hub) GetOnlineUserCount() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	count := 0
-	for _, clients := range h.clientsByUser {
-		if len(clients) > 0 {
-			count++
-		}
-	}
-	return count
+	return len(h.clientsByUser)
 }
 
 // GetTotalConnectionCount returns the total number of active connections
@@ -461,7 +492,7 @@ func (h *Hub) GetTotalConnectionCount() int {
 	return len(h.clients)
 }
 
-// IsUserActivelyViewingChat checks if a user is currently viewing a specific chat
+// IsUserActivelyViewingChat checks if user is actively viewing a specific chat
 func (h *Hub) IsUserActivelyViewingChat(userID ulid.ULID, chatID string) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -476,56 +507,42 @@ func (h *Hub) IsUserActivelyViewingChat(userID ulid.ULID, chatID string) bool {
 	return false
 }
 
-// handleReadReceipt processes read receipt messages from clients
+// handleReadReceipt processes read receipt messages
 func (h *Hub) handleReadReceipt(message Message, sender *Client) {
-	if h.wsServer == nil {
-		log.Printf("No WSServer reference, cannot process read receipt")
+	if message.Metadata == nil {
+		log.Printf("Hub: Read receipt missing metadata for user %s", sender.UserID)
 		return
 	}
 
-	// For read receipts, the data comes in the event format where the actual data is in message metadata or as JSON in content
-	// The frontend sends: { event: "read_receipt", data: { chat_id: "123", last_read_message_id: "456", ... } }
-
-	var chatID, lastReadMessageID string
-
-	// Try to parse data from the message - it could be in RoomID for compatibility or in content
-	if message.RoomID != nil {
-		chatID = *message.RoomID
-	}
-
-	// The lastReadMessageID might be in the Content field or we need to parse from metadata
-	if message.Content != "" {
-		lastReadMessageID = message.Content
-	}
-
-	// If we still don't have the required data, try to parse from a JSON structure in Content
-	if chatID == "" || lastReadMessageID == "" {
-		log.Printf("Read receipt missing required data - chatID: '%s', lastReadMessageID: '%s'", chatID, lastReadMessageID)
-		log.Printf("Message details - Type: %s, Content: '%s', RoomID: %v", message.Type, message.Content, message.RoomID)
+	var readReceipt ReadReceiptRequest
+	if receipt, ok := message.Metadata.(ReadReceiptRequest); ok {
+		readReceipt = receipt
+	} else if receiptMap, ok := message.Metadata.(map[string]interface{}); ok {
+		if chatID, hasChat := receiptMap["chatId"].(string); hasChat {
+			readReceipt.ChatID = chatID
+		}
+		if lastMsgID, hasMsg := receiptMap["lastReadMessageId"].(string); hasMsg {
+			readReceipt.LastReadMessageID = lastMsgID
+		}
+	} else {
+		log.Printf("Hub: Invalid read receipt metadata format for user %s", sender.UserID)
 		return
 	}
 
-	log.Printf("Processing read receipt from user %s for chat %s, last read message: %s",
-		sender.UserID, chatID, lastReadMessageID)
-
-	// Use the WSServer to mark messages as read up to the specified message ID
-	err := h.wsServer.HandleMarkMessagesAsReadUpTo(sender.UserID, chatID, lastReadMessageID)
-	if err != nil {
-		log.Printf("Failed to process read receipt: %v", err)
-		// Send error back to client
-		errorMsg := Message{
-			Type:      MessageTypeError,
-			Content:   "Failed to mark messages as read",
-			From:      sender.UserID,
-			Timestamp: time.Now(),
-		}
-		errorMsgID, _ := ulid.New(ulid.Now(), nil)
-		errorMsg.ID = errorMsgID
-
-		select {
-		case sender.send <- errorMsg:
-		default:
-			close(sender.send)
-		}
+	if readReceipt.ChatID == "" || readReceipt.LastReadMessageID == "" {
+		return
 	}
+
+	// Process read receipt through WSServer
+	h.wsServer.HandleMarkMessagesAsReadUpTo(sender.UserID, readReceipt.ChatID, readReceipt.LastReadMessageID)
+}
+
+// RegisterClient implements HubInterface
+func (h *Hub) RegisterClient(client *Client) {
+	h.register <- client
+}
+
+// UnregisterClient implements HubInterface
+func (h *Hub) UnregisterClient(client *Client) {
+	h.unregister <- client
 }

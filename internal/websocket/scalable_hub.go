@@ -2,12 +2,14 @@ package ws
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"sync"
 	"time"
 
 	"github.com/oklog/ulid"
 	"github.com/redis/go-redis/v9"
+	db "github.com/witpeek/internal/db/sqlc"
 )
 
 // ScalableHub - Redesigned for high concurrency with minimal mutex contention
@@ -30,12 +32,23 @@ type ScalableHub struct {
 
 	// Room membership tracking
 	roomMembers map[string]map[ulid.ULID]bool // roomID -> userID -> true
+	rooms       map[string]*Room              // Full room data
 	roomMutex   sync.RWMutex
 
 	// Background workers
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+
+	// WebSocket server reference for offline message handling
+	wsServer *WSServer
+
+	// Register and unregister channels for compatibility
+	register   chan *Client
+	unregister chan *Client
+
+	// Connection and performance management
+	connectionManager *ConnectionManager
 }
 
 type ClientShard struct {
@@ -54,7 +67,8 @@ type MessageJob struct {
 	Type     string
 	UserID   ulid.ULID
 	Message  Message
-	Priority int // High priority for read receipts, normal for chat messages
+	Priority int     // High priority for read receipts, normal for chat messages
+	Client   *Client // Include client for message processing
 }
 
 type ReadReceiptJob struct {
@@ -66,26 +80,31 @@ type ReadReceiptJob struct {
 
 func NewScalableHub(shardCount, workerCount int, redisClient *redis.Client, nodeID string) *ScalableHub {
 	if shardCount == 0 {
-		shardCount = 32 // Good default for up to 10K users
+		shardCount = 64 // Optimized for 100K users
 	}
 	if workerCount == 0 {
-		workerCount = 8 // Number of CPU cores typically
+		workerCount = 16 // Increase default worker count
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 
+	// Initialize connection manager with optimized limits
+	connectionManager := NewConnectionManager(DefaultConnectionLimits())
+
 	hub := &ScalableHub{
-		clientShards:     make([]*ClientShard, shardCount),
-		shardCount:       shardCount,
-		messageWorkers:   make([]*MessageWorker, workerCount),
-		workerCount:      workerCount,
-		messageQueue:     make(chan MessageJob, 10000), // Large buffer for bursts
-		readReceiptQueue: make(chan ReadReceiptJob, 5000),
-		redisClient:      redisClient,
-		nodeID:           nodeID,
-		roomMembers:      make(map[string]map[ulid.ULID]bool),
-		ctx:              ctx,
-		cancel:           cancel,
+		clientShards:      make([]*ClientShard, shardCount),
+		shardCount:        shardCount,
+		messageWorkers:    make([]*MessageWorker, workerCount),
+		workerCount:       workerCount,
+		messageQueue:      make(chan MessageJob, 20000),     // Increased buffer for 100K users
+		readReceiptQueue:  make(chan ReadReceiptJob, 10000), // Increased buffer
+		redisClient:       redisClient,
+		nodeID:            nodeID,
+		roomMembers:       make(map[string]map[ulid.ULID]bool),
+		rooms:             make(map[string]*Room),
+		ctx:               ctx,
+		cancel:            cancel,
+		connectionManager: connectionManager,
 	}
 
 	// Initialize shards
@@ -130,6 +149,12 @@ func (h *ScalableHub) Stop() {
 	h.cancel()
 	close(h.messageQueue)
 	close(h.readReceiptQueue)
+
+	// Clean up connection manager
+	if h.connectionManager != nil {
+		h.connectionManager.Stop()
+	}
+
 	h.wg.Wait()
 }
 
@@ -169,6 +194,11 @@ func (h *ScalableHub) SendToUserOptimized(userID ulid.ULID, message Message) {
 			h.removeClient(client)
 		}
 	}
+}
+
+// SendToUser sends a message to a specific user (all their connected clients)
+func (h *ScalableHub) SendToUser(userID ulid.ULID, message Message) {
+	h.SendToUserOptimized(userID, message)
 }
 
 // SendToRoomOptimized sends a message to all clients in a room with optimized performance
@@ -271,40 +301,40 @@ func (h *ScalableHub) publishRoomMessage(roomID string, message Message) {
 }
 */
 
-// isClientInRoom checks if a client is subscribed to a specific room
-func (h *ScalableHub) isClientInRoom(client *Client, roomID string) bool {
-	if client == nil {
-		return false
-	}
-
-	h.roomMutex.RLock()
-	defer h.roomMutex.RUnlock()
-
-	roomUsers, exists := h.roomMembers[roomID]
-	if !exists {
-		return false
-	}
-
-	return roomUsers[client.UserID]
-}
-
 // JoinRoom adds a user to a room
-func (h *ScalableHub) JoinRoom(userID ulid.ULID, roomID string) {
+func (h *ScalableHub) JoinRoom(roomID string, userID ulid.ULID) error {
 	h.roomMutex.Lock()
 	defer h.roomMutex.Unlock()
+
+	// Check if room exists
+	if _, exists := h.rooms[roomID]; !exists {
+		return fmt.Errorf("room %s does not exist", roomID)
+	}
 
 	if h.roomMembers[roomID] == nil {
 		h.roomMembers[roomID] = make(map[ulid.ULID]bool)
 	}
 	h.roomMembers[roomID][userID] = true
 
+	// Update room object if it exists
+	if room, exists := h.rooms[roomID]; exists {
+		room.Members[userID] = struct{}{}
+		room.UpdatedAt = time.Now()
+	}
+
 	log.Printf("User %s joined room %s", userID, roomID)
+	return nil
 }
 
 // LeaveRoom removes a user from a room
-func (h *ScalableHub) LeaveRoom(userID ulid.ULID, roomID string) {
+func (h *ScalableHub) LeaveRoom(roomID string, userID ulid.ULID) error {
 	h.roomMutex.Lock()
 	defer h.roomMutex.Unlock()
+
+	// Check if room exists
+	if _, exists := h.rooms[roomID]; !exists {
+		return fmt.Errorf("room %s does not exist", roomID)
+	}
 
 	if roomUsers, exists := h.roomMembers[roomID]; exists {
 		delete(roomUsers, userID)
@@ -315,7 +345,14 @@ func (h *ScalableHub) LeaveRoom(userID ulid.ULID, roomID string) {
 		}
 	}
 
+	// Update room object if it exists
+	if room, exists := h.rooms[roomID]; exists {
+		delete(room.Members, userID)
+		room.UpdatedAt = time.Now()
+	}
+
 	log.Printf("User %s left room %s", userID, roomID)
+	return nil
 }
 
 // BroadcastToAll sends a message to all connected clients across all shards
@@ -388,20 +425,63 @@ func (h *ScalableHub) processReadReceiptBatches() {
 
 // processBatch - Process read receipts in batches for better DB performance
 func (h *ScalableHub) processBatch(batch []ReadReceiptJob) {
-	// Group by chat_id for more efficient DB operations
-	chatGroups := make(map[string][]ReadReceiptJob)
-	for _, job := range batch {
-		chatGroups[job.ChatID] = append(chatGroups[job.ChatID], job)
+	if len(batch) == 0 {
+		return
 	}
 
-	// Process each chat's read receipts
-	for chatID, jobs := range chatGroups {
-		// For now, process sequentially, but could be parallelized further
-		for _, job := range jobs {
-			// This would call your existing HandleMarkMessagesAsReadUpTo
-			// but could be optimized with batch SQL operations
-			log.Printf("Processing read receipt for chat %s, user %s, message %s",
-				chatID, job.UserID, job.LastReadMessageID)
+	// Use direct database batch processing instead of going through BatchedReadReceiptProcessor
+	// to avoid double-batching and potential bottlenecks
+	if h.wsServer != nil && h.wsServer.Deps != nil && h.wsServer.Deps.Store != nil {
+		// Prepare batch parameters for direct database call
+		userIDs := make([]string, len(batch))
+		chatIDs := make([]string, len(batch))
+		messageIDs := make([]string, len(batch))
+		timestamps := make([]time.Time, len(batch))
+
+		for i, job := range batch {
+			userIDs[i] = job.UserID.String()
+			chatIDs[i] = job.ChatID
+			messageIDs[i] = job.LastReadMessageID
+			timestamps[i] = job.Timestamp
+		}
+
+		// Direct database batch call - more efficient than going through BatchedReadReceiptProcessor
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		err := h.wsServer.Deps.Store.BatchMarkMessagesAsRead(ctx, db.BatchMarkMessagesAsReadParams{
+			UserIds:          userIDs,
+			ChatIds:          chatIDs,
+			LastMessageIds:   messageIDs,
+			ReadAtTimestamps: timestamps,
+		})
+
+		if err != nil {
+			log.Printf("ScalableHub: Failed to process read receipt batch of %d items: %v", len(batch), err)
+		} else {
+			// log.Printf("ScalableHub: Successfully processed read receipt batch of %d items", len(batch))
+
+			// Notify other participants about read status changes
+			h.notifyBatchReadStatusUpdates(batch)
+		}
+	} else {
+		log.Printf("ScalableHub: WSServer or dependencies not available for batch processing")
+	}
+}
+
+// notifyBatchReadStatusUpdates notifies other chat participants about batch read status changes
+func (h *ScalableHub) notifyBatchReadStatusUpdates(batch []ReadReceiptJob) {
+	// Group notifications by chat to avoid spam
+	chatNotifications := make(map[string]ulid.ULID) // chatID -> userID who read
+
+	for _, job := range batch {
+		chatNotifications[job.ChatID] = job.UserID
+	}
+
+	// Send notifications for each chat
+	for chatID, userID := range chatNotifications {
+		if h.wsServer != nil {
+			go h.wsServer.notifyMessageStatusUpdate(userID, chatID, "read")
 		}
 	}
 }
@@ -448,6 +528,13 @@ func (h *ScalableHub) removeClient(client *Client) {
 			shard.clientsByUser[client.UserID] = clients
 		}
 	}
+
+	// Remove the connection from manager
+	h.connectionManager.RemoveConnection(client.UserID)
+
+	// totalConnections, _ := h.connectionManager.GetConnectionStats()
+	// log.Printf("Client removed for user %s. Total connections: %d",
+	// 	client.UserID, totalConnections)
 }
 
 // MessageWorker processes messages asynchronously
@@ -456,10 +543,14 @@ func (w *MessageWorker) Start(wg *sync.WaitGroup) {
 
 	for job := range w.jobQueue {
 		switch job.Type {
+		case "handle_message":
+			w.hub.processMessage(job.Message, job.Client)
 		case "send_user":
 			w.hub.SendToUserOptimized(job.UserID, job.Message)
 		case "send_room":
 			// Implement room sending
+		default:
+			log.Printf("Unknown job type: %s", job.Type)
 		}
 	}
 }
@@ -479,4 +570,334 @@ func (h *ScalableHub) dispatchMessages() {
 			// Worker busy, could implement backpressure handling
 		}
 	}
+}
+
+// SetWSServer sets the WebSocket server reference for offline message handling
+func (h *ScalableHub) SetWSServer(server *WSServer) {
+	h.wsServer = server
+}
+
+// RegisterClient adds a client to the appropriate shard
+func (h *ScalableHub) RegisterClient(client *Client) {
+	// Check connection limits
+	if !h.connectionManager.CanAcceptConnection(client.UserID) {
+		log.Printf("Connection rejected for user %s due to limits", client.UserID)
+		client.conn.Close()
+		return
+	}
+
+	shardIndex := h.GetUserShard(client.UserID)
+	shard := h.clientShards[shardIndex]
+
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
+
+	shard.clients[client] = struct{}{}
+	shard.clientsByUser[client.UserID] = append(shard.clientsByUser[client.UserID], client)
+
+	// Record the connection
+	h.connectionManager.AddConnection(client.UserID)
+
+	// totalConnections, _ := h.connectionManager.GetConnectionStats()
+	// log.Printf("Client registered for user %s. Total connections: %d",
+	// 	client.UserID, totalConnections)
+} // UnregisterClient removes a client from its shard
+func (h *ScalableHub) UnregisterClient(client *Client) {
+	h.removeClient(client)
+}
+
+// HandleMessage routes messages based on chat type and saves to database
+func (h *ScalableHub) HandleMessage(message Message, sender *Client) {
+	if h.wsServer == nil {
+		return // No WSServer reference, can't save to database
+	}
+
+	// Add message to processing queue for async handling
+	job := MessageJob{
+		Type:     "handle_message",
+		UserID:   sender.UserID,
+		Message:  message,
+		Priority: 1, // Normal priority
+		Client:   sender,
+	}
+
+	select {
+	case h.messageQueue <- job:
+	default:
+		// Queue full, process synchronously as fallback
+		h.processMessage(message, sender)
+	}
+}
+
+// processMessage handles message processing logic
+func (h *ScalableHub) processMessage(message Message, sender *Client) {
+	switch message.Type {
+	case MessageTypeChatFocus:
+		// check if ChatId is a valid ulid
+		if _, err := ulid.Parse(message.ChatID.String()); err != nil {
+			log.Printf("ScalableHub: Invalid ChatID in ChatFocus message: %s", message.ChatID)
+			return
+		}
+		sender.activeChat = message.ChatID.String()
+
+	case MessageTypeChatBlur:
+		sender.activeChat = ""
+	case MessageTypeReadReceipt:
+		h.handleReadReceipt(message, sender)
+	case MessageTypeTypingStart, MessageTypeTypingStop:
+		if _, err := ulid.Parse(message.ChatID.String()); err != nil {
+			log.Printf("ScalableHub: Invalid ChatID in TypingIndicator message: %s", message.ChatID)
+			return
+		}
+
+		isTyping := message.Type == MessageTypeTypingStart
+		h.wsServer.HandleTypingIndicator(sender.UserID, message.ChatID, isTyping)
+
+	case MessageTypeGetMessages:
+		if message.Metadata != nil {
+			if request, ok := message.Metadata.(GetMessagesRequest); ok {
+				h.wsServer.HandleGetMessages(sender.UserID, request)
+			}
+		}
+	case MessageTypeChat, MessageTypeFile:
+		switch message.ChatType {
+		case ChatTypePersonal:
+			h.handlePersonalMessage(message, sender)
+		case ChatTypeGroup:
+			h.handleGroupMessage(message, sender)
+		}
+	}
+}
+
+// handlePersonalMessage handles one-on-one chat messages
+func (h *ScalableHub) handlePersonalMessage(message Message, sender *Client) {
+	if message.To == nil {
+		return
+	}
+
+	var err error
+	if message.Type == MessageTypeFile && message.File != nil {
+		err = h.wsServer.SendPersonalFileMessageWithID(message.ID, message.ChatID, sender.UserID, *message.To, *message.File, message.Content)
+	} else {
+		err = h.wsServer.SendPersonalMessageWithID(message.ID, message.ChatID, sender.UserID, *message.To, message.Content)
+	}
+
+	if err != nil {
+		errorMsg := Message{
+			Type:      MessageTypeError,
+			Content:   "Failed to send message: " + err.Error(),
+			From:      sender.UserID,
+			Timestamp: message.Timestamp,
+		}
+		errorMsgID, _ := ulid.New(ulid.Now(), nil)
+		errorMsg.ID = errorMsgID
+		h.SendToUser(sender.UserID, errorMsg)
+	}
+}
+
+// handleGroupMessage handles group chat messages
+func (h *ScalableHub) handleGroupMessage(message Message, sender *Client) {
+	if _, err := ulid.Parse(message.ChatID.String()); err != nil {
+		log.Printf("ScalableHub: Invalid ChatID in group message: %s", message.ChatID)
+		return
+	}
+
+	var err error
+	if message.Type == MessageTypeFile && message.File != nil {
+		err = h.wsServer.SendGroupFileMessage(sender.UserID, message.ChatID, *message.File, message.Content)
+	} else {
+		err = h.wsServer.SendGroupMessage(sender.UserID, message.ChatID, message.Content)
+	}
+
+	if err != nil {
+		errorMsg := Message{
+			Type:      MessageTypeError,
+			Content:   "Failed to send group message: " + err.Error(),
+			From:      sender.UserID,
+			Timestamp: message.Timestamp,
+		}
+		errorMsgID, _ := ulid.New(ulid.Now(), nil)
+		errorMsg.ID = errorMsgID
+		h.SendToUser(sender.UserID, errorMsg)
+	}
+}
+
+// handleReadReceipt processes read receipt messages from clients
+func (h *ScalableHub) handleReadReceipt(message Message, sender *Client) {
+	var chatID, lastReadMessageID string
+
+	// First try to get data from Metadata (new proper format)
+	if message.Metadata != nil {
+		if receipt, ok := message.Metadata.(ReadReceiptRequest); ok {
+			chatID = receipt.ChatID
+			lastReadMessageID = receipt.LastReadMessageID
+		} else if receiptMap, ok := message.Metadata.(map[string]interface{}); ok {
+			if cID, hasChat := receiptMap["chatId"].(string); hasChat {
+				chatID = cID
+			}
+			if lmID, hasMsg := receiptMap["lastReadMessageId"].(string); hasMsg {
+				lastReadMessageID = lmID
+			}
+		}
+	}
+
+	// Fallback to using Content field if lastReadMessageID is missing
+	if lastReadMessageID == "" && message.Content != "" {
+		lastReadMessageID = message.Content
+	}
+
+	if chatID == "" || lastReadMessageID == "" {
+		log.Printf("ScalableHub: Invalid read receipt data - chatID: %s, lastReadMessageID: %s", chatID, lastReadMessageID)
+		return
+	}
+
+	h.AddReadReceiptJob(sender.UserID, chatID, lastReadMessageID)
+}
+
+// CreateRoom creates a new group chat room
+func (h *ScalableHub) CreateRoom(roomID, name string, createdBy ulid.ULID, members []ulid.ULID) *Room {
+	h.roomMutex.Lock()
+	defer h.roomMutex.Unlock()
+
+	memberMap := make(map[ulid.ULID]struct{})
+	for _, member := range members {
+		memberMap[member] = struct{}{}
+	}
+	// Ensure creator is in the room
+	memberMap[createdBy] = struct{}{}
+
+	room := &Room{
+		ID:        roomID,
+		Name:      name,
+		Type:      ChatTypeGroup,
+		Members:   memberMap,
+		Clients:   make(map[*Client]struct{}),
+		CreatedBy: createdBy,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+
+	h.rooms[roomID] = room
+
+	// Update roomMembers tracking
+	if h.roomMembers[roomID] == nil {
+		h.roomMembers[roomID] = make(map[ulid.ULID]bool)
+	}
+	for member := range memberMap {
+		h.roomMembers[roomID][member] = true
+	}
+
+	return room
+}
+
+// GetRoom returns a room by its ID
+func (h *ScalableHub) GetRoom(roomID string) (*Room, bool) {
+	h.roomMutex.RLock()
+	defer h.roomMutex.RUnlock()
+
+	room, exists := h.rooms[roomID]
+	return room, exists
+}
+
+// AddClientToRoom adds a client to a room for receiving messages
+func (h *ScalableHub) AddClientToRoom(client *Client, roomID string) {
+	h.roomMutex.Lock()
+	defer h.roomMutex.Unlock()
+
+	if room, exists := h.rooms[roomID]; exists {
+		room.Clients[client] = struct{}{}
+	}
+}
+
+// RemoveClientFromRoom removes a client from a room
+func (h *ScalableHub) RemoveClientFromRoom(client *Client, roomID string) {
+	h.roomMutex.Lock()
+	defer h.roomMutex.Unlock()
+
+	if room, exists := h.rooms[roomID]; exists {
+		delete(room.Clients, client)
+	}
+}
+
+// User status methods for interface compatibility
+
+// IsUserOnline checks if a user has any active connections
+func (h *ScalableHub) IsUserOnline(userID ulid.ULID) bool {
+	shardIndex := h.GetUserShard(userID)
+	shard := h.clientShards[shardIndex]
+
+	shard.mu.RLock()
+	defer shard.mu.RUnlock()
+
+	clients, exists := shard.clientsByUser[userID]
+	return exists && len(clients) > 0
+}
+
+// GetOnlineUsers returns a list of all currently online users
+func (h *ScalableHub) GetOnlineUsers() []ulid.ULID {
+	var onlineUsers []ulid.ULID
+
+	for _, shard := range h.clientShards {
+		shard.mu.RLock()
+		for userID, clients := range shard.clientsByUser {
+			if len(clients) > 0 {
+				onlineUsers = append(onlineUsers, userID)
+			}
+		}
+		shard.mu.RUnlock()
+	}
+
+	return onlineUsers
+}
+
+// GetUserConnectionCount returns the number of active connections for a user
+func (h *ScalableHub) GetUserConnectionCount(userID ulid.ULID) int {
+	shardIndex := h.GetUserShard(userID)
+	shard := h.clientShards[shardIndex]
+
+	shard.mu.RLock()
+	defer shard.mu.RUnlock()
+
+	if clients, exists := shard.clientsByUser[userID]; exists {
+		return len(clients)
+	}
+	return 0
+}
+
+// GetOnlineUserCount returns the total number of online users
+func (h *ScalableHub) GetOnlineUserCount() int {
+	count := 0
+	for _, shard := range h.clientShards {
+		shard.mu.RLock()
+		count += len(shard.clientsByUser)
+		shard.mu.RUnlock()
+	}
+	return count
+}
+
+// IsUserActivelyViewingChat checks if user is actively viewing a specific chat
+func (h *ScalableHub) IsUserActivelyViewingChat(userID ulid.ULID, chatID string) bool {
+	shardIndex := h.GetUserShard(userID)
+	shard := h.clientShards[shardIndex]
+
+	shard.mu.RLock()
+	defer shard.mu.RUnlock()
+
+	if clients, exists := shard.clientsByUser[userID]; exists {
+		for _, client := range clients {
+			if client.activeChat == chatID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Run starts the main processing loop (compatibility with Hub interface)
+func (h *ScalableHub) Run() {
+	// ScalableHub uses Start() instead of Run(), but we need this for interface compatibility
+	h.Start()
+
+	// Keep running until context is cancelled
+	<-h.ctx.Done()
 }
