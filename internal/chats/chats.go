@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/oklog/ulid"
@@ -21,11 +22,16 @@ type CreatePersonalChatRequest struct {
 	ToUserID string `json:"toUserId" example:"01ARZ3NDEKTSV4RRFFQ69G5FAV" validate:"required"`
 }
 
+type CreatePersonalChatResponse struct {
+	ChatID string `json:"chatId" example:"01ARZ3NDEKTSV4RRFFQ69G5FAV"`
+}
+
 // @Summary Create or find a personal chat with another user
 // @Description Creates a personal chat with another user if it doesn't exist, or returns the existing chat ID.
 // @Tags chats
 // @Accept json
 // @Produce json
+// @Success 200 {object} CreatePersonalChatResponse "Chat created or found successfully"
 // @Param body body CreatePersonalChatRequest true "Request body containing the ID of the user to chat with"
 // @Security BearerAuth
 // @Router /chat/chats/personal [post]
@@ -63,7 +69,7 @@ func (h *Handler) GetOrCreatePersonalChatHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, fmt.Errorf("Failed to create/find chat"))
 	}
 
-	return responses.OKResponse(c, fiber.Map{"chatId": chatID}, "Chat created or found successfully")
+	return responses.OKResponse(c, CreatePersonalChatResponse{ChatID: chatID}, "Chat created or found successfully")
 }
 
 // @Summary Get active chats with last messages
@@ -71,6 +77,7 @@ func (h *Handler) GetOrCreatePersonalChatHandler(c *fiber.Ctx) error {
 // @Tags chats
 // @Accept json
 // @Produce json
+// @Success 200 {array} ChatInfo "List of active chats with last messages"
 // @Security BearerAuth
 // @Router /chat/chats [get]
 func (h *Handler) GetActiveChatLastMessagesHandler(c *fiber.Ctx) error {
@@ -92,16 +99,16 @@ func (h *Handler) GetActiveChatLastMessagesHandler(c *fiber.Ctx) error {
 	var chatList []ChatInfo
 	for _, chat := range chats {
 		// Format unread count for display (show "9+" when count is 9 or more)
-		var unreadDisplay interface{}
+		var unreadDisplay string
 		var hasUnread bool
 		if chat.UnreadCount >= 9 {
 			unreadDisplay = "9+"
 			hasUnread = true
 		} else if chat.UnreadCount > 0 {
-			unreadDisplay = chat.UnreadCount
+			unreadDisplay = strconv.Itoa(int(chat.UnreadCount))
 			hasUnread = true
 		} else {
-			unreadDisplay = 0
+			unreadDisplay = "0"
 			hasUnread = false
 		}
 
@@ -125,13 +132,20 @@ func (h *Handler) GetActiveChatLastMessagesHandler(c *fiber.Ctx) error {
 				senderImageUrl = &chat.LastMessageSenderImageUrl.String
 			}
 
+			var messageType db.MType
+			if chat.LastMessageType.Valid {
+				messageType = chat.LastMessageType.MType
+			} else {
+				messageType = "text"
+			}
+
 			chatInfo.LastMessage = LastMessage{
 				ID:          chat.LastMessageID.String,
 				Content:     helpers.PGTextToString(chat.LastMessageContent),
 				SenderID:    helpers.PGTextToString(chat.LastMessageSenderID),
 				SenderName:  helpers.PGTextToString(chat.LastMessageSenderName),
 				ImageUrl:    senderImageUrl,
-				MessageType: chat.LastMessageType,
+				MessageType: messageType,
 				FileData:    chat.LastMessageFileData,
 				CreatedAt:   *helpers.PGTimestamptzToTimeOrNil(chat.LastMessageAt),
 			}
@@ -170,17 +184,20 @@ func (h *Handler) GetActiveChatLastMessagesHandler(c *fiber.Ctx) error {
 
 }
 
+type GetMessagesInChatResponse struct {
+	Messages   []ChatMessagesResponse `json:"messages"`
+	HasMore    bool                   `json:"hasMore"`
+	NextCursor string                 `json:"nextCursor,omitempty"`
+}
+
 // @Summary Get paginated messages in a chat
 // @Description Retrieves messages in a chat with pagination support using cursor-based pagination
 // @Tags chats
 // @Accept json
 // @Produce json
-// @Param Authorization header string true "Bearer token"
 // @Param chatId path string true "Chat ID"
 // @Param cursor query string false "Cursor for pagination (ULID of last message)"
-// @Success 200 {object} map[string]interface{} "Messages retrieved successfully"
-// @Failure 400 {object} map[string]interface{} "Bad request"
-// @Failure 500 {object} map[string]interface{} "Internal server error"
+// @Success 200 {object} GetMessagesInChatResponse "Messages retrieved successfully"
 // @Security BearerAuth
 // @Router /chat/messages/{chatId} [get]
 func (h *Handler) GetMessagesInChatHandler(c *fiber.Ctx) error {
@@ -229,10 +246,10 @@ func (h *Handler) GetMessagesInChatHandler(c *fiber.Ctx) error {
 		nextCursor = messages[len(messages)-1].ID
 	}
 
-	return responses.OKResponse(c, fiber.Map{
-		"messages":   messages,
-		"hasMore":    hasMore,
-		"nextCursor": nextCursor,
-	})
+	return responses.OKResponse(c, GetMessagesInChatResponse{
+		Messages:   transformChatMessages(messages),
+		HasMore:    hasMore,
+		NextCursor: nextCursor,
+	}, "Messages retrieved successfully")
 
 }

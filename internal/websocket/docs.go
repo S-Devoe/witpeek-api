@@ -19,7 +19,7 @@ import "github.com/gofiber/fiber/v2"
 // @Description   "data": { ... }
 // @Description }
 // @Description ```
-// @Description ## Outgoing Messages (Client\ -> Server)
+// @Description ## Outgoing Messages (Client -> Server)
 // @Description
 // @Description ### 1. Send Chat Message
 // @Description ```json
@@ -29,51 +29,53 @@ import "github.com/gofiber/fiber/v2"
 // @Description     "content": "Hello there!",
 // @Description     "chatType": "personal",
 // @Description     "to": "01HJQM9X7G8YK2N3P4QRST6VWX"
+// @Description     "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX"  // For legacy support
 // @Description   }
 // @Description }
 // @Description ```
 // @Description
-// @Description ### 2. Chat Message (Group)
-// @Description ```json
-// @Description {
-// @Description   "event": "chat_message",
-// @Description   "data": {
-// @Description     "content": "Hello everyone!",
-// @Description     "chatType": "group",
-// @Description     "roomId": "group_chat_123"
-// @Description   }
-// @Description }
-// @Description ```
-// @Description
-// @Description ### 3. File Message
+// @Description ### 2. File Message
 // @Description ```json
 // @Description {
 // @Description   "event": "file_message",
 // @Description   "data": {
-// @Description     "content": "Check out this document",
+// @Description     "content": "Check out this nice picture",
 // @Description     "chatType": "personal",
 // @Description     "to": "01HJQM9X7G8YK2N3P4QRST6VWX",
 // @Description     "file": {
-// @Description       "url": "https://res.cloudinary.com/example/document.pdf",
+// @Description       "fileUrl": "https://res.cloudinary.com/example/document.pdf",
 // @Description       "fileName": "document.pdf",
 // @Description       "fileSize": 1024000,
-// @Description       "mimeType": "application/pdf"
+// @Description       "mimeType": "can be one of application/pdf, image/jpeg, video/mp4, etc."
 // @Description     }
 // @Description   }
 // @Description }
 // @Description ```
 // @Description
-// @Description ### 4. Typing Indicators
+// @Description ### 3. Typing Indicators
 // @Description ```json
 // @Description {
 // @Description   "event": "typing_start",
 // @Description   "data": {
-// @Description     "roomId": "chat_123"
+// @Description     "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "chatType": "personal",
 // @Description   }
 // @Description }
 // @Description ```
 // @Description
-// @Description ### 5. Read Receipt
+// @Description ```json
+// @Description {
+// @Description   "event": "typing_stop",
+// @Description   "data": {
+// @Description     "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "chatType": "personal",
+// @Description   }
+// @Description }
+// @Description ```
+// @Description
+// @Description
+// @Description
+// @Description ### 4. Read Receipt
 // @Description ```json
 // @Description {
 // @Description   "event": "read_receipt",
@@ -84,7 +86,7 @@ import "github.com/gofiber/fiber/v2"
 // @Description }
 // @Description ```
 // @Description
-// @Description ### 6. Chat Focus/Blur
+// @Description ### 5. Chat Focus/Blur
 // @Description ```json
 // @Description {
 // @Description   "event": "chat_focus",
@@ -94,7 +96,7 @@ import "github.com/gofiber/fiber/v2"
 // @Description }
 // @Description ```
 // @Description
-// @Description ### 7. Get Message History
+// @Description ### 6. Get Message History
 // @Description ```json
 // @Description {
 // @Description   "event": "get_messages",
@@ -106,7 +108,7 @@ import "github.com/gofiber/fiber/v2"
 // @Description }
 // @Description ```
 // @Description
-// @Description ### 8. Get File Messages
+// @Description ### 7. Get File Messages
 // @Description ```json
 // @Description {
 // @Description   "event": "get_file_messages",
@@ -114,6 +116,83 @@ import "github.com/gofiber/fiber/v2"
 // @Description     "chatId": "chat_123",
 // @Description     "cursor": "01HJQM9X7G8YK2N3P4QRST6VWX",
 // @Description     "limit": 10
+// @Description   }
+// @Description }
+// @Description ```
+// @Description
+// @Description
+// @Description ## Incoming Messages (Server -> Client)
+// @Description
+// @Description ### 1. Chat Message
+// @Description ```json
+// @Description {
+// @Description   "event": "chat_message",
+// @Description   "data": {
+// @Description     "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "content": "Hello there!",
+// @Description     "chatType": "personal",
+// @Description     "to": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "timestamp": "2025-08-26T13:06:50.540305+01:00",
+// @Description     "senderInfo":  {
+// @Description            "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+// @Description        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+// @Description        "name": "Deevoe My Gee"
+// @Description   }
+// @Description
+// @Description ```
+// @Description
+// @Description ### 2. User Online
+// @Description ```json
+// @Description {
+// @Description   "event": "user_online",
+// @Description   "data": {
+// @Description     "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "chatId": "0000000000000000000000", NOTE: you don't need this, so it will return 0s
+// @Description     "chatType": "",
+// @Description     "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "timestamp": "2025-08-26T13:06:50.540305+01:00",
+// @Description     "senderInfo":  {
+// @Description            "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+// @Description        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+// @Description        "name": "Deevoe My Gee"
+// @Description   }
+// @Description
+// @Description ```
+// @Description ### 3. Typing Indicators
+// @Description ```json
+// @Description {
+// @Description   "event": "typing_start",
+// @Description   "data": {
+// @Description     "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "timestamp": "2025-08-26T13:06:50.540305+01:00",
+// @Description     "chatType": "",
+// @Description     "senderInfo":  {
+// @Description        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+// @Description        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+// @Description        "name": "Deevoe My Gee"
+// @Description   }
+// @Description   }
+// @Description }
+// @Description ```
+// @Description
+// @Description ```json
+// @Description {
+// @Description   "event": "typing_stop",
+// @Description   "data": {
+// @Description     "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "timestamp": "2025-08-26T13:06:50.540305+01:00",
+// @Description     "chatType": "",
+// @Description     "senderInfo":  {
+// @Description        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+// @Description        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+// @Description        "name": "Deevoe My Gee"
+// @Description   }
 // @Description   }
 // @Description }
 // @Description ```

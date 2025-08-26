@@ -56,6 +56,74 @@ definitions:
         example: "8234567890"
         type: string
     type: object
+  chats.ChatInfo:
+    properties:
+      chatType:
+        example: personal
+        type: string
+      createdAt:
+        example: "2023-01-01T00:00:00Z"
+        type: string
+      hasUnread:
+        example: true
+        type: boolean
+      id:
+        example: 01ARZ3NDEKTSV4RRFFQ69G5FAV
+        type: string
+      imageUrl:
+        example: https://example.com/avatar.jpg
+        type: string
+      lastMessage:
+        allOf:
+        - $ref: '#/definitions/chats.LastMessage'
+        description: Optional last message
+      name:
+        example: John Doe
+        type: string
+      participants:
+        description: For personal chats
+        items:
+          $ref: '#/definitions/chats.Participant'
+        type: array
+      unreadCount:
+        description: Can be int or "9+"
+        example: "5"
+        type: string
+      unreadRaw:
+        description: Raw unread count
+        example: 5
+        type: integer
+      updatedAt:
+        example: "2023-01-01T00:00:00Z"
+        type: string
+    type: object
+  chats.ChatMessagesResponse:
+    properties:
+      chatId:
+        type: string
+      content:
+        type: string
+      createdAt:
+        type: string
+      editedAt:
+        type: string
+      file:
+        $ref: '#/definitions/ws.FileAttachment'
+      id:
+        type: string
+      isEdited:
+        type: boolean
+      messageType:
+        $ref: '#/definitions/db.MType'
+      replyToMessageId:
+        type: string
+      senderId:
+        type: string
+      senderInfo:
+        $ref: '#/definitions/chats.SenderInfo'
+      updatedAt:
+        type: string
+    type: object
   chats.CreatePersonalChatRequest:
     properties:
       toUserId:
@@ -63,6 +131,77 @@ definitions:
         type: string
     required:
     - toUserId
+    type: object
+  chats.CreatePersonalChatResponse:
+    properties:
+      chatId:
+        example: 01ARZ3NDEKTSV4RRFFQ69G5FAV
+        type: string
+    type: object
+  chats.GetMessagesInChatResponse:
+    properties:
+      hasMore:
+        type: boolean
+      messages:
+        items:
+          $ref: '#/definitions/chats.ChatMessagesResponse'
+        type: array
+      nextCursor:
+        type: string
+    type: object
+  chats.LastMessage:
+    properties:
+      content:
+        example: Hello, how are you?
+        type: string
+      createdAt:
+        example: "2023-01-01T00:00:00Z"
+        type: string
+      fileData:
+        description: Optional file data
+      id:
+        example: 01ARZ3NDEKTSV4RRFFQ69G5FAV
+        type: string
+      imageUrl:
+        example: https://example.com/avatar.jpg
+        type: string
+      messageType:
+        allOf:
+        - $ref: '#/definitions/db.MType'
+        example: text
+      senderId:
+        example: 01ARZ3NDEKTSV4RRFFQ69G5FAV
+        type: string
+      senderName:
+        example: John Doe
+        type: string
+    type: object
+  chats.Participant:
+    properties:
+      imageUrl:
+        description: Optional image URL
+        example: https://example.com/avatar.jpg
+        type: string
+      name:
+        description: Optional name
+        example: John Doe
+        type: string
+      role:
+        description: e.g., "member", "admin"
+        example: member
+        type: string
+      userId:
+        example: 01ARZ3NDEKTSV4RRFFQ69G5FAV
+        type: string
+    type: object
+  chats.SenderInfo:
+    properties:
+      id:
+        type: string
+      imageUrl:
+        type: string
+      name:
+        type: string
     type: object
   cloudinary.ResourceType:
     enum:
@@ -74,6 +213,20 @@ definitions:
     - ResourceImage
     - ResourceVideo
     - ResourceRaw
+  db.MType:
+    enum:
+    - text
+    - file
+    - image
+    - video
+    - audio
+    type: string
+    x-enum-varnames:
+    - MTypeText
+    - MTypeFile
+    - MTypeImage
+    - MTypeVideo
+    - MTypeAudio
   follow.FollowUserResponse:
     properties:
       message:
@@ -191,6 +344,21 @@ definitions:
       phoneNumber:
         type: string
       updatedAt:
+        type: string
+    type: object
+  ws.FileAttachment:
+    properties:
+      fileName:
+        description: Original filename
+        type: string
+      fileSize:
+        description: File size in bytes
+        type: integer
+      fileUrl:
+        description: Cloudinary URL or file URL
+        type: string
+      mimeType:
+        description: MIME type (e.g., "application/pdf", "image/jpeg")
         type: string
     type: object
 info:
@@ -313,7 +481,13 @@ paths:
         and unread counts
       produces:
       - application/json
-      responses: {}
+      responses:
+        "200":
+          description: List of active chats with last messages
+          schema:
+            items:
+              $ref: '#/definitions/chats.ChatInfo'
+            type: array
       security:
       - BearerAuth: []
       summary: Get active chats with last messages
@@ -334,7 +508,11 @@ paths:
           $ref: '#/definitions/chats.CreatePersonalChatRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "200":
+          description: Chat created or found successfully
+          schema:
+            $ref: '#/definitions/chats.CreatePersonalChatResponse'
       security:
       - BearerAuth: []
       summary: Create or find a personal chat with another user
@@ -347,11 +525,6 @@ paths:
       description: Retrieves messages in a chat with pagination support using cursor-based
         pagination
       parameters:
-      - description: Bearer token
-        in: header
-        name: Authorization
-        required: true
-        type: string
       - description: Chat ID
         in: path
         name: chatId
@@ -367,18 +540,7 @@ paths:
         "200":
           description: Messages retrieved successfully
           schema:
-            additionalProperties: true
-            type: object
-        "400":
-          description: Bad request
-          schema:
-            additionalProperties: true
-            type: object
-        "500":
-          description: Internal server error
-          schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/chats.GetMessagesInChatResponse'
       security:
       - BearerAuth: []
       summary: Get paginated messages in a chat
@@ -618,9 +780,9 @@ paths:
         "data": { ... }
         }
         ```
-        ## Incoming Messages (Client -> Server)
+        ## Outgoing Messages (Client -> Server)
 
-        ### 1. Chat Message (Personal)
+        ### 1. Send Chat Message
         ```json
         {
         "event": "chat_message",
@@ -628,62 +790,64 @@ paths:
         "content": "Hello there!",
         "chatType": "personal",
         "to": "01HJQM9X7G8YK2N3P4QRST6VWX"
+        "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX"  // For legacy support
         }
         }
         ```
 
-        ### 2. Chat Message (Group)
-        ```json
-        {
-        "event": "chat_message",
-        "data": {
-        "content": "Hello everyone!",
-        "chatType": "group",
-        "roomId": "group_chat_123"
-        }
-        }
-        ```
-
-        ### 3. File Message
+        ### 2. File Message
         ```json
         {
         "event": "file_message",
         "data": {
-        "content": "Check out this document",
+        "content": "Check out this nice picture",
         "chatType": "personal",
         "to": "01HJQM9X7G8YK2N3P4QRST6VWX",
         "file": {
-        "url": "https://res.cloudinary.com/example/document.pdf",
+        "fileUrl": "https://res.cloudinary.com/example/document.pdf",
         "fileName": "document.pdf",
         "fileSize": 1024000,
-        "mimeType": "application/pdf"
+        "mimeType": "can be one of application/pdf, image/jpeg, video/mp4, etc."
         }
         }
         }
         ```
 
-        ### 4. Typing Indicators
+        ### 3. Typing Indicators
         ```json
         {
         "event": "typing_start",
         "data": {
-        "roomId": "chat_123"
+        "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "chatType": "personal",
         }
         }
         ```
 
-        ### 5. Read Receipt
+        ```json
+        {
+        "event": "typing_stop",
+        "data": {
+        "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "chatType": "personal",
+        }
+        }
+        ```
+
+
+
+        ### 4. Read Receipt
         ```json
         {
         "event": "read_receipt",
         "data": {
-        "chat_id": "chat_123",
-        "last_read_message_id": "01HJQM9X7G8YK2N3P4QRST6VWX"
+        "chatId": "chat_123",
+        "lastReadMessageId": "01HJQM9X7G8YK2N3P4QRST6VWX"
         }
         }
         ```
 
-        ### 6. Chat Focus/Blur
+        ### 5. Chat Focus/Blur
         ```json
         {
         "event": "chat_focus",
@@ -693,7 +857,7 @@ paths:
         }
         ```
 
-        ### 7. Get Message History
+        ### 6. Get Message History
         ```json
         {
         "event": "get_messages",
@@ -705,7 +869,7 @@ paths:
         }
         ```
 
-        ### 8. Get File Messages
+        ### 7. Get File Messages
         ```json
         {
         "event": "get_file_messages",
@@ -713,6 +877,83 @@ paths:
         "chatId": "chat_123",
         "cursor": "01HJQM9X7G8YK2N3P4QRST6VWX",
         "limit": 10
+        }
+        }
+        ```
+
+
+        ## Incoming Messages (Server -> Client)
+
+        ### 1. Chat Message
+        ```json
+        {
+        "event": "chat_message",
+        "data": {
+        "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "content": "Hello there!",
+        "chatType": "personal",
+        "to": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "timestamp": "2025-08-26T13:06:50.540305+01:00",
+        "senderInfo":  {
+        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+        "name": "Deevoe My Gee"
+        }
+
+        ```
+
+        ### 2. User Online
+        ```json
+        {
+        "event": "user_online",
+        "data": {
+        "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "chatId": "0000000000000000000000", NOTE: you don't need this, so it will return 0s
+        "chatType": "",
+        "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "timestamp": "2025-08-26T13:06:50.540305+01:00",
+        "senderInfo":  {
+        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+        "name": "Deevoe My Gee"
+        }
+
+        ```
+        ### 3. Typing Indicators
+        ```json
+        {
+        "event": "typing_start",
+        "data": {
+        "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "timestamp": "2025-08-26T13:06:50.540305+01:00",
+        "chatType": "",
+        "senderInfo":  {
+        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+        "name": "Deevoe My Gee"
+        }
+        }
+        }
+        ```
+
+        ```json
+        {
+        "event": "typing_stop",
+        "data": {
+        "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "timestamp": "2025-08-26T13:06:50.540305+01:00",
+        "chatType": "",
+        "senderInfo":  {
+        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+        "name": "Deevoe My Gee"
+        }
         }
         }
         ```
@@ -748,7 +989,7 @@ paths:
         - Personal and group chat support
         - File sharing with Cloudinary integration
         - Real-time typing indicators
-        - Read receipt tracking with chat_id and last_read_message_id
+        - Read receipt tracking with chatId and lastReadMessageId
         - Message history pagination (25 messages per page)
         - Multi-device support
         - Automatic connection cleanup

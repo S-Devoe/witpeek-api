@@ -104,7 +104,6 @@ func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, chatID, fromUs
 		}
 	}
 
-	log.Printf("Sending personal message %s in chat %s", messageID, chatID)
 	// Find or create personal chat between users
 	// chatID, err := s.findOrCreatePersonalChat(fromUserID, toUserID)
 	// if err != nil {
@@ -135,6 +134,7 @@ func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, chatID, fromUs
 		From:      fromUserID,
 		To:        &toUserID,
 		Timestamp: dbMessage.CreatedAt,
+		ChatID:    chatID,
 	}
 
 	// Check if recipient is online
@@ -246,6 +246,7 @@ func (s *WSServer) SendPersonalFileMessageWithID(messageID ulid.ULID, chatID uli
 		From:      fromUserID,
 		To:        &toUserID,
 		Timestamp: dbMessage.CreatedAt,
+		ChatID:    chatID,
 	}
 
 	// Check if recipient is online
@@ -588,6 +589,7 @@ func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
 			From:      senderID,
 			To:        &userID,
 			Timestamp: dbMsg.CreatedAt,
+			ChatID:    ulid.MustParse(dbMsg.ChatID),
 		}
 
 		// Handle file data if it exists
@@ -641,6 +643,7 @@ func (s *WSServer) notifyMessageStatusUpdate(userID ulid.ULID, chatID, status st
 		From:      userID,
 		Content:   status,
 		Timestamp: time.Now(),
+		ChatID:    ulid.MustParse(chatID),
 	}
 	statusMsgID, _ := ulid.New(ulid.Now(), nil)
 	statusMessage.ID = statusMsgID
@@ -658,7 +661,6 @@ func (s *WSServer) notifyMessageStatusUpdate(userID ulid.ULID, chatID, status st
 
 // HandleTypingIndicator handles typing indicator messages
 func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID ulid.ULID, isTyping bool) {
-	log.Printf("HandleTypingIndicator: from %s, chatID: %s, isTyping: %v", fromUserID, chatID, isTyping)
 
 	// First check if this is a group chat by getting chat info
 	chat, err := s.Deps.Store.GetChatByID(context.Background(), chatID.String())
@@ -676,16 +678,13 @@ func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID ulid.ULID,
 			log.Printf("Failed to get personal chat participants for typing indicator: %v", err)
 			return
 		}
-		log.Printf("Found %d participants for personal chat typing indicator in chat %s", len(participants), chatID)
 		s.sendTypingIndicatorToParticipants(fromUserID, chatID, isTyping, participants)
 	} else {
 		// For group chats, get participants from chat_participants table
 		participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
 		if err != nil {
-			log.Printf("Failed to get group chat participants for typing indicator: %v", err)
 			return
 		}
-		log.Printf("Found %d participants for group chat typing indicator in chat %s", len(participants), chatID)
 		s.sendTypingIndicatorToParticipants(fromUserID, chatID, isTyping, participants)
 	}
 }
@@ -743,7 +742,6 @@ func (s *WSServer) sendTypingIndicatorToParticipants(fromUserID, chatID ulid.ULI
 		if participant.UserID != fromUserID.String() {
 			participantID, err := ulid.Parse(participant.UserID)
 			if err == nil {
-				log.Printf("Sending typing indicator to participant %s", participantID)
 				s.SendToUserDistributed(participantID, typingMessage)
 			}
 		}
@@ -956,6 +954,7 @@ func (s *WSServer) convertGetChatMessagesRowToWS(dbMsg db.GetChatMessagesRow) Me
 		Content:   dbMsg.Content.String,
 		From:      senderID,
 		Timestamp: dbMsg.CreatedAt,
+		ChatID:    ulid.MustParse(dbMsg.ChatID),
 	}
 
 	// Handle file data if it exists
@@ -989,6 +988,7 @@ func (s *WSServer) convertGetFileMessagesRowToWS(dbMsg db.GetFileMessagesRow) Me
 		Content:   dbMsg.Content.String,
 		From:      senderID,
 		Timestamp: dbMsg.CreatedAt,
+		ChatID:    ulid.MustParse(dbMsg.ChatID),
 	}
 
 	// Handle file data
@@ -1032,6 +1032,7 @@ func (s *WSServer) convertGetUndeliveredMessagesRowToWS(dbMsg db.GetUndeliveredM
 		Content:   dbMsg.Content.String,
 		From:      senderID,
 		Timestamp: dbMsg.CreatedAt,
+		ChatID:    ulid.MustParse(dbMsg.ChatID),
 	}
 
 	// Handle file data if it exists
