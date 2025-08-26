@@ -10,6 +10,7 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
+	"github.com/witpeek/infra/redis"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/middleware"
@@ -52,6 +53,10 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 	if err != nil {
 		return responses.ServerError(ctx, err)
 	}
+
+	profileCacheKey := redis.UserProfileKey(updatedUser.ID)
+
+	_ = h.Deps.RedisClient.Del(goCtx, profileCacheKey).Err()
 
 	return responses.OKResponse(ctx, &UserResponseWithLocation{
 		ID:                    updatedUser.ID,

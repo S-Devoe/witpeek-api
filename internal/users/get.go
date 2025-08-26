@@ -2,6 +2,7 @@ package users
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validator"
+	"github.com/witpeek/infra/redis"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/middleware"
@@ -40,7 +42,7 @@ func (h *Handler) GetLoggedInUserHandler(c *fiber.Ctx) error {
 		}
 		return responses.ServerError(c, err)
 	}
-	// return responses.OKResponse(c, ToUserResponse(user))
+
 	return responses.OKResponse(c, &UserResponseWithLocation{
 		ID:                    user.ID,
 		Name:                  helpers.PGTextToStringOrNil(user.Name),
@@ -137,8 +139,19 @@ func (h *Handler) GetOtherUserProfileHandler(c *fiber.Ctx) error {
 	if !v.Valid() {
 		return responses.ValidationFailed(c, v.Errors)
 	}
+	profileCacheKey := redis.UserProfileKey(userId)
+
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
+
+	jsonStr, err := h.Deps.RedisClient.Get(goCtx, profileCacheKey).Result()
+	if err == nil {
+		var cachedUser db.GetAnotherUserProfileRow
+		err := json.Unmarshal([]byte(jsonStr), &cachedUser)
+		if err == nil {
+			return responses.OKResponse(c, cachedUser)
+		}
+	}
 
 	user, err := h.Deps.Store.GetAnotherUserProfile(goCtx, db.GetAnotherUserProfileParams{
 		ID:         userId,
@@ -149,6 +162,22 @@ func (h *Handler) GetOtherUserProfileHandler(c *fiber.Ctx) error {
 			return responses.NotFound(c, "User not found")
 		}
 		return responses.ServerError(c, err)
+	}
+
+	jsonData, err := json.Marshal(user)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "Error serializing user profile to JSON",
+		})
+	} else {
+		err = h.Deps.RedisClient.Set(goCtx, profileCacheKey, jsonData, redis.ThirtyDaysCacheTTL).Err()
+		if err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"error":   err.Error(),
+				"message": "Error caching user profile",
+			})
+		}
 	}
 
 	return responses.OKResponse(c, user)
