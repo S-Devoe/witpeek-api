@@ -2704,12 +2704,21 @@
         // Send typing indicator if not already typing
         if (!isTyping) {
           isTyping = true;
+
+          // Get the chat ID from the user (if available)
+          const user = onlineUsers.get(currentChatUser);
+          let chatId = currentChatUser; // Fallback to userId if no chatId available
+
+          if (user && user.chatId) {
+            chatId = user.chatId;
+          }
+
           const typingMessage = {
             event: "typing_start",
             data: {
               chatType: "personal",
               to: currentChatUser,
-              chatId: currentChatUser, // Use as room ID for typing indicators
+              chatId: chatId, // Use proper chatId
               from: getCurrentUserId(),
               timestamp: new Date().toISOString(),
             },
@@ -2750,12 +2759,20 @@
           typingTimeout = null;
         }
 
+        // Get the chat ID from the user (if available)
+        const user = onlineUsers.get(currentChatUser);
+        let chatId = currentChatUser; // Fallback to userId if no chatId available
+
+        if (user && user.chatId) {
+          chatId = user.chatId;
+        }
+
         const stopTypingMessage = {
           event: "typing_stop",
           data: {
             chatType: "personal",
             to: currentChatUser,
-            chatId: currentChatUser, // Use as room ID for typing indicators
+            chatId: chatId, // Use proper chatId
             from: getCurrentUserId(),
             timestamp: new Date().toISOString(),
           },

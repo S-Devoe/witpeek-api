@@ -889,14 +889,74 @@ paths:
         {
         "event": "chat_message",
         "data": {
+        "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
         "content": "Hello there!",
         "chatType": "personal",
-        "to": "01HJQM9X7G8YK2N3P4QRST6VWX"
-        "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX"  // For legacy support
+        "to": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "timestamp": "2025-08-26T13:06:50.540305+01:00",
+        "senderInfo":  {
+        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+        "name": "Deevoe My Gee"
+        }
+
+        ```
+
+        ### 2. User Online
+        ```json
+        {
+        "event": "user_online",
+        "data": {
+        "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "chatId": "0000000000000000000000", NOTE: you don't need this, so it will return 0s
+        "chatType": "",
+        "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "timestamp": "2025-08-26T13:06:50.540305+01:00",
+        "senderInfo":  {
+        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+        "name": "Deevoe My Gee"
+        }
+
+        ```
+        ### 3. Typing Indicators
+        ```json
+        {
+        "event": "typing_start",
+        "data": {
+        "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "timestamp": "2025-08-26T13:06:50.540305+01:00",
+        "chatType": "",
+        "senderInfo":  {
+        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+        "name": "Deevoe My Gee"
+        }
         }
         }
         ```
 
+        ```json
+        {
+        "event": "typing_stop",
+        "data": {
+        "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+        "timestamp": "2025-08-26T13:06:50.540305+01:00",
+        "chatType": "",
+        "senderInfo":  {
+        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+        "name": "Deevoe My Gee"
+        }
+        }
+        }
+        ```
 
         **Server Responses:**
 

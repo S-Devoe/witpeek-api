@@ -104,7 +104,6 @@ func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, chatID, fromUs
 		}
 	}
 
-	log.Printf("Sending personal message %s in chat %s", messageID, chatID)
 	// Find or create personal chat between users
 	// chatID, err := s.findOrCreatePersonalChat(fromUserID, toUserID)
 	// if err != nil {
@@ -743,7 +742,6 @@ func (s *WSServer) sendTypingIndicatorToParticipants(fromUserID, chatID ulid.ULI
 		if participant.UserID != fromUserID.String() {
 			participantID, err := ulid.Parse(participant.UserID)
 			if err == nil {
-				log.Printf("Sending typing indicator to participant %s", participantID)
 				s.SendToUserDistributed(participantID, typingMessage)
 			}
 		}

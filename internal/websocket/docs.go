@@ -160,6 +160,42 @@ import "github.com/gofiber/fiber/v2"
 // @Description   }
 // @Description
 // @Description ```
+// @Description ### 3. Typing Indicators
+// @Description ```json
+// @Description {
+// @Description   "event": "typing_start",
+// @Description   "data": {
+// @Description     "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "timestamp": "2025-08-26T13:06:50.540305+01:00",
+// @Description     "chatType": "",
+// @Description     "senderInfo":  {
+// @Description        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+// @Description        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+// @Description        "name": "Deevoe My Gee"
+// @Description   }
+// @Description   }
+// @Description }
+// @Description ```
+// @Description
+// @Description ```json
+// @Description {
+// @Description   "event": "typing_stop",
+// @Description   "data": {
+// @Description     "id": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "chatId": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "from": "01HJQM9X7G8YK2N3P4QRST6VWX",
+// @Description     "timestamp": "2025-08-26T13:06:50.540305+01:00",
+// @Description     "chatType": "",
+// @Description     "senderInfo":  {
+// @Description        "id":"01K2PRBZMSZPKP83ASEKSZGBE3",
+// @Description        "imageUrl": "https://res.cloudinary.com/deverzv03/image/upload/v1755767858/test-image_1755767762.jpg",
+// @Description        "name": "Deevoe My Gee"
+// @Description   }
+// @Description   }
+// @Description }
+// @Description ```
 // @Description
 // @Description **Server Responses:**
 // @Description
