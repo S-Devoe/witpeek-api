@@ -115,3 +115,61 @@ INSERT INTO comments (
 $1, $2, $3, $4, $5
 )
 RETURNING *;
+
+-- name: GetCommentsByPostID :many
+SELECT c.*,
+  EXISTS (
+    SELECT 1 FROM comment_likes cl
+    WHERE cl.comment_id = c.id AND cl.user_id = sqlc.arg(current_user_id)
+  ) AS is_liked
+FROM comments c
+WHERE post_id = sqlc.arg(post_id) AND deleted_at IS NULL
+  AND (
+    (sqlc.arg(cursor_id) IS NULL OR id < sqlc.arg(cursor_id))
+  )
+ORDER BY created_at ASC
+LIMIT $1;
+
+-- name: LikePost :exec
+INSERT INTO post_likes (post_id, user_id)
+VALUES ($1, $2)
+ON CONFLICT DO NOTHING;
+
+-- name: UnlikePost :exec
+DELETE FROM post_likes
+WHERE post_id = $1 AND user_id = $2;
+
+
+-- name: LikeComment :exec
+INSERT INTO comment_likes (comment_id, user_id)
+VALUES ($1, $2)
+ON CONFLICT DO NOTHING;
+
+-- name: UnlikeComment :exec
+DELETE FROM comment_likes
+WHERE comment_id = $1 AND user_id = $2;
+
+-- name: IncrementPostLikeCount :exec
+UPDATE posts
+SET likes_count = likes_count + 1
+WHERE id = $1;
+
+-- name: DecrementPostLikeCount :exec
+UPDATE posts
+SET likes_count = GREATEST(likes_count - 1, 0)
+WHERE id = $1;
+
+-- name: IncrementPostCommentCount :exec
+UPDATE posts
+SET comments_count = comments_count + 1
+WHERE id = $1;
+
+-- name: DecrementPostCommentCount :exec
+UPDATE posts
+SET comments_count = GREATEST(comments_count - 1, 0)
+WHERE id = $1;
+
+-- name: IncrementPostViewCount :exec
+UPDATE posts
+SET views_count = views_count + 1
+WHERE id = $1;

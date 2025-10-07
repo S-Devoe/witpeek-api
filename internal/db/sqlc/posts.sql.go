@@ -94,7 +94,7 @@ type CreatePostParams struct {
 	MediaData    []byte           `json:"mediaData"`
 	Longitude    float64          `json:"longitude"`
 	Latitude     float64          `json:"latitude"`
-	LocationCode pgtype.Text      `json:"locationCode"`
+	LocationCode string           `json:"locationCode"`
 }
 
 type CreatePostRow struct {
@@ -103,7 +103,7 @@ type CreatePostRow struct {
 	Content      pgtype.Text      `json:"content"`
 	PostType     PostLocationType `json:"postType"`
 	MediaData    []byte           `json:"mediaData"`
-	LocationCode pgtype.Text      `json:"locationCode"`
+	LocationCode string           `json:"locationCode"`
 	CreatedAt    time.Time        `json:"createdAt"`
 }
 
@@ -156,6 +156,28 @@ func (q *Queries) CreatePostMetrics(ctx context.Context, arg CreatePostMetricsPa
 	return i, err
 }
 
+const decrementPostCommentCount = `-- name: DecrementPostCommentCount :exec
+UPDATE posts
+SET comments_count = GREATEST(comments_count - 1, 0)
+WHERE id = $1
+`
+
+func (q *Queries) DecrementPostCommentCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, decrementPostCommentCount, id)
+	return err
+}
+
+const decrementPostLikeCount = `-- name: DecrementPostLikeCount :exec
+UPDATE posts
+SET likes_count = GREATEST(likes_count - 1, 0)
+WHERE id = $1
+`
+
+func (q *Queries) DecrementPostLikeCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, decrementPostLikeCount, id)
+	return err
+}
+
 const getAllPosts = `-- name: GetAllPosts :many
 SELECT
   id,
@@ -199,7 +221,7 @@ type GetAllPostsRow struct {
 	Content       pgtype.Text        `json:"content"`
 	PostType      PostLocationType   `json:"postType"`
 	MediaData     []byte             `json:"mediaData"`
-	LocationCode  pgtype.Text        `json:"locationCode"`
+	LocationCode  string             `json:"locationCode"`
 	Latitude      float64            `json:"latitude"`
 	Longitude     float64            `json:"longitude"`
 	LikesCount    int32              `json:"likesCount"`
@@ -254,6 +276,81 @@ func (q *Queries) GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]Get
 	return items, nil
 }
 
+const getCommentsByPostID = `-- name: GetCommentsByPostID :many
+SELECT c.id, c.post_id, c.author_id, c.content, c.media_data, c.parent_comment_id, c.likes_count, c.is_edited, c.edited_at, c.created_at, c.deleted_at,
+  EXISTS (
+    SELECT 1 FROM comment_likes cl
+    WHERE cl.comment_id = c.id AND cl.user_id = $2
+  ) AS is_liked
+FROM comments c
+WHERE post_id = $3 AND deleted_at IS NULL
+  AND (
+    ($4 IS NULL OR id < $4)
+  )
+ORDER BY created_at ASC
+LIMIT $1
+`
+
+type GetCommentsByPostIDParams struct {
+	Limit         int32       `json:"limit"`
+	CurrentUserID string      `json:"currentUserId"`
+	PostID        string      `json:"postId"`
+	CursorID      interface{} `json:"cursorId"`
+}
+
+type GetCommentsByPostIDRow struct {
+	ID              string             `json:"id"`
+	PostID          string             `json:"postId"`
+	AuthorID        string             `json:"authorId"`
+	Content         string             `json:"content"`
+	MediaData       []byte             `json:"mediaData"`
+	ParentCommentID pgtype.Text        `json:"parentCommentId"`
+	LikesCount      int32              `json:"likesCount"`
+	IsEdited        bool               `json:"isEdited"`
+	EditedAt        pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+	IsLiked         bool               `json:"isLiked"`
+}
+
+func (q *Queries) GetCommentsByPostID(ctx context.Context, arg GetCommentsByPostIDParams) ([]GetCommentsByPostIDRow, error) {
+	rows, err := q.db.Query(ctx, getCommentsByPostID,
+		arg.Limit,
+		arg.CurrentUserID,
+		arg.PostID,
+		arg.CursorID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetCommentsByPostIDRow{}
+	for rows.Next() {
+		var i GetCommentsByPostIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PostID,
+			&i.AuthorID,
+			&i.Content,
+			&i.MediaData,
+			&i.ParentCommentID,
+			&i.LikesCount,
+			&i.IsEdited,
+			&i.EditedAt,
+			&i.CreatedAt,
+			&i.DeletedAt,
+			&i.IsLiked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getPostByID = `-- name: GetPostByID :one
 SELECT
   id,
@@ -283,7 +380,7 @@ type GetPostByIDRow struct {
 	Content       pgtype.Text        `json:"content"`
 	PostType      PostLocationType   `json:"postType"`
 	MediaData     []byte             `json:"mediaData"`
-	LocationCode  pgtype.Text        `json:"locationCode"`
+	LocationCode  string             `json:"locationCode"`
 	Latitude      float64            `json:"latitude"`
 	Longitude     float64            `json:"longitude"`
 	LikesCount    int32              `json:"likesCount"`
@@ -356,7 +453,7 @@ type GetPostsByAuthorIDRow struct {
 	Content       pgtype.Text        `json:"content"`
 	PostType      PostLocationType   `json:"postType"`
 	MediaData     []byte             `json:"mediaData"`
-	LocationCode  pgtype.Text        `json:"locationCode"`
+	LocationCode  string             `json:"locationCode"`
 	Latitude      float64            `json:"latitude"`
 	Longitude     float64            `json:"longitude"`
 	LikesCount    int32              `json:"likesCount"`
@@ -404,4 +501,99 @@ func (q *Queries) GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorID
 		return nil, err
 	}
 	return items, nil
+}
+
+const incrementPostCommentCount = `-- name: IncrementPostCommentCount :exec
+UPDATE posts
+SET comments_count = comments_count + 1
+WHERE id = $1
+`
+
+func (q *Queries) IncrementPostCommentCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, incrementPostCommentCount, id)
+	return err
+}
+
+const incrementPostLikeCount = `-- name: IncrementPostLikeCount :exec
+UPDATE posts
+SET likes_count = likes_count + 1
+WHERE id = $1
+`
+
+func (q *Queries) IncrementPostLikeCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, incrementPostLikeCount, id)
+	return err
+}
+
+const incrementPostViewCount = `-- name: IncrementPostViewCount :exec
+UPDATE posts
+SET views_count = views_count + 1
+WHERE id = $1
+`
+
+func (q *Queries) IncrementPostViewCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, incrementPostViewCount, id)
+	return err
+}
+
+const likeComment = `-- name: LikeComment :exec
+INSERT INTO comment_likes (comment_id, user_id)
+VALUES ($1, $2)
+ON CONFLICT DO NOTHING
+`
+
+type LikeCommentParams struct {
+	CommentID string `json:"commentId"`
+	UserID    string `json:"userId"`
+}
+
+func (q *Queries) LikeComment(ctx context.Context, arg LikeCommentParams) error {
+	_, err := q.db.Exec(ctx, likeComment, arg.CommentID, arg.UserID)
+	return err
+}
+
+const likePost = `-- name: LikePost :exec
+INSERT INTO post_likes (post_id, user_id)
+VALUES ($1, $2)
+ON CONFLICT DO NOTHING
+`
+
+type LikePostParams struct {
+	PostID string `json:"postId"`
+	UserID string `json:"userId"`
+}
+
+func (q *Queries) LikePost(ctx context.Context, arg LikePostParams) error {
+	_, err := q.db.Exec(ctx, likePost, arg.PostID, arg.UserID)
+	return err
+}
+
+const unlikeComment = `-- name: UnlikeComment :exec
+DELETE FROM comment_likes
+WHERE comment_id = $1 AND user_id = $2
+`
+
+type UnlikeCommentParams struct {
+	CommentID string `json:"commentId"`
+	UserID    string `json:"userId"`
+}
+
+func (q *Queries) UnlikeComment(ctx context.Context, arg UnlikeCommentParams) error {
+	_, err := q.db.Exec(ctx, unlikeComment, arg.CommentID, arg.UserID)
+	return err
+}
+
+const unlikePost = `-- name: UnlikePost :exec
+DELETE FROM post_likes
+WHERE post_id = $1 AND user_id = $2
+`
+
+type UnlikePostParams struct {
+	PostID string `json:"postId"`
+	UserID string `json:"userId"`
+}
+
+func (q *Queries) UnlikePost(ctx context.Context, arg UnlikePostParams) error {
+	_, err := q.db.Exec(ctx, unlikePost, arg.PostID, arg.UserID)
+	return err
 }

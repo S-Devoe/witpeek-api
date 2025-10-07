@@ -31,6 +31,8 @@ type Querier interface {
 	CreatePostMetrics(ctx context.Context, arg CreatePostMetricsParams) (PostMetricsAudit, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (Token, error)
 	CreateUserPartial(ctx context.Context, arg CreateUserPartialParams) (User, error)
+	DecrementPostCommentCount(ctx context.Context, id string) error
+	DecrementPostLikeCount(ctx context.Context, id string) error
 	DeleteChat(ctx context.Context, id string) error
 	DeleteMessage(ctx context.Context, arg DeleteMessageParams) error
 	DeleteTokenByUserId(ctx context.Context, userID string) error
@@ -49,6 +51,7 @@ type Querier interface {
 	GetChatParticipantsByRole(ctx context.Context, arg GetChatParticipantsByRoleParams) ([]GetChatParticipantsByRoleRow, error)
 	GetChatWithParticipants(ctx context.Context, id string) (GetChatWithParticipantsRow, error)
 	GetChatsByType(ctx context.Context, type_ string) ([]Chat, error)
+	GetCommentsByPostID(ctx context.Context, arg GetCommentsByPostIDParams) ([]GetCommentsByPostIDRow, error)
 	// Get all non-text messages (files, images, videos, audio) with cursor pagination
 	GetFileMessages(ctx context.Context, arg GetFileMessagesParams) ([]GetFileMessagesRow, error)
 	GetLastMessage(ctx context.Context, chatID string) (GetLastMessageRow, error)
@@ -86,7 +89,12 @@ type Querier interface {
 	// Chat List Queries
 	GetUserChatsWithLastMessage(ctx context.Context, userID string) ([]GetUserChatsWithLastMessageRow, error)
 	GetUserMessageStatus(ctx context.Context, arg GetUserMessageStatusParams) (MessageState, error)
+	IncrementPostCommentCount(ctx context.Context, id string) error
+	IncrementPostLikeCount(ctx context.Context, id string) error
+	IncrementPostViewCount(ctx context.Context, id string) error
 	IsUserInChat(ctx context.Context, arg IsUserInChatParams) (bool, error)
+	LikeComment(ctx context.Context, arg LikeCommentParams) error
+	LikePost(ctx context.Context, arg LikePostParams) error
 	// Mark messages as delivered for a specific user in a chat
 	MarkMessagesAsDelivered(ctx context.Context, arg MarkMessagesAsDeliveredParams) error
 	// Mark all undelivered messages as delivered when user comes online
@@ -99,6 +107,8 @@ type Querier interface {
 	SearchMessagesByContent(ctx context.Context, arg SearchMessagesByContentParams) ([]SearchMessagesByContentRow, error)
 	ToggleUserLocationEnabled(ctx context.Context, id string) error
 	UnfollowUser(ctx context.Context, arg UnfollowUserParams) error
+	UnlikeComment(ctx context.Context, arg UnlikeCommentParams) error
+	UnlikePost(ctx context.Context, arg UnlikePostParams) error
 	UpdateChat(ctx context.Context, arg UpdateChatParams) (Chat, error)
 	UpdateMessage(ctx context.Context, arg UpdateMessageParams) (Message, error)
 	UpdateParticipantRole(ctx context.Context, arg UpdateParticipantRoleParams) (ChatParticipant, error)

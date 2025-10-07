@@ -253,7 +253,7 @@ type Post struct {
 	PostType      PostLocationType   `json:"postType"`
 	MediaData     []byte             `json:"mediaData"`
 	Location      interface{}        `json:"location"`
-	LocationCode  pgtype.Text        `json:"locationCode"`
+	LocationCode  string             `json:"locationCode"`
 	LikesCount    int32              `json:"likesCount"`
 	CommentsCount int32              `json:"commentsCount"`
 	ViewsCount    int32              `json:"viewsCount"`
