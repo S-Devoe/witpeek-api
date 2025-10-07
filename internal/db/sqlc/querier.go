@@ -20,18 +20,22 @@ type Querier interface {
 	CountMessagesByType(ctx context.Context, arg CountMessagesByTypeParams) (int64, error)
 	// Chat Management Queries
 	CreateChat(ctx context.Context, arg CreateChatParams) (Chat, error)
+	CreateComment(ctx context.Context, arg CreateCommentParams) (Comment, error)
 	// Message Management Queries
 	CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error)
 	// Message Status Queries
 	CreateMessageStatus(ctx context.Context, arg CreateMessageStatusParams) (MessageStatus, error)
 	// Create a personal chat (use with AddChatParticipant for both users)
 	CreatePersonalChat(ctx context.Context, arg CreatePersonalChatParams) (Chat, error)
+	CreatePost(ctx context.Context, arg CreatePostParams) (CreatePostRow, error)
+	CreatePostMetrics(ctx context.Context, arg CreatePostMetricsParams) (PostMetricsAudit, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (Token, error)
 	CreateUserPartial(ctx context.Context, arg CreateUserPartialParams) (User, error)
 	DeleteChat(ctx context.Context, id string) error
 	DeleteMessage(ctx context.Context, arg DeleteMessageParams) error
 	DeleteTokenByUserId(ctx context.Context, userID string) error
 	FollowUser(ctx context.Context, arg FollowUserParams) error
+	GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]GetAllPostsRow, error)
 	GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error)
 	GetChatByID(ctx context.Context, id string) (Chat, error)
 	// Cursor-based pagination for chat messages using ULID (loads older messages when scrolling up)
@@ -65,6 +69,8 @@ type Querier interface {
 	GetNearbyUsersCount(ctx context.Context, arg GetNearbyUsersCountParams) (int64, error)
 	// Personal Chat Queries
 	GetPersonalChatBetweenUsers(ctx context.Context, arg GetPersonalChatBetweenUsersParams) (Chat, error)
+	GetPostByID(ctx context.Context, id string) (GetPostByIDRow, error)
+	GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorIDParams) ([]GetPostsByAuthorIDRow, error)
 	GetRecentChatsForUser(ctx context.Context, arg GetRecentChatsForUserParams) ([]GetRecentChatsForUserRow, error)
 	// Offline Message Delivery Queries
 	// Get messages that haven't been delivered to a user yet

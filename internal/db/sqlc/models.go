@@ -123,6 +123,59 @@ func (e MessageState) Valid() bool {
 	return false
 }
 
+type PostLocationType string
+
+const (
+	PostLocationTypeLocal         PostLocationType = "local"
+	PostLocationTypeNational      PostLocationType = "national"
+	PostLocationTypeInternational PostLocationType = "international"
+)
+
+func (e *PostLocationType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = PostLocationType(s)
+	case string:
+		*e = PostLocationType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for PostLocationType: %T", src)
+	}
+	return nil
+}
+
+type NullPostLocationType struct {
+	PostLocationType PostLocationType `json:"postLocationType"`
+	Valid            bool             `json:"valid"` // Valid is true if PostLocationType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullPostLocationType) Scan(value interface{}) error {
+	if value == nil {
+		ns.PostLocationType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.PostLocationType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullPostLocationType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.PostLocationType), nil
+}
+
+func (e PostLocationType) Valid() bool {
+	switch e {
+	case PostLocationTypeLocal,
+		PostLocationTypeNational,
+		PostLocationTypeInternational:
+		return true
+	}
+	return false
+}
+
 type Chat struct {
 	ID          string      `json:"id"`
 	Type        string      `json:"type"`
@@ -143,6 +196,26 @@ type ChatParticipant struct {
 	IsActive  bool               `json:"isActive"`
 	CreatedAt time.Time          `json:"createdAt"`
 	UpdatedAt time.Time          `json:"updatedAt"`
+}
+
+type Comment struct {
+	ID              string             `json:"id"`
+	PostID          string             `json:"postId"`
+	AuthorID        string             `json:"authorId"`
+	Content         string             `json:"content"`
+	MediaData       []byte             `json:"mediaData"`
+	ParentCommentID pgtype.Text        `json:"parentCommentId"`
+	LikesCount      int32              `json:"likesCount"`
+	IsEdited        bool               `json:"isEdited"`
+	EditedAt        pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+}
+
+type CommentLike struct {
+	CommentID string    `json:"commentId"`
+	UserID    string    `json:"userId"`
+	LikedAt   time.Time `json:"likedAt"`
 }
 
 type Follow struct {
@@ -171,6 +244,38 @@ type MessageStatus struct {
 	State     MessageState `json:"state"`
 	At        time.Time    `json:"at"`
 	CreatedAt time.Time    `json:"createdAt"`
+}
+
+type Post struct {
+	ID            string             `json:"id"`
+	AuthorID      string             `json:"authorId"`
+	Content       pgtype.Text        `json:"content"`
+	PostType      PostLocationType   `json:"postType"`
+	MediaData     []byte             `json:"mediaData"`
+	Location      interface{}        `json:"location"`
+	LocationCode  pgtype.Text        `json:"locationCode"`
+	LikesCount    int32              `json:"likesCount"`
+	CommentsCount int32              `json:"commentsCount"`
+	ViewsCount    int32              `json:"viewsCount"`
+	IsPinned      bool               `json:"isPinned"`
+	IsEdited      bool               `json:"isEdited"`
+	EditedAt      pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt     time.Time          `json:"createdAt"`
+	DeletedAt     pgtype.Timestamptz `json:"deletedAt"`
+}
+
+type PostLike struct {
+	PostID  string    `json:"postId"`
+	UserID  string    `json:"userId"`
+	LikedAt time.Time `json:"likedAt"`
+}
+
+type PostMetricsAudit struct {
+	ID         int64              `json:"id"`
+	PostID     string             `json:"postId"`
+	MetricType pgtype.Text        `json:"metricType"`
+	Delta      int32              `json:"delta"`
+	CreatedAt  pgtype.Timestamptz `json:"createdAt"`
 }
 
 type Token struct {

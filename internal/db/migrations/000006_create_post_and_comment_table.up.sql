@@ -8,7 +8,7 @@ CREATE TABLE posts (
   post_type    post_location_type NOT NULL DEFAULT 'local',
   media_data   JSONB, -- details for non-text messages
   location geography(Point, 4326),
-  location_code TEXT,
+  location_code TEXT NOT NULL, -- e.g. country code, city code
   likes_count  INT NOT NULL DEFAULT 0,
   comments_count INT NOT NULL DEFAULT 0,
   views_count INT NOT NULL DEFAULT 0,
@@ -51,19 +51,26 @@ CREATE TABLE post_likes (
   post_id      CHAR(26) NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   user_id      CHAR(26) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   liked_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (post_id, user_id),
+  PRIMARY KEY (post_id, user_id)
 );
+
+CREATE INDEX idx_post_likes_post_id ON post_likes(post_id);
+CREATE INDEX idx_post_likes_user_id ON post_likes(user_id);
 
 CREATE TABLE comment_likes (
   comment_id   CHAR(26) NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
   user_id      CHAR(26) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   liked_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (comment_id, user_id),
+  PRIMARY KEY (comment_id, user_id)
 );
 
-CREATE TABLE post_views (
-  post_id      CHAR(26) NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-  user_id      CHAR(26) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  viewed_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (post_id, user_id),
+CREATE INDEX idx_comment_likes_comment_id ON comment_likes(comment_id);
+CREATE INDEX idx_comment_likes_user_id ON comment_likes(user_id);
+
+CREATE TABLE IF NOT EXISTS post_metrics_audit (
+    id BIGSERIAL PRIMARY KEY,
+    post_id CHAR(26) NOT NULL,
+    metric_type TEXT CHECK (metric_type IN ('like', 'unlike', 'view', 'comment')),
+    delta INT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now()
 );
