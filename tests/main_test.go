@@ -166,7 +166,7 @@ func createTestUser(t *testing.T) db.User {
 	// Generate a valid US phone number using timestamp approach
 	now := time.Now().UnixNano()
 	suffix := now % 10000000                      // Ensure we get exactly 7 digits
-	phoneNumber := fmt.Sprintf("617%07d", suffix) // Boston area code
+	phoneNumber := fmt.Sprintf("619%07d", suffix) // Boston area code
 
 	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
 		ID:              userId.String(),
