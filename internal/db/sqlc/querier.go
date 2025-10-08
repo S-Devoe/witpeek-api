@@ -72,7 +72,7 @@ type Querier interface {
 	GetNearbyUsersCount(ctx context.Context, arg GetNearbyUsersCountParams) (int64, error)
 	// Personal Chat Queries
 	GetPersonalChatBetweenUsers(ctx context.Context, arg GetPersonalChatBetweenUsersParams) (Chat, error)
-	GetPostByID(ctx context.Context, id string) (GetPostByIDRow, error)
+	GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPostByIDRow, error)
 	GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorIDParams) ([]GetPostsByAuthorIDRow, error)
 	GetRecentChatsForUser(ctx context.Context, arg GetRecentChatsForUserParams) ([]GetRecentChatsForUserRow, error)
 	// Offline Message Delivery Queries

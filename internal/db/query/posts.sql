@@ -47,8 +47,17 @@ SELECT
   is_edited,
   edited_at,
   created_at,
-  deleted_at
-FROM posts
+  deleted_at,
+  (
+    CASE
+      WHEN sqlc.narg(current_user_id)::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = sqlc.arg(current_user_id)
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
 WHERE id = $1 AND deleted_at IS NULL
 LIMIT 1;
 
@@ -69,8 +78,16 @@ SELECT
   is_edited,
   edited_at,
   created_at,
-  deleted_at
-FROM posts
+  deleted_at, (
+    CASE
+      WHEN sqlc.narg(current_user_id)::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = sqlc.arg(current_user_id)
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
 WHERE author_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3;
@@ -92,14 +109,22 @@ SELECT
   is_edited,
   edited_at,
   created_at,
-  deleted_at
-FROM posts
+  deleted_at, (
+    CASE
+      WHEN sqlc.narg(current_user_id)::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = sqlc.arg(current_user_id)
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
 WHERE
   deleted_at IS NULL
   AND (
-    (sqlc.arg(post_type) IS NULL OR post_type = sqlc.arg(post_type))
-    OR (sqlc.arg(location_code) IS NULL OR location_code = sqlc.arg(location_code))
-    OR (sqlc.arg(cursor_id) IS NULL OR id < sqlc.arg(cursor_id))
+    (sqlc.narg(post_type)::post_location_type IS NULL OR post_type = sqlc.arg(post_type)::post_location_type)
+    AND (sqlc.arg(location_code)::text IS NULL OR sqlc.arg(location_code)::text = '' OR location_code = sqlc.arg(location_code))
+    AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR id < sqlc.arg(cursor))
   )
 ORDER BY id DESC
 LIMIT $1;
@@ -125,7 +150,7 @@ SELECT c.*,
 FROM comments c
 WHERE post_id = sqlc.arg(post_id) AND deleted_at IS NULL
   AND (
-    (sqlc.arg(cursor_id) IS NULL OR id < sqlc.arg(cursor_id))
+    (sqlc.arg(cursor_id)::text IS NULL OR sqlc.arg(cursor_id)::text = '' OR id < sqlc.arg(cursor_id))
   )
 ORDER BY created_at ASC
 LIMIT $1;

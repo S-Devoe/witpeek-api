@@ -385,6 +385,129 @@
                 "responses": {}
             }
         },
+        "/posts": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieves posts with pagination support using cursor-based pagination",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "posts"
+                ],
+                "summary": "Get paginated posts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Location Code, can be a state code for local posts, a country code for national posts, or ",
+                        "name": "locationCode",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor for pagination (ULID of last post)",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by post type (local, national, international)",
+                        "name": "postType",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Posts retrieved successfully",
+                        "schema": {
+                            "$ref": "#/definitions/posts.GetAllPostsResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Allows the logged-in user to create a new post",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "posts"
+                ],
+                "summary": "Create a new post",
+                "parameters": [
+                    {
+                        "description": "Post creation request",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/posts.CreatePostRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Post created successfully",
+                        "schema": {
+                            "$ref": "#/definitions/posts.CreatePostResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/posts/{postId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieves a specific post by its ID",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "posts"
+                ],
+                "summary": "Get post by ID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID of the post to retrieve",
+                        "name": "postId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Post retrieved successfully",
+                        "schema": {
+                            "$ref": "#/definitions/posts.PostResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/upload": {
             "post": {
                 "security": [
@@ -980,11 +1103,176 @@
                 "MTypeAudio"
             ]
         },
+        "db.PostLocationType": {
+            "type": "string",
+            "enum": [
+                "local",
+                "national",
+                "international"
+            ],
+            "x-enum-varnames": [
+                "PostLocationTypeLocal",
+                "PostLocationTypeNational",
+                "PostLocationTypeInternational"
+            ]
+        },
         "follow.FollowUserResponse": {
             "type": "object",
             "properties": {
                 "message": {
                     "type": "string"
+                }
+            }
+        },
+        "posts.CreatePostRequest": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "example": "This is my first post!"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 40.73061
+                },
+                "locationCode": {
+                    "type": "string",
+                    "example": "NG-LA"
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -73.935242
+                },
+                "mediaData": {
+                    "$ref": "#/definitions/posts.MediaDataParams"
+                },
+                "postType": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.PostLocationType"
+                        }
+                    ],
+                    "example": "enter one of local, national or international"
+                }
+            }
+        },
+        "posts.CreatePostResponse": {
+            "type": "object",
+            "properties": {
+                "authorId": {
+                    "type": "string"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "locationCode": {
+                    "type": "string"
+                },
+                "mediaData": {
+                    "$ref": "#/definitions/posts.MediaDataParams"
+                },
+                "postType": {
+                    "$ref": "#/definitions/db.PostLocationType"
+                }
+            }
+        },
+        "posts.GetAllPostsResponse": {
+            "type": "object",
+            "properties": {
+                "hasMore": {
+                    "type": "boolean"
+                },
+                "nextCursor": {
+                    "type": "string"
+                },
+                "posts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/posts.PostResponse"
+                    }
+                }
+            }
+        },
+        "posts.MediaDataParams": {
+            "type": "object",
+            "properties": {
+                "fileType": {
+                    "type": "string",
+                    "example": "image, video or audio"
+                },
+                "fileUrl": {
+                    "type": "string",
+                    "example": "https://example.com/file.jpg"
+                },
+                "mimeType": {
+                    "type": "string",
+                    "example": "can be image/jpg or video/mp4 or audio/mpeg and co"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "file.jpg"
+                }
+            }
+        },
+        "posts.PostResponse": {
+            "type": "object",
+            "properties": {
+                "authorId": {
+                    "type": "string"
+                },
+                "commentsCount": {
+                    "type": "integer"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "deletedAt": {
+                    "type": "string"
+                },
+                "editedAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isEdited": {
+                    "type": "boolean"
+                },
+                "isLiked": {
+                    "type": "boolean"
+                },
+                "isPinned": {
+                    "type": "boolean"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "likesCount": {
+                    "type": "integer"
+                },
+                "locationCode": {
+                    "type": "string"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "mediaData": {
+                    "$ref": "#/definitions/posts.MediaDataParams"
+                },
+                "postType": {
+                    "$ref": "#/definitions/db.PostLocationType"
+                },
+                "viewsCount": {
+                    "type": "integer"
                 }
             }
         },

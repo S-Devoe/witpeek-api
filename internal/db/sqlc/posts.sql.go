@@ -195,24 +195,33 @@ SELECT
   is_edited,
   edited_at,
   created_at,
-  deleted_at
-FROM posts
+  deleted_at, (
+    CASE
+      WHEN $2::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = $2
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
 WHERE
   deleted_at IS NULL
   AND (
-    ($2 IS NULL OR post_type = $2)
-    OR ($3 IS NULL OR location_code = $3)
-    OR ($4 IS NULL OR id < $4)
+    ($3::post_location_type IS NULL OR post_type = $3::post_location_type)
+    AND ($4::text IS NULL OR $4::text = '' OR location_code = $4)
+    AND ($5::text IS NULL OR $5::text = '' OR id < $5)
   )
 ORDER BY id DESC
 LIMIT $1
 `
 
 type GetAllPostsParams struct {
-	Limit        int32       `json:"limit"`
-	PostType     interface{} `json:"postType"`
-	LocationCode interface{} `json:"locationCode"`
-	CursorID     interface{} `json:"cursorId"`
+	Limit         int32                `json:"limit"`
+	CurrentUserID pgtype.Text          `json:"currentUserId"`
+	PostType      NullPostLocationType `json:"postType"`
+	LocationCode  string               `json:"locationCode"`
+	Cursor        string               `json:"cursor"`
 }
 
 type GetAllPostsRow struct {
@@ -232,14 +241,16 @@ type GetAllPostsRow struct {
 	EditedAt      pgtype.Timestamptz `json:"editedAt"`
 	CreatedAt     time.Time          `json:"createdAt"`
 	DeletedAt     pgtype.Timestamptz `json:"deletedAt"`
+	IsLiked       bool               `json:"isLiked"`
 }
 
 func (q *Queries) GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]GetAllPostsRow, error) {
 	rows, err := q.db.Query(ctx, getAllPosts,
 		arg.Limit,
+		arg.CurrentUserID,
 		arg.PostType,
 		arg.LocationCode,
-		arg.CursorID,
+		arg.Cursor,
 	)
 	if err != nil {
 		return nil, err
@@ -265,6 +276,7 @@ func (q *Queries) GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]Get
 			&i.EditedAt,
 			&i.CreatedAt,
 			&i.DeletedAt,
+			&i.IsLiked,
 		); err != nil {
 			return nil, err
 		}
@@ -285,17 +297,17 @@ SELECT c.id, c.post_id, c.author_id, c.content, c.media_data, c.parent_comment_i
 FROM comments c
 WHERE post_id = $3 AND deleted_at IS NULL
   AND (
-    ($4 IS NULL OR id < $4)
+    ($4::text IS NULL OR $4::text = '' OR id < $4)
   )
 ORDER BY created_at ASC
 LIMIT $1
 `
 
 type GetCommentsByPostIDParams struct {
-	Limit         int32       `json:"limit"`
-	CurrentUserID string      `json:"currentUserId"`
-	PostID        string      `json:"postId"`
-	CursorID      interface{} `json:"cursorId"`
+	Limit         int32  `json:"limit"`
+	CurrentUserID string `json:"currentUserId"`
+	PostID        string `json:"postId"`
+	CursorID      string `json:"cursorId"`
 }
 
 type GetCommentsByPostIDRow struct {
@@ -368,11 +380,25 @@ SELECT
   is_edited,
   edited_at,
   created_at,
-  deleted_at
-FROM posts
+  deleted_at,
+  (
+    CASE
+      WHEN $2::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = $2
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
 WHERE id = $1 AND deleted_at IS NULL
 LIMIT 1
 `
+
+type GetPostByIDParams struct {
+	ID            string      `json:"id"`
+	CurrentUserID pgtype.Text `json:"currentUserId"`
+}
 
 type GetPostByIDRow struct {
 	ID            string             `json:"id"`
@@ -391,10 +417,11 @@ type GetPostByIDRow struct {
 	EditedAt      pgtype.Timestamptz `json:"editedAt"`
 	CreatedAt     time.Time          `json:"createdAt"`
 	DeletedAt     pgtype.Timestamptz `json:"deletedAt"`
+	IsLiked       bool               `json:"isLiked"`
 }
 
-func (q *Queries) GetPostByID(ctx context.Context, id string) (GetPostByIDRow, error) {
-	row := q.db.QueryRow(ctx, getPostByID, id)
+func (q *Queries) GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPostByIDRow, error) {
+	row := q.db.QueryRow(ctx, getPostByID, arg.ID, arg.CurrentUserID)
 	var i GetPostByIDRow
 	err := row.Scan(
 		&i.ID,
@@ -413,6 +440,7 @@ func (q *Queries) GetPostByID(ctx context.Context, id string) (GetPostByIDRow, e
 		&i.EditedAt,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.IsLiked,
 	)
 	return i, err
 }
@@ -434,17 +462,26 @@ SELECT
   is_edited,
   edited_at,
   created_at,
-  deleted_at
-FROM posts
+  deleted_at, (
+    CASE
+      WHEN $4::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = $4
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
 WHERE author_id = $1 AND deleted_at IS NULL
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3
 `
 
 type GetPostsByAuthorIDParams struct {
-	AuthorID string `json:"authorId"`
-	Limit    int32  `json:"limit"`
-	Offset   int32  `json:"offset"`
+	AuthorID      string      `json:"authorId"`
+	Limit         int32       `json:"limit"`
+	Offset        int32       `json:"offset"`
+	CurrentUserID pgtype.Text `json:"currentUserId"`
 }
 
 type GetPostsByAuthorIDRow struct {
@@ -464,10 +501,16 @@ type GetPostsByAuthorIDRow struct {
 	EditedAt      pgtype.Timestamptz `json:"editedAt"`
 	CreatedAt     time.Time          `json:"createdAt"`
 	DeletedAt     pgtype.Timestamptz `json:"deletedAt"`
+	IsLiked       bool               `json:"isLiked"`
 }
 
 func (q *Queries) GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorIDParams) ([]GetPostsByAuthorIDRow, error) {
-	rows, err := q.db.Query(ctx, getPostsByAuthorID, arg.AuthorID, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, getPostsByAuthorID,
+		arg.AuthorID,
+		arg.Limit,
+		arg.Offset,
+		arg.CurrentUserID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -492,6 +535,7 @@ func (q *Queries) GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorID
 			&i.EditedAt,
 			&i.CreatedAt,
 			&i.DeletedAt,
+			&i.IsLiked,
 		); err != nil {
 			return nil, err
 		}
