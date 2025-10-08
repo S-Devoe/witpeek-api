@@ -1,0 +1,37 @@
+package posts
+
+import (
+	"time"
+
+	db "github.com/witpeek/internal/db/sqlc"
+)
+
+type CreatePostResponse struct {
+	ID           string              `json:"id"`
+	AuthorID     string              `json:"authorId"`
+	Content      *string             `json:"content"`
+	PostType     db.PostLocationType `json:"postType"`
+	MediaData    *MediaDataParams    `json:"mediaData,omitempty"`
+	LocationCode string              `json:"locationCode"`
+	CreatedAt    time.Time           `json:"createdAt"`
+}
+
+type PostResponse struct {
+	ID            string              `json:"id"`
+	AuthorID      string              `json:"authorId"`
+	Content       *string             `json:"content,omitempty"`
+	PostType      db.PostLocationType `json:"postType"`
+	MediaData     *MediaDataParams    `json:"mediaData,omitempty"`
+	LocationCode  string              `json:"locationCode"`
+	Latitude      float64             `json:"latitude"`
+	Longitude     float64             `json:"longitude"`
+	LikesCount    int32               `json:"likesCount"`
+	CommentsCount int32               `json:"commentsCount"`
+	ViewsCount    int32               `json:"viewsCount"`
+	IsPinned      bool                `json:"isPinned"`
+	IsEdited      bool                `json:"isEdited"`
+	EditedAt      *time.Time          `json:"editedAt,omitempty"`
+	CreatedAt     time.Time           `json:"createdAt"`
+	DeletedAt     *time.Time          `json:"deletedAt,omitempty"`
+	IsLiked       bool                `json:"isLiked"`
+}

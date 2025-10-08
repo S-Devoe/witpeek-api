@@ -143,3 +143,52 @@ func TestGetUserByEmail(t *testing.T) {
 	require.NotEmpty(t, retrievedUser.ID)
 	require.NotEmpty(t, retrievedUser.FullPhoneNumber)
 }
+
+func CreateRandomUser(t *testing.T) User {
+	user := CreateRandomUserWithoutName(t)
+
+	update_arg := UpdateUserProfileParams{
+		ID:       user.ID,
+		Name:     helpers.StringToPGText(helpers.GenerateRandomName()),
+		ImageUrl: helpers.StringToPGText(helpers.GenerateRandomString(10)),
+		Email:    helpers.StringToPGText(helpers.GenerateRandomEmail()),
+	}
+
+	updatedUser, err := testStore.UpdateUserProfile(context.Background(), update_arg)
+	require.NoError(t, err)
+	require.NotEmpty(t, updatedUser)
+	require.Equal(t, user.ID, updatedUser.ID)
+	require.Equal(t, user.PhoneNumber, updatedUser.PhoneNumber)
+	require.Equal(t, user.CountryDialCode, updatedUser.CountryDialCode)
+	require.Equal(t, user.Country, updatedUser.Country)
+	require.Equal(t, user.FullPhoneNumber, updatedUser.FullPhoneNumber)
+	require.Equal(t, user.IsPhoneNumberVerified, updatedUser.IsPhoneNumberVerified)
+	require.Equal(t, user.IsSuspended, updatedUser.IsSuspended)
+	require.Equal(t, user.CreatedAt, updatedUser.CreatedAt)
+	require.NotEmpty(t, updatedUser.Name)
+	require.NotEmpty(t, updatedUser.ImageUrl)
+	require.Equal(t, update_arg.Email.String, updatedUser.Email.String)
+	require.NotEmpty(t, updatedUser.ID)
+	require.NotEmpty(t, updatedUser.FullPhoneNumber)
+
+	return User{
+		ID:                    updatedUser.ID,
+		PhoneNumber:           updatedUser.PhoneNumber,
+		CountryDialCode:       updatedUser.CountryDialCode,
+		Country:               updatedUser.Country,
+		FullPhoneNumber:       updatedUser.FullPhoneNumber,
+		IsPhoneNumberVerified: updatedUser.IsPhoneNumberVerified,
+		IsSuspended:           updatedUser.IsSuspended,
+		CreatedAt:             updatedUser.CreatedAt,
+		UpdatedAt:             updatedUser.UpdatedAt,
+		Name:                  updatedUser.Name,
+		ImageUrl:              updatedUser.ImageUrl,
+		Email:                 updatedUser.Email,
+	}
+}
+
+func TestCreateUserWithName(t *testing.T) {
+	user := CreateRandomUser(t)
+
+	require.NotEmpty(t, user)
+}

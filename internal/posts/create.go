@@ -1,0 +1,83 @@
+package posts
+
+import (
+	"context"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/witpeek/helpers"
+	"github.com/witpeek/helpers/constants"
+	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validations"
+	"github.com/witpeek/helpers/validator"
+	tokenizer "github.com/witpeek/internal/auth_token"
+	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/middleware"
+)
+
+// @Accept json
+// @Summary Create a new post
+// @Description Allows the logged-in user to create a new post
+// @Tags posts
+// @Produce json
+// @Param body body CreatePostRequest true "Post creation request"
+// @Success 201 {object} CreatePostResponse "Post created successfully"
+// @Security BearerAuth
+// @Router /posts [post]
+func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
+	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+
+	var req CreatePostRequest
+
+	if err := validations.ReadJSON(ctx, &req); err != nil {
+		return responses.BadRequest(ctx, err)
+	}
+	genId, err := helpers.GenerateULID()
+	if err != nil {
+		return responses.ServerError(ctx, err)
+	}
+
+	v := validator.New()
+	validateCreatePostRequest(v, &req)
+	if !v.Valid() {
+		return responses.ValidationFailed(ctx, v.Errors)
+	}
+
+	arg := db.CreatePostParams{
+		ID:           genId.String(),
+		AuthorID:     accessTokenPayload.Sub,
+		Content:      helpers.StringOrNilToPGText(req.Content),
+		PostType:     req.PostType,
+		Longitude:    req.Longitude,
+		Latitude:     req.Latitude,
+		LocationCode: req.LocationCode,
+	}
+
+	if mediaJSON, err := MarshalMediaData(req.MediaData); err == nil {
+		arg.MediaData = mediaJSON
+	}
+
+	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	post, err := h.Deps.Store.CreatePost(goCtx, arg)
+	if err != nil {
+		return responses.ServerError(ctx, err)
+	}
+	mediaData, err := UnmarshalMediaData(post.MediaData)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "error unmarshalling media data",
+		})
+	}
+
+	return responses.CreatedResponse(ctx, &CreatePostResponse{
+		ID:           post.ID,
+		AuthorID:     post.AuthorID,
+		Content:      helpers.PGTextToStringOrNil(post.Content),
+		PostType:     post.PostType,
+		LocationCode: post.LocationCode,
+		MediaData:    mediaData,
+		CreatedAt:    post.CreatedAt,
+	}, "Post created successfully")
+}

@@ -1,0 +1,211 @@
+package posts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/witpeek/helpers"
+	"github.com/witpeek/helpers/constants"
+	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validator"
+	tokenizer "github.com/witpeek/internal/auth_token"
+	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/middleware"
+)
+
+type GetAllPostsResponse struct {
+	Posts      []PostResponse `json:"posts"`
+	HasMore    bool           `json:"hasMore"`
+	NextCursor string         `json:"nextCursor,omitempty"`
+}
+
+// @Summary Get paginated posts
+// @Description Retrieves posts with pagination support using cursor-based pagination
+// @Tags posts
+// @Accept json
+// @Produce json
+// @Param locationCode query string true "Location Code, can be a state code for local posts, a country code for national posts, or "global" for international posts"
+// @Param cursor query string false "Cursor for pagination (ULID of last post)"
+// @Param postType query string false "Filter by post type (local, national, international)"
+// @Success 200 {object} GetAllPostsResponse "Posts retrieved successfully"
+// @Security BearerAuth
+// @Router /posts [get]
+func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
+	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	loggedInUserId := accessTokenPayload.Sub
+
+	locationCode := c.Query("locationCode", "")
+	cursor := c.Query("cursor", "")
+	postTypeStr := c.Query("postType")
+	limit := 10
+
+	var postTypePtr *db.PostLocationType
+	if strings.TrimSpace(postTypeStr) != "" {
+		pt := db.PostLocationType(postTypeStr)
+		postTypePtr = &pt
+	}
+
+	v := validator.New()
+	validateGetPaginatedPostsParams(v, locationCode, &cursor, postTypePtr)
+	if !v.Valid() {
+		return responses.ValidationFailed(c, v.Errors)
+	}
+
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	var nullPostType db.NullPostLocationType
+	if postTypePtr != nil {
+		nullPostType = db.NullPostLocationType{
+			PostLocationType: *postTypePtr,
+			Valid:            true,
+		}
+	} else {
+		nullPostType = db.NullPostLocationType{
+			Valid: false,
+		}
+	}
+	params := db.GetAllPostsParams{
+		CurrentUserID: helpers.StringToPGText(loggedInUserId),
+		LocationCode:  locationCode,
+		Cursor:        cursor,
+		PostType:      nullPostType,
+		Limit:         int32(limit) + 1, // Request one extra to check for more
+	}
+
+	posts, err := h.Deps.Store.GetAllPosts(goCtx, params)
+
+	if err != nil {
+		h.Deps.Logger.PrintError(fmt.Errorf("Failed to get posts"),
+			map[string]string{
+				"userId": loggedInUserId,
+				"error":  err.Error(),
+			},
+		)
+		return responses.ServerError(c, fmt.Errorf("Failed to fetch posts"))
+	}
+
+	var post_responses []PostResponse = []PostResponse{}
+
+	for _, post := range posts {
+		mediaData, err := UnmarshalMediaData(post.MediaData)
+		if err != nil {
+			mediaData = nil
+		}
+
+		post_responses = append(post_responses, PostResponse{
+			ID:            post.ID,
+			AuthorID:      post.AuthorID,
+			Content:       helpers.PGTextToStringOrNil(post.Content),
+			PostType:      post.PostType,
+			MediaData:     mediaData,
+			LocationCode:  post.LocationCode,
+			Latitude:      post.Latitude,
+			Longitude:     post.Longitude,
+			LikesCount:    post.LikesCount,
+			CommentsCount: post.CommentsCount,
+			ViewsCount:    post.ViewsCount,
+			IsPinned:      post.IsPinned,
+			IsEdited:      post.IsEdited,
+			EditedAt:      helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
+			CreatedAt:     post.CreatedAt,
+			DeletedAt:     helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
+			IsLiked:       post.IsLiked,
+		})
+	}
+
+	hasMore := false
+	nextCursor := ""
+	if int32(len(posts)) > int32(limit) {
+		hasMore = true
+		post_responses = post_responses[:limit]
+	}
+	if len(posts) > 0 && hasMore {
+		nextCursor = post_responses[len(post_responses)-1].ID
+	}
+
+	return responses.OKResponse(c, GetAllPostsResponse{
+		Posts:      post_responses,
+		HasMore:    hasMore,
+		NextCursor: nextCursor,
+	})
+}
+
+// @Summary Get post by ID
+// @Description Retrieves a specific post by its ID
+// @Tags posts
+// @Accept json
+// @Produce json
+// @Param postId path string true "ID of the post to retrieve"
+// @Success 200 {object} PostResponse "Post retrieved successfully"
+// @Security BearerAuth
+// @Router /posts/{postId} [get]
+func (h *PostHandler) GetPostByIdHandler(c *fiber.Ctx) error {
+	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	loggedInUserId := accessTokenPayload.Sub
+
+	postID := c.Params("postId", "")
+
+	v := validator.New()
+	validateGetPostByIdParams(v, postID)
+	if !v.Valid() {
+		return responses.ValidationFailed(c, v.Errors)
+	}
+
+	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
+	_, err := h.Deps.Store.GetUserByIdOrEmailorFullPhoneNumber(goCtx, db.GetUserByIdOrEmailorFullPhoneNumberParams{ID: loggedInUserId})
+
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "Error retrieving user profile",
+		})
+		if errors.Is(err, db.ErrRecordNotFound) {
+			return responses.NotFound(c, "Unauthorized logged-in user")
+		}
+		return responses.ServerError(c, err)
+	}
+
+	post, err := h.Deps.Store.GetPostByID(goCtx, db.GetPostByIDParams{
+		ID:            postID,
+		CurrentUserID: helpers.StringToPGText(loggedInUserId),
+	})
+	if err != nil {
+		if errors.Is(err, db.ErrRecordNotFound) {
+			return responses.NotFound(c, "Post not found")
+		}
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "Error retrieving post",
+		})
+		return responses.ServerError(c, err)
+	}
+
+	mediaData, err := UnmarshalMediaData(post.MediaData)
+	if err != nil {
+		mediaData = nil
+	}
+	return responses.OKResponse(c, PostResponse{
+		ID:            post.ID,
+		AuthorID:      post.AuthorID,
+		Content:       helpers.PGTextToStringOrNil(post.Content),
+		PostType:      post.PostType,
+		MediaData:     mediaData,
+		LocationCode:  post.LocationCode,
+		Latitude:      post.Latitude,
+		Longitude:     post.Longitude,
+		LikesCount:    post.LikesCount,
+		CommentsCount: post.CommentsCount,
+		ViewsCount:    post.ViewsCount,
+		IsPinned:      post.IsPinned,
+		IsEdited:      post.IsEdited,
+		EditedAt:      helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
+		CreatedAt:     post.CreatedAt,
+		DeletedAt:     helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
+		IsLiked:       post.IsLiked,
+	})
+}
