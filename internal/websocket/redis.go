@@ -22,7 +22,7 @@ type WSBroadcast struct {
 	ServerID string  `json:"server_id"` // ID of the server that sent this broadcast
 }
 
-func StartRedisSubscriber(hub HubInterface, rdb *redis.Client, serverID string) {
+func StartRedisSubscriber(ctx context.Context, hub HubInterface, rdb *redis.Client, serverID string) {
 	pubsub := rdb.Subscribe(ctx, RedisChannel)
 	defer pubsub.Close()
 
@@ -30,39 +30,53 @@ func StartRedisSubscriber(hub HubInterface, rdb *redis.Client, serverID string) 
 
 	// Listen for messages
 	ch := pubsub.Channel()
-	for msg := range ch {
-		var broadcast WSBroadcast
-		if err := json.Unmarshal([]byte(msg.Payload), &broadcast); err != nil {
-			log.Printf("Error unmarshaling Redis message: %v", err)
-			continue
-		}
+	for {
+		select {
+		case <-ctx.Done():
+			log.Printf("Redis subscriber stopped (ServerID: %s)", serverID)
+			return
+		case msg, ok := <-ch:
+			if !ok {
+				log.Printf("Redis subscriber channel closed (ServerID: %s)", serverID)
+				return
+			}
+			if msg == nil {
+				continue
+			}
 
-		// Ignore messages from the same server to prevent duplication
-		if broadcast.ServerID == serverID {
-			continue
-		}
+			var broadcast WSBroadcast
+			if err := json.Unmarshal([]byte(msg.Payload), &broadcast); err != nil {
+				log.Printf("Error unmarshaling Redis message: %v", err)
+				continue
+			}
 
-		log.Printf("DEBUG: Processing Redis message from server %s (current: %s)", broadcast.ServerID, serverID)
+			// Ignore messages from the same server to prevent duplication
+			if broadcast.ServerID == serverID {
+				continue
+			}
 
-		// Route the message based on type
-		switch broadcast.Type {
-		case "user":
-			if broadcast.UserID != "" {
-				userID, err := ulid.Parse(broadcast.UserID)
-				if err != nil {
-					log.Printf("Invalid user ID in Redis broadcast: %v", err)
-					continue
+			log.Printf("DEBUG: Processing Redis message from server %s (current: %s)", broadcast.ServerID, serverID)
+
+			// Route the message based on type
+			switch broadcast.Type {
+			case "user":
+				if broadcast.UserID != "" {
+					userID, err := ulid.Parse(broadcast.UserID)
+					if err != nil {
+						log.Printf("Invalid user ID in Redis broadcast: %v", err)
+						continue
+					}
+					hub.SendToUser(userID, broadcast.Message)
 				}
-				hub.SendToUser(userID, broadcast.Message)
+			case "room":
+				if broadcast.RoomID != "" {
+					hub.SendToRoom(broadcast.RoomID, broadcast.Message)
+				}
+			case "global":
+				hub.BroadcastToAll(broadcast.Message)
+			default:
+				log.Printf("Unknown broadcast type: %s", broadcast.Type)
 			}
-		case "room":
-			if broadcast.RoomID != "" {
-				hub.SendToRoom(broadcast.RoomID, broadcast.Message)
-			}
-		case "global":
-			hub.BroadcastToAll(broadcast.Message)
-		default:
-			log.Printf("Unknown broadcast type: %s", broadcast.Type)
 		}
 	}
 }

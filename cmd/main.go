@@ -4,6 +4,8 @@ import (
 	"context"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -30,44 +32,84 @@ func main() {
 	connPool, err := pgxpool.NewWithConfig(context.Background(), PgxConfig(&cfg))
 	if err != nil {
 		log.Fatal("error while connecting to the database ", err)
-
 	}
+
+	// Test database connectivity is successful
 	connection, err := connPool.Acquire(context.Background())
 	if err != nil {
-		log.Fatal("error while aquiring connection to the database ", err)
-
+		log.Fatal("error while acquiring connection to the database ", err)
 	}
+
 	err = connection.Ping(context.Background())
 	if err != nil {
 		log.Fatal("Could not ping database")
 	}
+	connection.Release() // Release the test connection back to the pool
 
-	defer connPool.Close()
+	defer func() {
+		go func() {
+			connPool.Close()
+		}()
+		// Give database cleanup a reasonable timeout
+		time.Sleep(100 * time.Millisecond)
+	}()
+
 	log.Println("Connected to the database successfully")
 
 	store := db.NewStore(connPool)
-	runApiServer(cfg, store, logger)
-}
-
-func runApiServer(config config.Config, store db.Store, logger *jsonlog.Logger) {
-	serv, err := server.NewServer(config, store, logger)
+	srv, err := server.NewServer(cfg, store, logger)
 	if err != nil {
-		log.Fatal("cannot create server: ", err)
+		logger.PrintFatal(err, nil)
 	}
 
-	err = server.Start(config.AppPort, serv)
-	if err != nil {
-		log.Fatal("cannot start server: ", err)
+	// Start server in a goroutine
+	serverDone := make(chan error, 1)
+	go func() {
+		if err := server.Start(cfg.AppPort, srv); err != nil {
+			logger.PrintError(err, nil)
+			serverDone <- err
+		} else {
+			serverDone <- nil
+		}
+	}()
+
+	// Wait for interrupt signal (Ctrl+C / SIGTERM)
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
+	<-quit
+
+	signal.Stop(quit)
+	signal.Reset(os.Interrupt, syscall.SIGTERM)
+	close(quit)
+
+	// Graceful shutdown context
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Shutdown server and connections
+	if err := srv.Shutdown(ctx); err != nil {
+		logger.PrintError(err, nil)
 	}
+
+	// Wait for the server goroutine to complete
+	select {
+	case <-serverDone:
+		log.Println("✅ Server goroutine completed")
+	case <-time.After(2 * time.Second):
+		log.Println("⚠️ Timeout waiting for server goroutine to complete")
+	}
+
+	log.Println("✅ Server stopped cleanly")
 }
 
+// PgxConfig creates and configures a PostgreSQL connection pool
 func PgxConfig(cfg *config.Config) *pgxpool.Config {
-	const defaultMaxConns = int32(10)
-	const defaultMinConns = int32(0)
+	const defaultMaxConns = int32(200)
+	const defaultMinConns = int32(1)
 	const defaultMaxConnLifetime = time.Hour
 	const defaultMaxConnIdletime = time.Minute * 30
 	const defaultHealthCheckPeriod = time.Minute
-	const defaultConnecTimeout = time.Second * 50
+	const defaultConnecTimeout = time.Second * 20
 
 	dbConfig, err := pgxpool.ParseConfig(cfg.DBSource)
 	if err != nil {
@@ -85,10 +127,8 @@ func PgxConfig(cfg *config.Config) *pgxpool.Config {
 	}
 
 	dbConfig.AfterRelease = func(c *pgx.Conn) bool {
-
 		return true
 	}
 
 	return dbConfig
-
 }

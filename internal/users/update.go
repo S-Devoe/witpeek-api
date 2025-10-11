@@ -10,7 +10,7 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
-	"github.com/witpeek/infra/redis"
+	redisx "github.com/witpeek/infra/redis"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/middleware"
@@ -54,9 +54,9 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	profileCacheKey := redis.UserProfileKey(updatedUser.ID)
+	profileCacheKey := redisx.UserProfileKey(updatedUser.ID)
 
-	err = h.Deps.RedisClient.Del(goCtx, profileCacheKey).Err()
+	err = h.Deps.RedisClient.Client.Del(goCtx, profileCacheKey).Err()
 
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{

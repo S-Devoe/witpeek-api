@@ -1078,7 +1078,11 @@ func NewBatchedReadReceiptProcessor(deps *deps.Dependencies) *BatchedReadReceipt
 	}
 
 	// Start background processing
-	go processor.processBatches()
+	deps.Wg.Add(1)
+	go func() {
+		defer deps.Wg.Done()
+		processor.processBatches(deps.Ctx)
+	}()
 
 	return processor
 }
@@ -1102,13 +1106,20 @@ func (p *BatchedReadReceiptProcessor) AddReadReceipt(userID ulid.ULID, chatID, l
 }
 
 // processBatches runs in background to process batches periodically
-func (p *BatchedReadReceiptProcessor) processBatches() {
-	for range p.ticker.C {
-		p.mu.Lock()
-		if len(p.batchBuffer) > 0 {
-			p.flushBatch()
+func (p *BatchedReadReceiptProcessor) processBatches(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			// Context cancelled, stop processing
+			p.Stop()
+			return
+		case <-p.ticker.C:
+			p.mu.Lock()
+			if len(p.batchBuffer) > 0 {
+				p.flushBatch()
+			}
+			p.mu.Unlock()
 		}
-		p.mu.Unlock()
 	}
 }
 

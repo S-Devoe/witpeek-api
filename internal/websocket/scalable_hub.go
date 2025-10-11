@@ -146,16 +146,54 @@ func (h *ScalableHub) Start() {
 
 // Stop gracefully shuts down the hub
 func (h *ScalableHub) Stop() {
+	log.Printf("ScalableHub: Starting shutdown...")
+
+	// First, cancel the context to signal all goroutines to stop
 	h.cancel()
-	close(h.messageQueue)
-	close(h.readReceiptQueue)
+	log.Printf("ScalableHub: Context cancelled")
+
+	// Give goroutines a moment to see the cancellation and exit gracefully
+	time.Sleep(500 * time.Millisecond)
+
+	// Then close channels to unblock any remaining channel operations
+	// Close in specific order to avoid deadlocks
+	select {
+	case <-time.After(100 * time.Millisecond):
+		// Close main queues first
+		close(h.messageQueue)
+		close(h.readReceiptQueue)
+		log.Printf("ScalableHub: Main queues closed")
+	default:
+	}
+
+	// Close all worker job queues after a brief delay
+	time.Sleep(100 * time.Millisecond)
+	for i, worker := range h.messageWorkers {
+		if worker != nil {
+			close(worker.jobQueue)
+			log.Printf("ScalableHub: Worker %d job queue closed", i)
+		}
+	}
 
 	// Clean up connection manager
 	if h.connectionManager != nil {
 		h.connectionManager.Stop()
+		log.Printf("ScalableHub: Connection manager stopped")
 	}
 
-	h.wg.Wait()
+	// Wait for goroutines with a timeout
+	done := make(chan struct{})
+	go func() {
+		h.wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		log.Printf("ScalableHub: All goroutines stopped gracefully")
+	case <-time.After(3 * time.Second):
+		log.Printf("ScalableHub: Timeout waiting for goroutines to stop, proceeding anyway")
+	}
 }
 
 // GetUserShard determines which shard a user belongs to
@@ -398,6 +436,7 @@ func (h *ScalableHub) SendToRoom(roomID string, message Message) {
 // processReadReceiptBatches - Batch read receipts to reduce DB load
 func (h *ScalableHub) processReadReceiptBatches() {
 	defer h.wg.Done()
+	log.Printf("ScalableHub: Read receipt batch processor starting")
 
 	ticker := time.NewTicker(100 * time.Millisecond) // Process batches every 100ms
 	defer ticker.Stop()
@@ -407,14 +446,52 @@ func (h *ScalableHub) processReadReceiptBatches() {
 	for {
 		select {
 		case <-h.ctx.Done():
+			// Process any remaining items before stopping
+			log.Printf("ScalableHub: Read receipt processor context cancelled, processing final batch")
+			if len(batch) > 0 {
+				h.processBatch(batch)
+			}
+			log.Printf("ScalableHub: Read receipt processor stopping")
 			return
-		case job := <-h.readReceiptQueue:
+		case job, ok := <-h.readReceiptQueue:
+			if !ok {
+				// Channel closed, process remaining and exit
+				log.Printf("ScalableHub: Read receipt queue closed, processing final batch")
+				if len(batch) > 0 {
+					h.processBatch(batch)
+				}
+				log.Printf("ScalableHub: Read receipt processor stopping")
+				return
+			}
+
+			// Check context again before processing
+			select {
+			case <-h.ctx.Done():
+				log.Printf("ScalableHub: Read receipt processor context cancelled during job processing")
+				if len(batch) > 0 {
+					h.processBatch(batch)
+				}
+				return
+			default:
+			}
+
 			batch = append(batch, job)
 			if len(batch) >= 100 {
 				h.processBatch(batch)
 				batch = batch[:0] // Reset slice
 			}
 		case <-ticker.C:
+			// Check context before processing batch
+			select {
+			case <-h.ctx.Done():
+				log.Printf("ScalableHub: Read receipt processor context cancelled during ticker")
+				if len(batch) > 0 {
+					h.processBatch(batch)
+				}
+				return
+			default:
+			}
+
 			if len(batch) > 0 {
 				h.processBatch(batch)
 				batch = batch[:0]
@@ -540,17 +617,39 @@ func (h *ScalableHub) removeClient(client *Client) {
 // MessageWorker processes messages asynchronously
 func (w *MessageWorker) Start(wg *sync.WaitGroup) {
 	defer wg.Done()
+	log.Printf("MessageWorker %d: Starting", w.id)
 
-	for job := range w.jobQueue {
-		switch job.Type {
-		case "handle_message":
-			w.hub.processMessage(job.Message, job.Client)
-		case "send_user":
-			w.hub.SendToUserOptimized(job.UserID, job.Message)
-		case "send_room":
-			// Implement room sending
-		default:
-			log.Printf("Unknown job type: %s", job.Type)
+	for {
+		select {
+		case <-w.hub.ctx.Done():
+			// Context cancelled, worker should stop immediately
+			log.Printf("MessageWorker %d: Context cancelled, stopping", w.id)
+			return
+		case job, ok := <-w.jobQueue:
+			if !ok {
+				// Channel closed, worker should stop
+				log.Printf("MessageWorker %d: Job queue closed, stopping", w.id)
+				return
+			}
+
+			// Check context again before processing
+			select {
+			case <-w.hub.ctx.Done():
+				log.Printf("MessageWorker %d: Context cancelled during job processing, stopping", w.id)
+				return
+			default:
+			}
+
+			switch job.Type {
+			case "handle_message":
+				w.hub.processMessage(job.Message, job.Client)
+			case "send_user":
+				w.hub.SendToUserOptimized(job.UserID, job.Message)
+			case "send_room":
+				// Implement room sending
+			default:
+				log.Printf("Unknown job type: %s", job.Type)
+			}
 		}
 	}
 }
@@ -558,16 +657,42 @@ func (w *MessageWorker) Start(wg *sync.WaitGroup) {
 // dispatchMessages - Distribute jobs to workers
 func (h *ScalableHub) dispatchMessages() {
 	defer h.wg.Done()
+	log.Printf("ScalableHub: Message dispatcher starting")
 
-	for job := range h.messageQueue {
-		// Use round-robin or hash-based distribution
-		workerIndex := int(job.UserID.String()[0]) % h.workerCount
-		worker := h.messageWorkers[workerIndex]
-
+	for {
 		select {
-		case worker.jobQueue <- job:
-		default:
-			// Worker busy, could implement backpressure handling
+		case <-h.ctx.Done():
+			log.Printf("ScalableHub: Message dispatcher context cancelled, stopping")
+			return
+		case job, ok := <-h.messageQueue:
+			if !ok {
+				// Channel closed
+				log.Printf("ScalableHub: Message queue closed, dispatcher stopping")
+				return
+			}
+
+			// Check context again before processing
+			select {
+			case <-h.ctx.Done():
+				log.Printf("ScalableHub: Message dispatcher context cancelled during job processing, stopping")
+				return
+			default:
+			}
+
+			// Use round-robin or hash-based distribution
+			workerIndex := int(job.UserID.String()[0]) % h.workerCount
+			worker := h.messageWorkers[workerIndex]
+
+			select {
+			case worker.jobQueue <- job:
+				// Job sent successfully
+			case <-h.ctx.Done():
+				log.Printf("ScalableHub: Message dispatcher context cancelled while sending to worker, stopping")
+				return
+			default:
+				// Worker busy, could implement backpressure handling
+				log.Printf("ScalableHub: Worker %d busy, dropping job", workerIndex)
+			}
 		}
 	}
 }
@@ -900,4 +1025,7 @@ func (h *ScalableHub) Run() {
 
 	// Keep running until context is cancelled
 	<-h.ctx.Done()
+
+	// Stop all workers and processes
+	h.Stop()
 }

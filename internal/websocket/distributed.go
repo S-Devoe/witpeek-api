@@ -213,7 +213,10 @@ func (d *DistributedWSManager) subscribeToChannel(channel string) {
 			select {
 			case <-d.ctx.Done():
 				return
-			case msg := <-ch:
+			case msg, ok := <-ch:
+				if !ok || msg == nil {
+					return
+				}
 				d.handleRedisMessage(channel, msg.Payload)
 			}
 		}

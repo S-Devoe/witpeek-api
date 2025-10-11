@@ -298,7 +298,7 @@ func (s *WSServer) SendToUserDistributed(userID ulid.ULID, message Message) {
 			Message:  message,
 			ServerID: s.ServerID,
 		}
-		PublishWS(s.Deps.RedisClient, broadcast)
+		PublishWS(s.Deps.RedisClient.Client, broadcast)
 	}
 } // SendToRoomDistributed sends a message to a room locally and via Redis
 func (s *WSServer) SendToRoomDistributed(roomID string, message Message) {
@@ -315,7 +315,7 @@ func (s *WSServer) SendToRoomDistributed(roomID string, message Message) {
 			Message:  message,
 			ServerID: s.ServerID,
 		}
-		PublishWS(s.Deps.RedisClient, broadcast)
+		PublishWS(s.Deps.RedisClient.Client, broadcast)
 	}
 }
 
@@ -331,7 +331,7 @@ func (s *WSServer) BroadcastToAllDistributed(message Message) {
 			Message:  message,
 			ServerID: s.ServerID,
 		}
-		PublishWS(s.Deps.RedisClient, broadcast)
+		PublishWS(s.Deps.RedisClient.Client, broadcast)
 	}
 }
 

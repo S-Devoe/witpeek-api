@@ -12,12 +12,12 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"github.com/witpeek/config"
 	"github.com/witpeek/helpers"
 	jsonlog "github.com/witpeek/helpers/logger"
 	"github.com/witpeek/infra/cloudinary"
+	redisx "github.com/witpeek/infra/redis"
 	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
@@ -126,17 +126,12 @@ func TestMain(m *testing.M) {
 		log.Fatal("cannot create cloudinary client: ", err)
 	}
 
-	// Initialize Redis client for tests (use a mock or test Redis instance)
-	redisClient := redis.NewClient(&redis.Options{
-		Addr:     cfg.RedisAddress,
-		Password: cfg.RedisPassword,
-		Username: cfg.RedisUsername,
-		DB:       1, // use test DB (different from production)
-	})
-
-	// Test Redis connection (non-fatal for tests, just log if fails)
-	if err := redisClient.Ping(context.Background()).Err(); err != nil {
+	// Initialize Redis client for tests using the same pattern as main application
+	redisClient, err := redisx.NewRedisClient(cfg)
+	if err != nil {
 		log.Printf("Warning: Redis connection failed, tests may fail if Redis operations are required: %v", err)
+		// Create a nil client to prevent crashes, but tests requiring Redis will fail
+		redisClient = nil
 	}
 
 	testDeps = &deps.Dependencies{
@@ -166,7 +161,7 @@ func createTestUser(t *testing.T) db.User {
 	// Generate a valid US phone number using timestamp approach
 	now := time.Now().UnixNano()
 	suffix := now % 10000000                      // Ensure we get exactly 7 digits
-	phoneNumber := fmt.Sprintf("619%07d", suffix) // Boston area code
+	phoneNumber := fmt.Sprintf("919%07d", suffix) // Boston area code
 
 	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
 		ID:              userId.String(),

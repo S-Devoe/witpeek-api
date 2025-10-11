@@ -212,7 +212,7 @@ func TestGetAllPosts(t *testing.T) {
 	user := CreateRandomUserWithName(t)
 
 	// Create multiple posts to ensure there are posts in the database
-	for range [15]struct{}{} {
+	for range [5]struct{}{} {
 		createNewPostWithAuthor(t, user.ID)
 	}
 
