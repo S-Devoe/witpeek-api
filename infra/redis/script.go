@@ -12,7 +12,7 @@ local added = redis.call("SADD", KEYS[1], ARGV[1])
 if added == 1 then
   redis.call("HINCRBY", KEYS[2], "likes", 1)
   redis.call("HINCRBY", KEYS[2], "updated_at", ARGV[3])
-  redis.call("XADD", KEYS[3], "*", "type", "post_like", "post", ARGV[2], "user", ARGV[1], "delta", "1", "ts", ARGV[3])
+  redis.call("XADD", KEYS[3], "*", "type","post_reaction", "action", "post_like", "post", ARGV[2], "user", ARGV[1], "delta", "1", "ts", ARGV[3])
   return 1
 end
 return 0
@@ -26,7 +26,7 @@ local removed = redis.call("SREM", KEYS[1], ARGV[1])
 if removed == 1 then
   redis.call("HINCRBY", KEYS[2], "likes", -1)
   redis.call("HINCRBY", KEYS[2], "updated_at", ARGV[3])
-  redis.call("XADD", KEYS[3], "*", "type", "post_unlike", "post", ARGV[2], "user", ARGV[1], "delta", "-1", "ts", ARGV[3])
+  redis.call("XADD", KEYS[3], "*", "type", "post_reaction", "action", "post_unlike", "post", ARGV[2], "user", ARGV[1], "delta", "-1", "ts", ARGV[3])
   return 1
 end
 return 0

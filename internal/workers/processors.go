@@ -22,12 +22,13 @@ func NewLikeProcessor(deps *deps.Dependencies) *LikeProcessor {
 
 // JobType returns the job type this processor handles
 func (p *LikeProcessor) JobType() JobType {
-	return JobTypePostLike
+	return JobTypePostReaction
 }
 
 // Process processes like/unlike jobs
 func (p *LikeProcessor) Process(ctx context.Context, job *Job) error {
 	postID, ok := job.Payload["post"].(string)
+
 	if !ok {
 		return fmt.Errorf("invalid post ID in job payload")
 	}
@@ -37,24 +38,23 @@ func (p *LikeProcessor) Process(ctx context.Context, job *Job) error {
 		return fmt.Errorf("invalid user ID in job payload")
 	}
 
-	action, ok := job.Payload["type"].(string)
+	action, ok := job.Payload["action"].(string)
 	if !ok {
 		return fmt.Errorf("invalid action type in job payload")
 	}
 
 	switch action {
-	case "like":
+	case string(JobTypePostLike):
 		return p.processLike(ctx, postID, userID)
-	case "unlike":
+	case string(JobTypePostUnlike):
 		return p.processUnlike(ctx, postID, userID)
 	default:
 		return fmt.Errorf("unknown action type: %s", action)
 	}
 }
 
-// processLike handles liking a post
 func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) error {
-	// Create like record
+
 	err := p.deps.Store.LikePost(ctx, db.LikePostParams{
 		PostID: postID,
 		UserID: userID,
@@ -77,9 +77,8 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 	return nil
 }
 
-// processUnlike handles unliking a post
 func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string) error {
-	// Delete like record
+
 	err := p.deps.Store.UnlikePost(ctx, db.UnlikePostParams{
 		PostID: postID,
 		UserID: userID,
@@ -157,20 +156,20 @@ func (p *BatchProcessor) Process(ctx context.Context, job *Job) error {
 		batchOps = append(batchOps, batchOp)
 	}
 
-	return p.processBatchOperations(ctx, batchOps)
+	return p.processBatchLikeUnlikeOperations(ctx, batchOps)
 }
 
 // processBatchOperations processes multiple operations efficiently
-func (p *BatchProcessor) processBatchOperations(ctx context.Context, operations []BatchOperation) error {
+func (p *BatchProcessor) processBatchLikeUnlikeOperations(ctx context.Context, operations []BatchOperation) error {
 	// Group operations by type for efficient batch processing
 	likeOps := make([]BatchOperation, 0)
 	unlikeOps := make([]BatchOperation, 0)
 
 	for _, op := range operations {
 		switch op.Action {
-		case "like":
+		case string(JobTypePostLike):
 			likeOps = append(likeOps, op)
-		case "unlike":
+		case string(JobTypePostUnlike):
 			unlikeOps = append(unlikeOps, op)
 		}
 	}

@@ -12,7 +12,16 @@ import (
 	"github.com/witpeek/internal/middleware"
 )
 
-// LikePostHandler handles post liking with Redis fast response
+// @Accept json
+// @Summary Like a post
+// @Description Allows the logged-in user to like a post. Immediate feedback via Redis; database sync happens asynchronously.
+// @Tags posts
+// @Produce json
+// @Param postId path string true "Post ID"
+// @Success 200 {object} map[string]interface{} "Post liked successfully"
+// @Failure 400 {object} map[string]string "Bad request"
+// @Security BearerAuth
+// @Router /posts/{postId}/like [post]
 func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
 	postID := c.Params("postId")
 	if postID == "" {
@@ -61,7 +70,16 @@ func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
 	})
 }
 
-// UnlikePostHandler handles post unliking with Redis fast response
+// @Accept json
+// @Summary Unlike a post
+// @Description Allows the logged-in user to unlike a post. Immediate feedback via Redis; database sync happens asynchronously.
+// @Tags posts
+// @Produce json
+// @Param postId path string true "Post ID"
+// @Success 200 {object} map[string]interface{} "Post unliked successfully"
+// @Failure 400 {object} map[string]string "Bad request"
+// @Security BearerAuth
+// @Router /posts/{postId}/like [delete]
 func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
 	postID := c.Params("postId")
 	if postID == "" {
@@ -109,7 +127,16 @@ func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
 	})
 }
 
-// ViewPostHandler handles post view tracking with deduplication
+// @Accept json
+// @Summary View a post
+// @Description Allows the logged-in user to view a post. Immediate feedback via Redis; database sync happens asynchronously.
+// @Tags posts
+// @Produce json
+// @Param postId path string true "Post ID"
+// @Success 200 {object} map[string]interface{} "Post viewed successfully"
+// @Failure 400 {object} map[string]string "Bad request"
+// @Security BearerAuth
+// @Router /posts/{postId}/view [post]
 func (h *PostHandler) ViewPostHandler(c *fiber.Ctx) error {
 	postID := c.Params("postId")
 	if postID == "" {

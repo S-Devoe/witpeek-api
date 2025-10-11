@@ -22,7 +22,6 @@ type WorkerManager struct {
 	isRunning  bool
 }
 
-// NewWorkerManager creates a new worker manager
 func NewWorkerManager(deps *deps.Dependencies, config *Config) *WorkerManager {
 	if config == nil {
 		config = DefaultConfig()
@@ -219,6 +218,26 @@ func (w *RedisStreamWorker) Start(ctx context.Context) error {
 					w.deps.RedisClient.AckMessage(ctx, w.config.RedisStreamName, w.config.ConsumerGroup, message.ID)
 				}
 			}
+
+			batchableMessages := w.groupBatchableMessages(messages)
+
+			if len(batchableMessages) > 1 {
+				// Process as batch
+				if err := w.processBatchMessages(ctx, batchableMessages); err != nil {
+					w.deps.Logger.PrintError(err, map[string]string{
+						"action": "process_batch_messages",
+						"count":  fmt.Sprintf("%d", len(batchableMessages)),
+					})
+				} else {
+					// Acknowledge all batch messages
+					for _, message := range batchableMessages {
+						w.deps.RedisClient.AckMessage(ctx, w.config.RedisStreamName, w.config.ConsumerGroup, message.ID)
+					}
+				}
+			} else {
+				// Process individual messages
+				// ...existing code...
+			}
 		}
 	}
 }
@@ -298,7 +317,6 @@ func (w *JobWorker) Start(ctx context.Context) error {
 	}
 }
 
-// Stop stops the worker
 func (w *JobWorker) Stop() error {
 	close(w.quit)
 	return nil
@@ -321,5 +339,73 @@ func (w *JobWorker) processJob(ctx context.Context, job *Job) {
 		} else {
 			log.Printf("Job %s failed permanently after %d retries: %v", job.ID, job.Retries, err)
 		}
+	}
+}
+
+// groupBatchableMessages groups messages that can be processed together
+func (w *RedisStreamWorker) groupBatchableMessages(messages []redis.XMessage) []redis.XMessage {
+	// For now, group like/unlike operations that can be batched
+	var batchable []redis.XMessage
+
+	for _, message := range messages {
+		messageType, exists := message.Values["type"].(string)
+		if !exists {
+			continue
+		}
+
+		// Only batch like/unlike operations
+		if messageType == "post_like" || messageType == "post_unlike" {
+			batchable = append(batchable, message)
+		}
+	}
+
+	// Only return batch if we have multiple operations
+	if len(batchable) > 1 {
+		return batchable
+	}
+
+	return nil
+}
+
+// processBatchMessages processes multiple messages as a batch operation
+func (w *RedisStreamWorker) processBatchMessages(ctx context.Context, messages []redis.XMessage) error {
+	if len(messages) == 0 {
+		return nil
+	}
+
+	// Convert messages to batch operations
+	var operations []interface{}
+
+	for _, message := range messages {
+		op := map[string]interface{}{
+			"job_type":  message.Values["type"],
+			"entity_id": message.Values["post"],
+			"user_id":   message.Values["user"],
+			"action":    message.Values["action"],
+			"delta":     message.Values["delta"],
+			"ts":        message.Values["ts"],
+		}
+		operations = append(operations, op)
+	}
+
+	// Create batch job
+	batchJob := &Job{
+		ID:       fmt.Sprintf("batch_%d", time.Now().UnixNano()),
+		Type:     JobTypeBatch,
+		Priority: PriorityNormal,
+		Payload: map[string]interface{}{
+			"operations": operations,
+		},
+		CreatedAt: time.Now(),
+	}
+
+	// Send batch job to job queue for processing
+	select {
+	case w.jobQueue <- batchJob:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+		return fmt.Errorf("job queue is full, cannot process batch")
 	}
 }

@@ -99,11 +99,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 	// Stop worker manager first
 	if s.workerManager != nil {
-		log.Println("🔧 Stopping worker manager...")
+		log.Println("Stopping worker manager...")
 		if err := s.workerManager.Stop(); err != nil {
 			s.Logger.PrintError(fmt.Errorf("error stopping worker manager: %w", err), nil)
 		} else {
-			log.Println("✅ Worker manager stopped")
+			log.Println("Worker manager stopped")
 		}
 	}
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 )
 
 var testDeps *deps.Dependencies
+var userCounter int64 // Global counter for unique phone numbers
 
 // Helper function to get environment variable with fallback
 func getEnvOrDefault(key, defaultValue string) string {
@@ -186,10 +188,12 @@ func createTestUser(t *testing.T) db.User {
 	userId, err := helpers.GenerateULID()
 	require.NoError(t, err)
 
-	// Generate a valid US phone number using timestamp approach
+	// Generate a truly unique phone number using atomic counter + timestamp
+	counter := atomic.AddInt64(&userCounter, 1)
 	now := time.Now().UnixNano()
-	suffix := now % 10000000                      // Ensure we get exactly 7 digits
-	phoneNumber := fmt.Sprintf("919%07d", suffix) // Boston area code
+	uniqueID := (counter * 1000000) + (now % 1000000) // Combine counter and timestamp
+	suffix := uniqueID % 10000000                     // Ensure we get exactly 7 digits
+	phoneNumber := fmt.Sprintf("919%07d", suffix)     // Boston area code
 
 	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
 		ID:              userId.String(),
@@ -199,7 +203,37 @@ func createTestUser(t *testing.T) db.User {
 	})
 	require.NoError(t, err)
 	return user
-} // Helper function to create verified test user
+}
+
+// Helper function to create test user with specific index
+func createTestUserWithIndex(t *testing.T, index int) db.User {
+	userId, err := helpers.GenerateULID()
+	require.NoError(t, err)
+
+	// Generate phone number based on index with large offset to avoid conflicts
+	now := time.Now().Unix()
+	offset := (now % 1000000) * 1000                           // Use timestamp to create different ranges for each test run
+	phoneNumber := fmt.Sprintf("919%07d", offset+int64(index)) // Start from a timestamp-based offset
+
+	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
+		ID:              userId.String(),
+		PhoneNumber:     phoneNumber,
+		CountryDialCode: "+1",
+		Country:         "US",
+	})
+	require.NoError(t, err)
+	return user
+}
+
+// Helper function to create verified test user with specific index
+func createVerifiedTestUserWithIndex(t *testing.T, index int) db.VerifyUserByPhoneNumberRow {
+	user := createTestUserWithIndex(t, index)
+	verifiedUser, err := testDeps.Store.VerifyUserByPhoneNumber(context.Background(), user.FullPhoneNumber)
+	require.NoError(t, err)
+	return verifiedUser
+}
+
+// Helper function to create verified test user
 func createVerifiedTestUser(t *testing.T) db.VerifyUserByPhoneNumberRow {
 	user := createTestUser(t)
 	verifiedUser, err := testDeps.Store.VerifyUserByPhoneNumber(context.Background(), user.FullPhoneNumber)

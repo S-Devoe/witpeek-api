@@ -798,6 +798,98 @@ paths:
       summary: Get post by ID
       tags:
       - posts
+  /posts/{postId}/like:
+    delete:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to unlike a post. Immediate feedback
+        via Redis; database sync happens asynchronously.
+      parameters:
+      - description: Post ID
+        in: path
+        name: postId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Post unliked successfully
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Unlike a post
+      tags:
+      - posts
+    post:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to like a post. Immediate feedback via
+        Redis; database sync happens asynchronously.
+      parameters:
+      - description: Post ID
+        in: path
+        name: postId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Post liked successfully
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Like a post
+      tags:
+      - posts
+  /posts/{postId}/view:
+    post:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to view a post. Immediate feedback via
+        Redis; database sync happens asynchronously.
+      parameters:
+      - description: Post ID
+        in: path
+        name: postId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Post viewed successfully
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: View a post
+      tags:
+      - posts
   /upload:
     post:
       consumes:

@@ -22,10 +22,11 @@ type JobType string
 
 const (
 	// Posts related jobs
-	JobTypePostLike    JobType = "post_like"
-	JobTypePostUnlike  JobType = "post_unlike"
-	JobTypePostView    JobType = "post_view"
-	JobTypePostComment JobType = "post_comment"
+	JobTypePostLike     JobType = "post_like"
+	JobTypePostUnlike   JobType = "post_unlike"
+	JobTypePostView     JobType = "post_view"
+	JobTypePostComment  JobType = "post_comment"
+	JobTypePostReaction JobType = "post_reaction"
 
 	// Notification jobs
 	JobTypeNotificationPush  JobType = "notification_push"
