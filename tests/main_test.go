@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -134,15 +135,21 @@ func TestMain(m *testing.M) {
 		redisClient = nil
 	}
 
+	// Create context and cancel function for test lifecycle
+	ctx, cancel := context.WithCancel(context.Background())
+
 	testDeps = &deps.Dependencies{
 		App:         app,
 		Store:       store,
 		Config:      cfg,
 		Logger:      logger,
+		Wg:          sync.WaitGroup{}, // Initialize WaitGroup for goroutines
 		TokenMaker:  tokenMaker,
 		Twilio:      twilioClient,
 		Cloudinary:  cloudinaryClient,
 		RedisClient: redisClient,
+		Ctx:         ctx,
+		Cancel:      cancel,
 	}
 
 	// Set up routes
@@ -150,6 +157,27 @@ func TestMain(m *testing.M) {
 
 	// Run tests
 	code := m.Run()
+
+	// Cleanup: Cancel context and wait for goroutines to finish
+	if testDeps.Cancel != nil {
+		testDeps.Cancel()
+	}
+
+	// Give goroutines some time to finish gracefully
+	done := make(chan struct{})
+	go func() {
+		testDeps.Wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		// All goroutines finished
+	case <-time.After(2 * time.Second):
+		// Timeout waiting for goroutines
+		log.Println("Warning: Some goroutines may not have finished properly")
+	}
+
 	os.Exit(code)
 }
 

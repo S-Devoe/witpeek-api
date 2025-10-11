@@ -15,6 +15,7 @@ import (
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
 	"github.com/witpeek/internal/router"
+	"github.com/witpeek/internal/workers"
 
 	jsonlog "github.com/witpeek/helpers/logger"
 	"github.com/witpeek/helpers/responses"
@@ -22,9 +23,10 @@ import (
 
 type Server struct {
 	*deps.Dependencies
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	workerManager *workers.WorkerManager
 }
 
 // Newserver creates a new http server and setup routing
@@ -65,13 +67,25 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		Ctx:         ctx,
 		Cancel:      cancel,
 	}
+
+	// Initialize worker manager for posts background processing
+	workerManager := workers.NewWorkerManager(server, workers.DefaultConfig())
+
+	// Start worker manager
+	if err := workerManager.Start(ctx); err != nil {
+		cancel()
+		logger.PrintError(fmt.Errorf("failed to start worker manager: %w", err), nil)
+		return nil, err
+	}
+
 	router.SetUpRoutes(server)
 	responses.InjectLogger(logger)
 
 	return &Server{
-		Dependencies: server,
-		ctx:          ctx,
-		cancel:       cancel,
+		Dependencies:  server,
+		ctx:           ctx,
+		cancel:        cancel,
+		workerManager: workerManager,
 	}, nil
 }
 
@@ -82,6 +96,16 @@ func Start(addr string, server *Server) error {
 // Shutdown gracefully stops Fiber, Redis, and cleans up
 func (s *Server) Shutdown(ctx context.Context) error {
 	log.Println("🧹 Cleaning up resources...")
+
+	// Stop worker manager first
+	if s.workerManager != nil {
+		log.Println("🔧 Stopping worker manager...")
+		if err := s.workerManager.Stop(); err != nil {
+			s.Logger.PrintError(fmt.Errorf("error stopping worker manager: %w", err), nil)
+		} else {
+			log.Println("✅ Worker manager stopped")
+		}
+	}
 
 	// Cancel the server context to stop all goroutines
 	s.cancel()

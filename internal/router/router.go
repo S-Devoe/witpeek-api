@@ -50,6 +50,8 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	users.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	follow.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	news.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
+
+	// Register posts routes (simple handler, no service layer needed)
 	posts.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 
 	// WebSocket Chat System Setup

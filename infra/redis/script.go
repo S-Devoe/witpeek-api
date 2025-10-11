@@ -12,7 +12,7 @@ local added = redis.call("SADD", KEYS[1], ARGV[1])
 if added == 1 then
   redis.call("HINCRBY", KEYS[2], "likes", 1)
   redis.call("HINCRBY", KEYS[2], "updated_at", ARGV[3])
-  redis.call("XADD", KEYS[3], "*", "type", "like", "post", ARGV[2], "user", ARGV[1], "delta", "1", "ts", ARGV[3])
+  redis.call("XADD", KEYS[3], "*", "type", "post_like", "post", ARGV[2], "user", ARGV[1], "delta", "1", "ts", ARGV[3])
   return 1
 end
 return 0
@@ -26,7 +26,7 @@ local removed = redis.call("SREM", KEYS[1], ARGV[1])
 if removed == 1 then
   redis.call("HINCRBY", KEYS[2], "likes", -1)
   redis.call("HINCRBY", KEYS[2], "updated_at", ARGV[3])
-  redis.call("XADD", KEYS[3], "*", "type", "unlike", "post", ARGV[2], "user", ARGV[1], "delta", "-1", "ts", ARGV[3])
+  redis.call("XADD", KEYS[3], "*", "type", "post_unlike", "post", ARGV[2], "user", ARGV[1], "delta", "-1", "ts", ARGV[3])
   return 1
 end
 return 0
@@ -42,7 +42,7 @@ if exists == 0 then
   redis.call("PFADD", KEYS[2], ARGV[1])
   redis.call("HINCRBY", KEYS[3], "views", 1)
   redis.call("HSET", KEYS[3], "updated_at", ARGV[4])
-  redis.call("XADD", KEYS[4], "*", "type", "view", "post", ARGV[2], "user", ARGV[1], "delta", "1", "ts", ARGV[4])
+  redis.call("XADD", KEYS[4], "*", "type", "post_view", "post", ARGV[2], "user", ARGV[1], "delta", "1", "ts", ARGV[4])
   return 1
 end
 return 0
@@ -68,7 +68,7 @@ for i = 1, (#ARGV - 1), 3 do
     if added == 1 then
       redis.call("HINCRBY", metrics_key, "likes", 1)
       redis.call("HSET", metrics_key, "updated_at", timestamp)
-      redis.call("XADD", KEYS[1], "*", "type", "like", "post", postID, "user", userID, "delta", "1", "ts", timestamp)
+      redis.call("XADD", KEYS[1], "*", "type", "post_like", "post", postID, "user", userID, "delta", "1", "ts", timestamp)
       processed = processed + 1
     end
   elseif action == "unlike" then
@@ -76,7 +76,7 @@ for i = 1, (#ARGV - 1), 3 do
     if removed == 1 then
       redis.call("HINCRBY", metrics_key, "likes", -1)
       redis.call("HSET", metrics_key, "updated_at", timestamp)
-      redis.call("XADD", KEYS[1], "*", "type", "unlike", "post", postID, "user", userID, "delta", "-1", "ts", timestamp)
+      redis.call("XADD", KEYS[1], "*", "type", "post_unlike", "post", postID, "user", userID, "delta", "-1", "ts", timestamp)
       processed = processed + 1
     end
   end
@@ -109,6 +109,6 @@ var CommentPostScript = redis.NewScript(`
 redis.call("LPUSH", KEYS[1], ARGV[1])
 redis.call("HINCRBY", KEYS[2], "comments", 1)
 redis.call("HINCRBY", KEYS[2], "updated_at", ARGV[5])
-redis.call("XADD", KEYS[3], "*", "type", "comment", "post", ARGV[3], "user", ARGV[2], "comment", ARGV[1], "ts", ARGV[5])
+redis.call("XADD", KEYS[3], "*", "type", "comment_create", "post", ARGV[3], "user", ARGV[2], "comment", ARGV[1], "ts", ARGV[5])
 return 1
 `)

@@ -10,9 +10,23 @@ import (
 )
 
 const (
-	StreamNamePosts   = "stream:posts:metrics"
-	ConsumerGroupName = "metrics_consumers"
-	ConsumerName      = "metrics_consumer_1"
+	// Stream names for different entities
+	StreamNamePosts    = "stream:posts:events"
+	StreamNameComments = "stream:comments:events"
+	StreamNameUsers    = "stream:users:events"
+	StreamNameGeneral  = "stream:general:events"
+
+	// Consumer group names
+	ConsumerGroupPosts    = "posts_consumers"
+	ConsumerGroupComments = "comments_consumers"
+	ConsumerGroupUsers    = "users_consumers"
+	ConsumerGroupGeneral  = "general_consumers"
+
+	// Consumer names
+	ConsumerNamePosts    = "posts_consumer_1"
+	ConsumerNameComments = "comments_consumer_1"
+	ConsumerNameUsers    = "users_consumer_1"
+	ConsumerNameGeneral  = "general_consumer_1"
 )
 
 type RedisClient struct {
@@ -50,37 +64,50 @@ func NewRedisClient(cfg config.Config) (*RedisClient, error) {
 
 // ensureStreamGroup checks if stream and consumer group exist; if not, creates them.
 func (r *RedisClient) ensureStreamGroup(ctx context.Context) error {
-	// Try creating the stream group if it doesn't exist
-	err := r.Client.XGroupCreateMkStream(ctx, StreamNamePosts, ConsumerGroupName, "$").Err()
-	if err != nil && err.Error() != "BUSYGROUP Consumer Group name already exists" {
-		return err
+	// Create all stream groups for different entities
+	streamConfigs := map[string]string{
+		StreamNamePosts:    ConsumerGroupPosts,
+		StreamNameComments: ConsumerGroupComments,
+		StreamNameUsers:    ConsumerGroupUsers,
+		StreamNameGeneral:  ConsumerGroupGeneral,
+	}
+
+	for streamName, consumerGroup := range streamConfigs {
+		err := r.Client.XGroupCreateMkStream(ctx, streamName, consumerGroup, "$").Err()
+		if err != nil && err.Error() != "BUSYGROUP Consumer Group name already exists" {
+			return err
+		}
 	}
 
 	return nil
 }
 
-// AddToStream adds a metric event (like/ view delta) to Redis Stream.
-func (r *RedisClient) AddToStream(ctx context.Context, metricType, postID, userID string, delta int) error {
+// AddToStream adds an event to the specified Redis Stream.
+func (r *RedisClient) AddToStream(ctx context.Context, streamName, eventType, entityID, userID string, data map[string]interface{}) error {
 	values := map[string]interface{}{
-		"metric_type": metricType,
-		"post_id":     postID,
-		"user_id":     userID,
-		"delta":       delta,
-		"timestamp":   time.Now().UnixMilli(),
+		"type":      eventType,
+		"entity_id": entityID,
+		"user_id":   userID,
+		"timestamp": time.Now().UnixMilli(),
+	}
+
+	// Merge additional data
+	for k, v := range data {
+		values[k] = v
 	}
 
 	return r.Client.XAdd(ctx, &redis.XAddArgs{
-		Stream: StreamNamePosts,
+		Stream: streamName,
 		Values: values,
 	}).Err()
 }
 
-// ReadStream reads messages for this consumer from the stream.
-func (r *RedisClient) ReadStream(ctx context.Context, count int, block time.Duration) ([]redis.XMessage, error) {
+// ReadStream reads messages for this consumer from the specified stream.
+func (r *RedisClient) ReadStream(ctx context.Context, streamName, consumerGroup, consumerName string, count int, block time.Duration) ([]redis.XMessage, error) {
 	res, err := r.Client.XReadGroup(ctx, &redis.XReadGroupArgs{
-		Group:    ConsumerGroupName,
-		Consumer: ConsumerName,
-		Streams:  []string{StreamNamePosts, ">"},
+		Group:    consumerGroup,
+		Consumer: consumerName,
+		Streams:  []string{streamName, ">"},
 		Count:    int64(count),
 		Block:    block,
 	}).Result()
@@ -97,8 +124,8 @@ func (r *RedisClient) ReadStream(ctx context.Context, count int, block time.Dura
 }
 
 // AckMessage acknowledges successful processing of a message.
-func (r *RedisClient) AckMessage(ctx context.Context, messageID string) error {
-	return r.Client.XAck(ctx, StreamNamePosts, ConsumerGroupName, messageID).Err()
+func (r *RedisClient) AckMessage(ctx context.Context, streamName, consumerGroup, messageID string) error {
+	return r.Client.XAck(ctx, streamName, consumerGroup, messageID).Err()
 }
 
 // Close closes the Redis connection.

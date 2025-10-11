@@ -8,7 +8,7 @@ func UserProfileKey(userID string) string {
 	return UserProfileKeyPrefix + userID
 }
 
-func LikePostKey(postID string) string {
+func PostLikeKey(postID string) string {
 	return fmt.Sprintf("post:{%s}:likes:set", postID)
 }
 
