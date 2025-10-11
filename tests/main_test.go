@@ -191,9 +191,9 @@ func createTestUser(t *testing.T) db.User {
 	// Generate a truly unique phone number using atomic counter + timestamp
 	counter := atomic.AddInt64(&userCounter, 1)
 	now := time.Now().UnixNano()
-	uniqueID := (counter * 1000000) + (now % 1000000) // Combine counter and timestamp
-	suffix := uniqueID % 10000000                     // Ensure we get exactly 7 digits
-	phoneNumber := fmt.Sprintf("919%07d", suffix)     // Boston area code
+	uniqueID := (counter * 1000000) + (now % 1000000)
+	suffix := uniqueID % 10000000                 // Ensure we get exactly 7 digits
+	phoneNumber := fmt.Sprintf("919%07d", suffix) // Boston area code
 
 	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
 		ID:              userId.String(),
@@ -210,9 +210,8 @@ func createTestUserWithIndex(t *testing.T, index int) db.User {
 	userId, err := helpers.GenerateULID()
 	require.NoError(t, err)
 
-	// Generate phone number based on index with large offset to avoid conflicts
 	now := time.Now().Unix()
-	offset := (now % 1000000) * 1000                           // Use timestamp to create different ranges for each test run
+	offset := (now % 1000000) * 1000
 	phoneNumber := fmt.Sprintf("919%07d", offset+int64(index)) // Start from a timestamp-based offset
 
 	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
