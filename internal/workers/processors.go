@@ -54,9 +54,23 @@ func (p *LikeProcessor) Process(ctx context.Context, job *Job) error {
 }
 
 func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) error {
-
+	// Use database transaction for consistency
 	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
-		err := q.LikePost(ctx, db.LikePostParams{
+		// First check if post exists
+		exists, err := q.PostExists(ctx, postID)
+		if err != nil {
+			return fmt.Errorf("failed to check post existence: %w", err)
+		}
+		if !exists {
+			p.deps.Logger.PrintInfo("Skipping like for deleted/non-existent post", map[string]string{
+				"post_id": postID,
+				"user_id": userID,
+			})
+			return nil // Don't fail the job, just skip it
+		}
+
+		// Insert into post_likes table (ON CONFLICT DO NOTHING ensures idempotency)
+		err = q.LikePost(ctx, db.LikePostParams{
 			PostID: postID,
 			UserID: userID,
 		})
@@ -64,6 +78,7 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 			return fmt.Errorf("failed to create post like: %w", err)
 		}
 
+		// Update post likes count
 		err = q.IncrementPostLikeCount(ctx, postID)
 		if err != nil {
 			return fmt.Errorf("failed to increment post likes: %w", err)
@@ -80,9 +95,23 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 }
 
 func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string) error {
-
+	// Use database transaction for consistency
 	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
-		err := q.UnlikePost(ctx, db.UnlikePostParams{
+		// First check if post exists
+		exists, err := q.PostExists(ctx, postID)
+		if err != nil {
+			return fmt.Errorf("failed to check post existence: %w", err)
+		}
+		if !exists {
+			p.deps.Logger.PrintInfo("Skipping unlike for deleted/non-existent post", map[string]string{
+				"post_id": postID,
+				"user_id": userID,
+			})
+			return nil // Don't fail the job, just skip it
+		}
+
+		// Remove from post_likes table
+		err = q.UnlikePost(ctx, db.UnlikePostParams{
 			PostID: postID,
 			UserID: userID,
 		})
@@ -90,6 +119,7 @@ func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string
 			return fmt.Errorf("failed to delete post like: %w", err)
 		}
 
+		// Update post likes count
 		err = q.DecrementPostLikeCount(ctx, postID)
 		if err != nil {
 			return fmt.Errorf("failed to decrement post likes: %w", err)
@@ -205,6 +235,19 @@ func (p *BatchProcessor) processBatchLikes(ctx context.Context, operations []Bat
 
 	for postID, ops := range postGroups {
 		err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+
+			exists, err := q.PostExists(ctx, postID)
+			if err != nil {
+				return fmt.Errorf("failed to check post existence: %w", err)
+			}
+			if !exists {
+				p.deps.Logger.PrintInfo("Skipping batch likes for deleted/non-existent post", map[string]string{
+					"post_id":         postID,
+					"operation_count": fmt.Sprintf("%d", len(ops)),
+				})
+				return nil // Don't fail the transaction, just skip this post
+			}
+
 			likesAdded := 0
 
 			for _, op := range ops {
@@ -213,7 +256,6 @@ func (p *BatchProcessor) processBatchLikes(ctx context.Context, operations []Bat
 					UserID: op.UserID,
 				})
 				if err != nil {
-
 					p.deps.Logger.PrintError(err, map[string]string{
 						"entity_id": op.EntityID,
 						"user_id":   op.UserID,
@@ -260,6 +302,19 @@ func (p *BatchProcessor) processBatchUnlikes(ctx context.Context, operations []B
 
 	for postID, ops := range postGroups {
 		err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+			// First check if post exists
+			exists, err := q.PostExists(ctx, postID)
+			if err != nil {
+				return fmt.Errorf("failed to check post existence: %w", err)
+			}
+			if !exists {
+				p.deps.Logger.PrintInfo("Skipping batch unlikes for deleted/non-existent post", map[string]string{
+					"post_id":         postID,
+					"operation_count": fmt.Sprintf("%d", len(ops)),
+				})
+				return nil // Don't fail the transaction, just skip this post
+			}
+
 			unlikesRemoved := 0
 
 			for _, op := range ops {

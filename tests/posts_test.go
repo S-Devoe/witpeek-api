@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"sync"
 	"testing"
@@ -364,7 +363,7 @@ func TestLikePost(t *testing.T) {
 				}
 				var response LikeResponse
 				err = json.NewDecoder(resp.Body).Decode(&response)
-				log.Printf("LikePost response: %+v\n", response)
+
 				require.NoError(t, err)
 				require.True(t, response.Success)
 				require.Equal(t, tt.postID, response.Data.PostID)

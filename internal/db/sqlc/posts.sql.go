@@ -612,6 +612,20 @@ func (q *Queries) LikePost(ctx context.Context, arg LikePostParams) error {
 	return err
 }
 
+const postExists = `-- name: PostExists :one
+SELECT EXISTS(
+  SELECT 1 FROM posts 
+  WHERE id = $1 AND deleted_at IS NULL
+)
+`
+
+func (q *Queries) PostExists(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, postExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const unlikeComment = `-- name: UnlikeComment :exec
 DELETE FROM comment_likes
 WHERE comment_id = $1 AND user_id = $2
