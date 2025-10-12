@@ -138,7 +138,6 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 		})
 		return responses.RateLimitExceeded(ctx, err.Error())
 	}
-	// fmt.Printf("Generated OTP: %s for user %s", token.Plaintext, existingUser.ID)
 
 	twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
 	if twilioErr != nil {
@@ -240,6 +239,10 @@ func (h *Handler) VerifyUserByPhoneNumberHandler(ctx *fiber.Ctx) error {
 			IsSuspended:           user.IsSuspended,
 			CreatedAt:             user.CreatedAt,
 			UpdatedAt:             user.UpdatedAt,
+			FirstName:             helpers.PGTextToStringOrNil(user.FirstName),
+			LastName:              helpers.PGTextToStringOrNil(user.LastName),
+			Username:              helpers.PGTextToStringOrNil(user.Username),
+			ProfileType:           user.ProfileType,
 		},
 	})
 }

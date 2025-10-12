@@ -7,17 +7,19 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"github.com/witpeek/config"
 	"github.com/witpeek/helpers"
 	jsonlog "github.com/witpeek/helpers/logger"
 	"github.com/witpeek/infra/cloudinary"
+	redisx "github.com/witpeek/infra/redis"
 	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
@@ -26,6 +28,7 @@ import (
 )
 
 var testDeps *deps.Dependencies
+var userCounter int64 // Global counter for unique phone numbers
 
 // Helper function to get environment variable with fallback
 func getEnvOrDefault(key, defaultValue string) string {
@@ -126,28 +129,29 @@ func TestMain(m *testing.M) {
 		log.Fatal("cannot create cloudinary client: ", err)
 	}
 
-	// Initialize Redis client for tests (use a mock or test Redis instance)
-	redisClient := redis.NewClient(&redis.Options{
-		Addr:     cfg.RedisAddress,
-		Password: cfg.RedisPassword,
-		Username: cfg.RedisUsername,
-		DB:       1, // use test DB (different from production)
-	})
-
-	// Test Redis connection (non-fatal for tests, just log if fails)
-	if err := redisClient.Ping(context.Background()).Err(); err != nil {
+	// Initialize Redis client for tests using the same pattern as main application
+	redisClient, err := redisx.NewRedisClient(cfg)
+	if err != nil {
 		log.Printf("Warning: Redis connection failed, tests may fail if Redis operations are required: %v", err)
+		// Create a nil client to prevent crashes, but tests requiring Redis will fail
+		redisClient = nil
 	}
+
+	// Create context and cancel function for test lifecycle
+	ctx, cancel := context.WithCancel(context.Background())
 
 	testDeps = &deps.Dependencies{
 		App:         app,
 		Store:       store,
 		Config:      cfg,
 		Logger:      logger,
+		Wg:          sync.WaitGroup{}, // Initialize WaitGroup for goroutines
 		TokenMaker:  tokenMaker,
 		Twilio:      twilioClient,
 		Cloudinary:  cloudinaryClient,
 		RedisClient: redisClient,
+		Ctx:         ctx,
+		Cancel:      cancel,
 	}
 
 	// Set up routes
@@ -155,6 +159,27 @@ func TestMain(m *testing.M) {
 
 	// Run tests
 	code := m.Run()
+
+	// Cleanup: Cancel context and wait for goroutines to finish
+	if testDeps.Cancel != nil {
+		testDeps.Cancel()
+	}
+
+	// Give goroutines some time to finish gracefully
+	done := make(chan struct{})
+	go func() {
+		testDeps.Wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		// All goroutines finished
+	case <-time.After(2 * time.Second):
+		// Timeout waiting for goroutines
+		log.Println("Warning: Some goroutines may not have finished properly")
+	}
+
 	os.Exit(code)
 }
 
@@ -163,10 +188,12 @@ func createTestUser(t *testing.T) db.User {
 	userId, err := helpers.GenerateULID()
 	require.NoError(t, err)
 
-	// Generate a valid US phone number using timestamp approach
+	// Generate a truly unique phone number using atomic counter + timestamp
+	counter := atomic.AddInt64(&userCounter, 1)
 	now := time.Now().UnixNano()
-	suffix := now % 10000000                      // Ensure we get exactly 7 digits
-	phoneNumber := fmt.Sprintf("619%07d", suffix) // Boston area code
+	uniqueID := (counter * 1000000) + (now % 1000000)
+	suffix := uniqueID % 10000000 // Ensure we get exactly 7 digits
+	phoneNumber := fmt.Sprintf("918%07d", suffix)
 
 	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
 		ID:              userId.String(),
@@ -176,7 +203,36 @@ func createTestUser(t *testing.T) db.User {
 	})
 	require.NoError(t, err)
 	return user
-} // Helper function to create verified test user
+}
+
+// Helper function to create test user with specific index
+func createTestUserWithIndex(t *testing.T, index int) db.User {
+	userId, err := helpers.GenerateULID()
+	require.NoError(t, err)
+
+	now := time.Now().Unix()
+	offset := (now % 1000000) * 1000
+	phoneNumber := fmt.Sprintf("919%07d", offset+int64(index)) // Start from a timestamp-based offset
+
+	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
+		ID:              userId.String(),
+		PhoneNumber:     phoneNumber,
+		CountryDialCode: "+1",
+		Country:         "US",
+	})
+	require.NoError(t, err)
+	return user
+}
+
+// Helper function to create verified test user with specific index
+func createVerifiedTestUserWithIndex(t *testing.T, index int) db.VerifyUserByPhoneNumberRow {
+	user := createTestUserWithIndex(t, index)
+	verifiedUser, err := testDeps.Store.VerifyUserByPhoneNumber(context.Background(), user.FullPhoneNumber)
+	require.NoError(t, err)
+	return verifiedUser
+}
+
+// Helper function to create verified test user
 func createVerifiedTestUser(t *testing.T) db.VerifyUserByPhoneNumberRow {
 	user := createTestUser(t)
 	verifiedUser, err := testDeps.Store.VerifyUserByPhoneNumber(context.Background(), user.FullPhoneNumber)

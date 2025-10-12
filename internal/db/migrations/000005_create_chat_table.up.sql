@@ -75,7 +75,7 @@ CREATE TYPE m_type AS ENUM ('text','file','image','video','audio');
 CREATE TABLE messages (
   id           CHAR(26) PRIMARY KEY NOT NULL,
   chat_id      CHAR(26) NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-  sender_id    CHAR(26) NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  sender_id    CHAR(26) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   content      TEXT, -- may be NULL for non-text messages
   message_type        m_type NOT NULL DEFAULT 'text',
   file_data    JSONB, -- details for non-text messages

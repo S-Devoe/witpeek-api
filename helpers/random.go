@@ -14,6 +14,17 @@ var lastNames = []string{
 	"Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Martinez", "Hernandez",
 }
 
+func GenerateRandomFirstName() string {
+	firstName := firstNames[rand.Intn(len(firstNames))]
+
+	return fmt.Sprintf("%s", firstName)
+}
+func GenerateRandomLastName() string {
+	lastName := lastNames[rand.Intn(len(lastNames))]
+
+	return fmt.Sprintf("%s", lastName)
+}
+
 // Function to generate random names
 func GenerateRandomName() string {
 	// Pick random first and last names

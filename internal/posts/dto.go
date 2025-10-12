@@ -35,3 +35,15 @@ type PostResponse struct {
 	DeletedAt     *time.Time          `json:"deletedAt,omitempty"`
 	IsLiked       bool                `json:"isLiked"`
 }
+
+type LikedPostResponse struct {
+	Message string `json:"message"`
+	PostID  string `json:"postId"`
+	Liked   bool   `json:"liked"`
+}
+
+type ViewedPostResponse struct {
+	Message string `json:"message"`
+	PostID  string `json:"postId"`
+	Viewed  bool   `json:"viewed"`
+}

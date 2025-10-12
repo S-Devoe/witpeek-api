@@ -6,6 +6,7 @@ import (
 )
 
 var EmailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+var UsernameRX = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
 
 type Validator struct {
 	Errors []string

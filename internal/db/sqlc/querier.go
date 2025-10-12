@@ -102,6 +102,7 @@ type Querier interface {
 	// Mark messages as read for a specific user in a chat up to and including a specific message
 	MarkMessagesAsReadUpToMessage(ctx context.Context, arg MarkMessagesAsReadUpToMessageParams) error
 	MarkSpecificMessageAsRead(ctx context.Context, arg MarkSpecificMessageAsReadParams) (MessageStatus, error)
+	PostExists(ctx context.Context, id string) (bool, error)
 	RemoveChatParticipant(ctx context.Context, arg RemoveChatParticipantParams) (ChatParticipant, error)
 	SearchFilesByName(ctx context.Context, arg SearchFilesByNameParams) ([]SearchFilesByNameRow, error)
 	SearchMessagesByContent(ctx context.Context, arg SearchMessagesByContentParams) ([]SearchMessagesByContentRow, error)
@@ -114,6 +115,7 @@ type Querier interface {
 	UpdateParticipantRole(ctx context.Context, arg UpdateParticipantRoleParams) (ChatParticipant, error)
 	UpdateUserLocation(ctx context.Context, arg UpdateUserLocationParams) error
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error)
+	UserNameTaken(ctx context.Context, username pgtype.Text) (bool, error)
 	VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (VerifyUserByPhoneNumberRow, error)
 }
 

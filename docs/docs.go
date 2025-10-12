@@ -515,6 +515,115 @@ const docTemplate = `{
                 }
             }
         },
+        "/posts/{postId}/like": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Allows the logged-in user to like a post. Immediate feedback via Redis; database sync happens asynchronously.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "posts"
+                ],
+                "summary": "Like a post",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Post ID",
+                        "name": "postId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Post liked successfully",
+                        "schema": {
+                            "$ref": "#/definitions/posts.LikedPostResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Allows the logged-in user to unlike a post. Immediate feedback via Redis; database sync happens asynchronously.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "posts"
+                ],
+                "summary": "Unlike a post",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Post ID",
+                        "name": "postId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Post unliked successfully",
+                        "schema": {
+                            "$ref": "#/definitions/posts.LikedPostResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/posts/{postId}/view": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Allows the logged-in user to view a post. Immediate feedback via Redis; database sync happens asynchronously.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "posts"
+                ],
+                "summary": "View a post",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Post ID",
+                        "name": "postId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Post viewed successfully",
+                        "schema": {
+                            "$ref": "#/definitions/posts.ViewedPostResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/upload": {
             "post": {
                 "security": [
@@ -1123,6 +1232,17 @@ const docTemplate = `{
                 "PostLocationTypeInternational"
             ]
         },
+        "db.UserProfileType": {
+            "type": "string",
+            "enum": [
+                "civilian",
+                "responder"
+            ],
+            "x-enum-varnames": [
+                "UserProfileTypeCivilian",
+                "UserProfileTypeResponder"
+            ]
+        },
         "follow.FollowUserResponse": {
             "type": "object",
             "properties": {
@@ -1206,6 +1326,20 @@ const docTemplate = `{
                 }
             }
         },
+        "posts.LikedPostResponse": {
+            "type": "object",
+            "properties": {
+                "liked": {
+                    "type": "boolean"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "postId": {
+                    "type": "string"
+                }
+            }
+        },
         "posts.MediaDataParams": {
             "type": "object",
             "properties": {
@@ -1283,6 +1417,20 @@ const docTemplate = `{
                 }
             }
         },
+        "posts.ViewedPostResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "postId": {
+                    "type": "string"
+                },
+                "viewed": {
+                    "type": "boolean"
+                }
+            }
+        },
         "upload.UploadRequesParams": {
             "type": "object",
             "properties": {
@@ -1351,13 +1499,29 @@ const docTemplate = `{
                     "type": "string",
                     "example": "john.doe@example.com"
                 },
+                "firstName": {
+                    "type": "string",
+                    "example": "John"
+                },
                 "imageUrl": {
                     "type": "string",
                     "example": "https://example.com/image.jpg"
                 },
-                "name": {
+                "lastName": {
                     "type": "string",
-                    "example": "John Doe"
+                    "example": "Doe"
+                },
+                "profileType": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.UserProfileType"
+                        }
+                    ],
+                    "example": "civilian or responder"
+                },
+                "username": {
+                    "type": "string",
+                    "example": "johndoe123"
                 }
             }
         },
@@ -1376,6 +1540,9 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "firstName": {
+                    "type": "string"
+                },
                 "fullPhoneNumber": {
                     "type": "string"
                 },
@@ -1391,6 +1558,9 @@ const docTemplate = `{
                 "isSuspended": {
                     "type": "boolean"
                 },
+                "lastName": {
+                    "type": "string"
+                },
                 "locationEnabled": {
                     "type": "boolean"
                 },
@@ -1400,7 +1570,13 @@ const docTemplate = `{
                 "phoneNumber": {
                     "type": "string"
                 },
+                "profileType": {
+                    "$ref": "#/definitions/db.UserProfileType"
+                },
                 "updatedAt": {
+                    "type": "string"
+                },
+                "username": {
                     "type": "string"
                 }
             }
@@ -1420,6 +1596,9 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "firstName": {
+                    "type": "string"
+                },
                 "fullPhoneNumber": {
                     "type": "string"
                 },
@@ -1434,6 +1613,9 @@ const docTemplate = `{
                 },
                 "isSuspended": {
                     "type": "boolean"
+                },
+                "lastName": {
+                    "type": "string"
                 },
                 "latitude": {
                     "type": "number"
@@ -1450,7 +1632,13 @@ const docTemplate = `{
                 "phoneNumber": {
                     "type": "string"
                 },
+                "profileType": {
+                    "$ref": "#/definitions/db.UserProfileType"
+                },
                 "updatedAt": {
+                    "type": "string"
+                },
+                "username": {
                     "type": "string"
                 }
             }

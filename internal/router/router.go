@@ -2,6 +2,7 @@ package router
 
 import (
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/gofiber/contrib/websocket"
@@ -51,7 +52,6 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	news.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	posts.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 
-	// WebSocket Chat System Setup
 	setupWebSocketRoutes(appDeps)
 
 	// Catch-all 404 (must come last)
@@ -76,17 +76,37 @@ func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 	var hub ws.HubInterface
 	if appDeps.RedisClient != nil {
 		// Use ScalableHub with Redis for distributed setup
-		scalableHub := ws.NewScalableHub(shardCount, workerCount, appDeps.RedisClient, nodeID)
-		go scalableHub.Run() // Start the scalable hub
+		scalableHub := ws.NewScalableHub(shardCount, workerCount, appDeps.RedisClient.Client, nodeID)
+		appDeps.Wg.Add(1)
+		go func() {
+			defer appDeps.Wg.Done()
+			scalableHub.Start() // Start background workers
+			// Wait for context cancellation, then stop
+			<-appDeps.Ctx.Done()
+			log.Printf("Router: Context cancelled, stopping ScalableHub...")
+			scalableHub.Stop() // Properly stop the hub
+		}()
 		hub = scalableHub
 
 		// Start distributed WebSocket manager for cross-server communication
-		distManager := ws.NewDistributedWSManager(nodeID, appDeps.RedisClient, scalableHub)
-		go distManager.Start()
+		distManager := ws.NewDistributedWSManager(nodeID, appDeps.RedisClient.Client, scalableHub)
+		appDeps.Wg.Add(1)
+		go func() {
+			defer appDeps.Wg.Done()
+			distManager.Start()
+			// Wait for context cancellation, then stop
+			<-appDeps.Ctx.Done()
+			log.Printf("Router: Context cancelled, stopping DistributedWSManager...")
+			distManager.Stop()
+		}()
 	} else {
 		// Fallback to regular Hub if no Redis
 		regularHub := ws.NewHub()
-		go regularHub.Run()
+		appDeps.Wg.Add(1)
+		go func() {
+			defer appDeps.Wg.Done()
+			regularHub.Run()
+		}()
 		hub = regularHub
 	}
 
@@ -97,7 +117,11 @@ func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 
 	// Start Redis subscriber for offline message delivery (if Redis is available)
 	if appDeps.RedisClient != nil {
-		go ws.StartRedisSubscriber(hub, appDeps.RedisClient, wsServer.ServerID)
+		appDeps.Wg.Add(1)
+		go func() {
+			defer appDeps.Wg.Done()
+			ws.StartRedisSubscriber(appDeps.Ctx, hub, appDeps.RedisClient.Client, wsServer.ServerID)
+		}()
 	}
 
 	// Add WebSocket upgrade middleware check

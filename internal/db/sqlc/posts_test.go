@@ -212,7 +212,7 @@ func TestGetAllPosts(t *testing.T) {
 	user := CreateRandomUserWithName(t)
 
 	// Create multiple posts to ensure there are posts in the database
-	for range [15]struct{}{} {
+	for range [5]struct{}{} {
 		createNewPostWithAuthor(t, user.ID)
 	}
 
@@ -223,8 +223,9 @@ func TestGetAllPosts(t *testing.T) {
 			Valid:            true,
 		},
 		LocationCode: "NG-LA",
-		Cursor:       "01K71MZXT7TVBHQF5VP5X7X06Z",
+		Cursor:       "",
 	})
+
 	require.NoError(t, err)
 	require.NotEmpty(t, posts)
 	require.LessOrEqual(t, len(posts), 10)

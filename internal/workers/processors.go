@@ -1,0 +1,403 @@
+package workers
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"time"
+
+	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/deps"
+)
+
+// LikeProcessor handles like/unlike operations
+type LikeProcessor struct {
+	deps *deps.Dependencies
+}
+
+// NewLikeProcessor creates a new like processor
+func NewLikeProcessor(deps *deps.Dependencies) *LikeProcessor {
+	return &LikeProcessor{deps: deps}
+}
+
+// JobType returns the job type this processor handles
+func (p *LikeProcessor) JobType() JobType {
+	return JobTypePostReaction
+}
+
+// Process processes like/unlike jobs
+func (p *LikeProcessor) Process(ctx context.Context, job *Job) error {
+	postID, ok := job.Payload["post"].(string)
+
+	if !ok {
+		return fmt.Errorf("invalid post ID in job payload")
+	}
+
+	userID, ok := job.Payload["user"].(string)
+	if !ok {
+		return fmt.Errorf("invalid user ID in job payload")
+	}
+
+	action, ok := job.Payload["action"].(string)
+	if !ok {
+		return fmt.Errorf("invalid action type in job payload")
+	}
+
+	switch action {
+	case string(JobTypePostLike):
+		return p.processLike(ctx, postID, userID)
+	case string(JobTypePostUnlike):
+		return p.processUnlike(ctx, postID, userID)
+	default:
+		return fmt.Errorf("unknown action type: %s", action)
+	}
+}
+
+func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) error {
+	// Use database transaction for consistency
+	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+		// First check if post exists
+		exists, err := q.PostExists(ctx, postID)
+		if err != nil {
+			return fmt.Errorf("failed to check post existence: %w", err)
+		}
+		if !exists {
+			p.deps.Logger.PrintInfo("Skipping like for deleted/non-existent post", map[string]string{
+				"post_id": postID,
+				"user_id": userID,
+			})
+			return nil // Don't fail the job, just skip it
+		}
+
+		// Insert into post_likes table (ON CONFLICT DO NOTHING ensures idempotency)
+		err = q.LikePost(ctx, db.LikePostParams{
+			PostID: postID,
+			UserID: userID,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to create post like: %w", err)
+		}
+
+		// Update post likes count
+		err = q.IncrementPostLikeCount(ctx, postID)
+		if err != nil {
+			return fmt.Errorf("failed to increment post likes: %w", err)
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string) error {
+	// Use database transaction for consistency
+	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+		// First check if post exists
+		exists, err := q.PostExists(ctx, postID)
+		if err != nil {
+			return fmt.Errorf("failed to check post existence: %w", err)
+		}
+		if !exists {
+			p.deps.Logger.PrintInfo("Skipping unlike for deleted/non-existent post", map[string]string{
+				"post_id": postID,
+				"user_id": userID,
+			})
+			return nil // Don't fail the job, just skip it
+		}
+
+		// Remove from post_likes table
+		err = q.UnlikePost(ctx, db.UnlikePostParams{
+			PostID: postID,
+			UserID: userID,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to delete post like: %w", err)
+		}
+
+		// Update post likes count
+		err = q.DecrementPostLikeCount(ctx, postID)
+		if err != nil {
+			return fmt.Errorf("failed to decrement post likes: %w", err)
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// BatchProcessor handles batch operations for efficiency
+type BatchProcessor struct {
+	deps   *deps.Dependencies
+	config *Config
+}
+
+func NewBatchProcessor(deps *deps.Dependencies, config *Config) *BatchProcessor {
+	return &BatchProcessor{
+		deps:   deps,
+		config: config,
+	}
+}
+
+func (p *BatchProcessor) JobType() JobType {
+	return JobTypeBatch
+}
+
+func (p *BatchProcessor) Process(ctx context.Context, job *Job) error {
+	operations, ok := job.Payload["operations"].([]interface{})
+	if !ok {
+		return fmt.Errorf("invalid operations in batch job payload")
+	}
+
+	var batchOps []BatchOperation
+	for _, op := range operations {
+		opMap, ok := op.(map[string]interface{})
+		if !ok {
+			continue
+		}
+
+		batchOp := BatchOperation{
+			JobType:  JobType(opMap["job_type"].(string)),
+			EntityID: opMap["entity_id"].(string),
+			UserID:   opMap["user_id"].(string),
+			Action:   opMap["action"].(string),
+		}
+
+		if delta, ok := opMap["delta"].(string); ok {
+			if d, err := strconv.Atoi(delta); err == nil {
+				batchOp.Delta = d
+			}
+		}
+
+		if ts, ok := opMap["ts"].(string); ok {
+			if timestamp, err := strconv.ParseInt(ts, 10, 64); err == nil {
+				batchOp.Timestamp = time.Unix(timestamp, 0)
+			}
+		}
+
+		batchOps = append(batchOps, batchOp)
+	}
+
+	return p.processBatchLikeUnlikeOperations(ctx, batchOps)
+}
+
+// processBatchOperations processes multiple operations efficiently
+func (p *BatchProcessor) processBatchLikeUnlikeOperations(ctx context.Context, operations []BatchOperation) error {
+	// Group operations by type for efficient batch processing
+	likeOps := make([]BatchOperation, 0)
+	unlikeOps := make([]BatchOperation, 0)
+
+	for _, op := range operations {
+		switch op.Action {
+		case string(JobTypePostLike):
+			likeOps = append(likeOps, op)
+		case string(JobTypePostUnlike):
+			unlikeOps = append(unlikeOps, op)
+		}
+	}
+
+	if len(likeOps) > 0 {
+		if err := p.processBatchLikes(ctx, likeOps); err != nil {
+			return fmt.Errorf("failed to process batch likes: %w", err)
+		}
+	}
+
+	if len(unlikeOps) > 0 {
+		if err := p.processBatchUnlikes(ctx, unlikeOps); err != nil {
+			return fmt.Errorf("failed to process batch unlikes: %w", err)
+		}
+	}
+
+	p.deps.Logger.PrintInfo("Batch operations processed", map[string]string{
+		"total_ops": fmt.Sprintf("%d", len(operations)),
+		"likes":     fmt.Sprintf("%d", len(likeOps)),
+		"unlikes":   fmt.Sprintf("%d", len(unlikeOps)),
+	})
+
+	return nil
+}
+
+func (p *BatchProcessor) processBatchLikes(ctx context.Context, operations []BatchOperation) error {
+
+	postGroups := make(map[string][]BatchOperation)
+	for _, op := range operations {
+		postGroups[op.EntityID] = append(postGroups[op.EntityID], op)
+	}
+
+	for postID, ops := range postGroups {
+		err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+
+			exists, err := q.PostExists(ctx, postID)
+			if err != nil {
+				return fmt.Errorf("failed to check post existence: %w", err)
+			}
+			if !exists {
+				p.deps.Logger.PrintInfo("Skipping batch likes for deleted/non-existent post", map[string]string{
+					"post_id":         postID,
+					"operation_count": fmt.Sprintf("%d", len(ops)),
+				})
+				return nil // Don't fail the transaction, just skip this post
+			}
+
+			likesAdded := 0
+
+			for _, op := range ops {
+				err := q.LikePost(ctx, db.LikePostParams{
+					PostID: op.EntityID,
+					UserID: op.UserID,
+				})
+				if err != nil {
+					p.deps.Logger.PrintError(err, map[string]string{
+						"entity_id": op.EntityID,
+						"user_id":   op.UserID,
+						"action":    "batch_like",
+					})
+					continue
+				}
+				likesAdded++
+			}
+
+			if likesAdded > 0 {
+				for i := 0; i < likesAdded; i++ {
+					err := q.IncrementPostLikeCount(ctx, postID)
+					if err != nil {
+						p.deps.Logger.PrintError(err, map[string]string{
+							"entity_id": postID,
+							"action":    "increment_likes",
+						})
+
+					}
+				}
+			}
+
+			return nil
+		})
+
+		if err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"post_id": postID,
+				"action":  "batch_like_transaction",
+			})
+		}
+	}
+
+	return nil
+}
+
+func (p *BatchProcessor) processBatchUnlikes(ctx context.Context, operations []BatchOperation) error {
+
+	postGroups := make(map[string][]BatchOperation)
+	for _, op := range operations {
+		postGroups[op.EntityID] = append(postGroups[op.EntityID], op)
+	}
+
+	for postID, ops := range postGroups {
+		err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+			// First check if post exists
+			exists, err := q.PostExists(ctx, postID)
+			if err != nil {
+				return fmt.Errorf("failed to check post existence: %w", err)
+			}
+			if !exists {
+				p.deps.Logger.PrintInfo("Skipping batch unlikes for deleted/non-existent post", map[string]string{
+					"post_id":         postID,
+					"operation_count": fmt.Sprintf("%d", len(ops)),
+				})
+				return nil // Don't fail the transaction, just skip this post
+			}
+
+			unlikesRemoved := 0
+
+			for _, op := range ops {
+				err := q.UnlikePost(ctx, db.UnlikePostParams{
+					PostID: op.EntityID,
+					UserID: op.UserID,
+				})
+				if err != nil {
+					// Log error but continue with other operations
+					p.deps.Logger.PrintError(err, map[string]string{
+						"entity_id": op.EntityID,
+						"user_id":   op.UserID,
+						"action":    "batch_unlike",
+					})
+					continue
+				}
+				unlikesRemoved++
+			}
+
+			if unlikesRemoved > 0 {
+				for i := 0; i < unlikesRemoved; i++ {
+					err := q.DecrementPostLikeCount(ctx, postID)
+					if err != nil {
+						p.deps.Logger.PrintError(err, map[string]string{
+							"entity_id": postID,
+							"action":    "decrement_likes",
+						})
+						// Don't fail the transaction for count errors
+					}
+				}
+			}
+
+			return nil
+		})
+
+		if err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"post_id": postID,
+				"action":  "batch_unlike_transaction",
+			})
+		}
+	}
+
+	return nil
+}
+
+// ViewProcessor handles view tracking operations
+type ViewProcessor struct {
+	deps *deps.Dependencies
+}
+
+// NewViewProcessor creates a new view processor
+func NewViewProcessor(deps *deps.Dependencies) *ViewProcessor {
+	return &ViewProcessor{deps: deps}
+}
+
+// JobType returns the job type this processor handles
+func (p *ViewProcessor) JobType() JobType {
+	return JobTypePostView
+}
+
+// Process processes view tracking jobs
+func (p *ViewProcessor) Process(ctx context.Context, job *Job) error {
+	postID, ok := job.Payload["post"].(string)
+	if !ok {
+		return fmt.Errorf("invalid post ID in job payload")
+	}
+
+	userID, ok := job.Payload["user"].(string)
+	if !ok {
+		return fmt.Errorf("invalid user ID in job payload")
+	}
+
+	// Update post views count in database
+	err := p.deps.Store.IncrementPostViewCount(ctx, postID)
+	if err != nil {
+		return fmt.Errorf("failed to increment post views: %w", err)
+	}
+
+	p.deps.Logger.PrintInfo("Post view tracked successfully", map[string]string{
+		"post_id": postID,
+		"user_id": userID,
+	})
+
+	return nil
+}

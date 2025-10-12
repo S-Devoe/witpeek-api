@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"math/rand"
+	"strconv"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -31,8 +33,14 @@ func CreateRandomUserWithName(t *testing.T) User {
 
 	// Update user with name and image
 	updateArg := UpdateUserProfileParams{
-		ID:       user.ID,
-		Name:     pgtype.Text{String: "Test User " + user.ID[:8], Valid: true},
+		ID:        user.ID,
+		FirstName: pgtype.Text{String: "FirstName " + user.ID[:8], Valid: true},
+		LastName:  pgtype.Text{String: "LastName " + user.ID[:8], Valid: true},
+		Username:  pgtype.Text{String: helpers.GenerateRandomUserName() + helpers.GenerateRandomFirstName() + user.ID[:8] + strconv.Itoa(rand.Intn(1000)+1), Valid: true},
+		ProfileType: NullUserProfileType{
+			UserProfileType: UserProfileTypeResponder,
+			Valid:           true,
+		},
 		ImageUrl: pgtype.Text{String: "https://example.com/avatar.jpg", Valid: true},
 		Email:    pgtype.Text{Valid: false},
 	}

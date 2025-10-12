@@ -198,3 +198,9 @@ WHERE id = $1;
 UPDATE posts
 SET views_count = views_count + 1
 WHERE id = $1;
+
+-- name: PostExists :one
+SELECT EXISTS(
+  SELECT 1 FROM posts 
+  WHERE id = $1 AND deleted_at IS NULL
+);

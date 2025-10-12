@@ -176,6 +176,57 @@ func (e PostLocationType) Valid() bool {
 	return false
 }
 
+type UserProfileType string
+
+const (
+	UserProfileTypeCivilian  UserProfileType = "civilian"
+	UserProfileTypeResponder UserProfileType = "responder"
+)
+
+func (e *UserProfileType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = UserProfileType(s)
+	case string:
+		*e = UserProfileType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for UserProfileType: %T", src)
+	}
+	return nil
+}
+
+type NullUserProfileType struct {
+	UserProfileType UserProfileType `json:"userProfileType"`
+	Valid           bool            `json:"valid"` // Valid is true if UserProfileType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullUserProfileType) Scan(value interface{}) error {
+	if value == nil {
+		ns.UserProfileType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.UserProfileType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullUserProfileType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.UserProfileType), nil
+}
+
+func (e UserProfileType) Valid() bool {
+	switch e {
+	case UserProfileTypeCivilian,
+		UserProfileTypeResponder:
+		return true
+	}
+	return false
+}
+
 type Chat struct {
 	ID          string      `json:"id"`
 	Type        string      `json:"type"`
@@ -289,7 +340,10 @@ type Token struct {
 
 type User struct {
 	ID                    string               `json:"id"`
+	FirstName             pgtype.Text          `json:"firstName"`
+	LastName              pgtype.Text          `json:"lastName"`
 	Name                  pgtype.Text          `json:"name"`
+	Username              pgtype.Text          `json:"username"`
 	PhoneNumber           string               `json:"phoneNumber"`
 	CountryDialCode       string               `json:"countryDialCode"`
 	Country               string               `json:"country"`
@@ -298,6 +352,7 @@ type User struct {
 	ImageUrl              pgtype.Text          `json:"imageUrl"`
 	FullPhoneNumber       string               `json:"fullPhoneNumber"`
 	Email                 pgtype.Text          `json:"email"`
+	ProfileType           UserProfileType      `json:"profileType"`
 	CreatedAt             time.Time            `json:"createdAt"`
 	UpdatedAt             time.Time            `json:"updatedAt"`
 	Location              types.GeographyBytes `json:"location"`

@@ -237,6 +237,14 @@ definitions:
     - PostLocationTypeLocal
     - PostLocationTypeNational
     - PostLocationTypeInternational
+  db.UserProfileType:
+    enum:
+    - civilian
+    - responder
+    type: string
+    x-enum-varnames:
+    - UserProfileTypeCivilian
+    - UserProfileTypeResponder
   follow.FollowUserResponse:
     properties:
       message:
@@ -291,6 +299,15 @@ definitions:
           $ref: '#/definitions/posts.PostResponse'
         type: array
     type: object
+  posts.LikedPostResponse:
+    properties:
+      liked:
+        type: boolean
+      message:
+        type: string
+      postId:
+        type: string
+    type: object
   posts.MediaDataParams:
     properties:
       fileType:
@@ -343,6 +360,15 @@ definitions:
       viewsCount:
         type: integer
     type: object
+  posts.ViewedPostResponse:
+    properties:
+      message:
+        type: string
+      postId:
+        type: string
+      viewed:
+        type: boolean
+    type: object
   upload.UploadRequesParams:
     properties:
       fileName:
@@ -388,11 +414,21 @@ definitions:
       email:
         example: john.doe@example.com
         type: string
+      firstName:
+        example: John
+        type: string
       imageUrl:
         example: https://example.com/image.jpg
         type: string
-      name:
-        example: John Doe
+      lastName:
+        example: Doe
+        type: string
+      profileType:
+        allOf:
+        - $ref: '#/definitions/db.UserProfileType'
+        example: civilian or responder
+      username:
+        example: johndoe123
         type: string
     type: object
   users.UserResponse:
@@ -405,6 +441,8 @@ definitions:
         type: string
       email:
         type: string
+      firstName:
+        type: string
       fullPhoneNumber:
         type: string
       id:
@@ -415,13 +453,19 @@ definitions:
         type: boolean
       isSuspended:
         type: boolean
+      lastName:
+        type: string
       locationEnabled:
         type: boolean
       name:
         type: string
       phoneNumber:
         type: string
+      profileType:
+        $ref: '#/definitions/db.UserProfileType'
       updatedAt:
+        type: string
+      username:
         type: string
     type: object
   users.UserResponseWithLocation:
@@ -434,6 +478,8 @@ definitions:
         type: string
       email:
         type: string
+      firstName:
+        type: string
       fullPhoneNumber:
         type: string
       id:
@@ -444,6 +490,8 @@ definitions:
         type: boolean
       isSuspended:
         type: boolean
+      lastName:
+        type: string
       latitude:
         type: number
       locationEnabled:
@@ -454,7 +502,11 @@ definitions:
         type: string
       phoneNumber:
         type: string
+      profileType:
+        $ref: '#/definitions/db.UserProfileType'
       updatedAt:
+        type: string
+      username:
         type: string
     type: object
   ws.FileAttachment:
@@ -796,6 +848,77 @@ paths:
       security:
       - BearerAuth: []
       summary: Get post by ID
+      tags:
+      - posts
+  /posts/{postId}/like:
+    delete:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to unlike a post. Immediate feedback
+        via Redis; database sync happens asynchronously.
+      parameters:
+      - description: Post ID
+        in: path
+        name: postId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Post unliked successfully
+          schema:
+            $ref: '#/definitions/posts.LikedPostResponse'
+      security:
+      - BearerAuth: []
+      summary: Unlike a post
+      tags:
+      - posts
+    post:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to like a post. Immediate feedback via
+        Redis; database sync happens asynchronously.
+      parameters:
+      - description: Post ID
+        in: path
+        name: postId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Post liked successfully
+          schema:
+            $ref: '#/definitions/posts.LikedPostResponse'
+      security:
+      - BearerAuth: []
+      summary: Like a post
+      tags:
+      - posts
+  /posts/{postId}/view:
+    post:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to view a post. Immediate feedback via
+        Redis; database sync happens asynchronously.
+      parameters:
+      - description: Post ID
+        in: path
+        name: postId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Post viewed successfully
+          schema:
+            $ref: '#/definitions/posts.ViewedPostResponse'
+      security:
+      - BearerAuth: []
+      summary: View a post
       tags:
       - posts
   /upload:

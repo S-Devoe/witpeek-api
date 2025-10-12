@@ -40,7 +40,7 @@ func (h *Handler) GetNewsHandler(c *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	cached, err := h.Deps.RedisClient.Get(goCtx, cacheKey).Result()
+	cached, err := h.Deps.RedisClient.Client.Get(goCtx, cacheKey).Result()
 	if err == nil {
 		var raw json.RawMessage = []byte(cached)
 		return responses.OKResponse(c, raw, "News fetched successfully")
@@ -57,7 +57,7 @@ func (h *Handler) GetNewsHandler(c *fiber.Ctx) error {
 	if err != nil {
 		return responses.ServerError(c, fmt.Errorf("Failed to read response body: %v", err))
 	}
-	if err := h.Deps.RedisClient.Set(goCtx, cacheKey, body, ttl).Err(); err != nil {
+	if err := h.Deps.RedisClient.Client.Set(goCtx, cacheKey, body, ttl).Err(); err != nil {
 		h.Deps.Logger.PrintError(fmt.Errorf("Failed to set cache"), map[string]string{
 			"cacheKey": cacheKey,
 			"error":    err.Error(),
