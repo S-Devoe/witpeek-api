@@ -108,14 +108,18 @@ func TestGetUserById(t *testing.T) {
 
 func TestGetUserByEmail(t *testing.T) {
 	user := CreateRandomUserWithoutName(t)
+	id, err := helpers.GenerateULID()
+	require.NoError(t, err)
 
 	require.NotEmpty(t, user)
 
 	update_arg := UpdateUserProfileParams{
-		ID:       user.ID,
-		Name:     helpers.StringToPGText(helpers.GenerateRandomName()),
-		ImageUrl: helpers.StringToPGText(helpers.GenerateRandomString(10)),
-		Email:    helpers.StringToPGText(helpers.GenerateRandomEmail()),
+		ID:        user.ID,
+		FirstName: helpers.StringToPGText(helpers.GenerateRandomFirstName()),
+		LastName:  helpers.StringToPGText(helpers.GenerateRandomLastName()),
+		Username:  helpers.StringToPGText(helpers.GenerateRandomUserName() + id.String()[:8]),
+		ImageUrl:  helpers.StringToPGText(helpers.GenerateRandomString(10)),
+		Email:     helpers.StringToPGText(helpers.GenerateRandomEmail()),
 	}
 
 	updatedUser, err := testStore.UpdateUserProfile(context.Background(), update_arg)
@@ -146,12 +150,20 @@ func TestGetUserByEmail(t *testing.T) {
 
 func CreateRandomUser(t *testing.T) User {
 	user := CreateRandomUserWithoutName(t)
+	id, err := helpers.GenerateULID()
+	require.NoError(t, err)
 
 	update_arg := UpdateUserProfileParams{
-		ID:       user.ID,
-		Name:     helpers.StringToPGText(helpers.GenerateRandomName()),
-		ImageUrl: helpers.StringToPGText(helpers.GenerateRandomString(10)),
-		Email:    helpers.StringToPGText(helpers.GenerateRandomEmail()),
+		ID:        user.ID,
+		FirstName: helpers.StringToPGText(helpers.GenerateRandomFirstName()),
+		LastName:  helpers.StringToPGText(helpers.GenerateRandomLastName()),
+		Username:  helpers.StringToPGText(helpers.GenerateRandomUserName() + id.String()),
+		ImageUrl:  helpers.StringToPGText(helpers.GenerateRandomString(10)),
+		ProfileType: NullUserProfileType{
+			UserProfileType: UserProfileTypeCivilian,
+			Valid:           true,
+		},
+		Email: helpers.StringToPGText(helpers.GenerateRandomEmail()),
 	}
 
 	updatedUser, err := testStore.UpdateUserProfile(context.Background(), update_arg)

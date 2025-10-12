@@ -5,11 +5,15 @@ RETURNING *;
 
 -- name: UpdateUserProfile :one
 UPDATE users
-SET name = COALESCE($2, name), image_url = COALESCE($3, image_url), email = COALESCE($4, email), updated_at = now()
+SET first_name = COALESCE($2, first_name), last_name = COALESCE($3,last_name), image_url = COALESCE($4, image_url), email = COALESCE($5, email), username = COALESCE($6, username), profile_type = COALESCE(sqlc.narg(profile_type)::user_profile_type, profile_type), updated_at = now()
 WHERE id = $1
 RETURNING 
   id,
+  first_name,
+  last_name,
   name,
+  username,
+  profile_type,
   phone_number,
   country_dial_code,
   country,
@@ -27,7 +31,11 @@ RETURNING
 -- name: GetUserByIdOrEmailorFullPhoneNumber :one
 SELECT  
   id,
+  first_name,
+  last_name,
   name,
+  username,
+  profile_type,
   phone_number,
   country_dial_code,
   country,
@@ -50,7 +58,11 @@ SET is_phone_number_verified = true, updated_at = now()
 WHERE full_phone_number = $1
 RETURNING 
   id,
+  first_name,
+  last_name,
   name,
+  username,
+  profile_type,
   phone_number,
   country_dial_code,
   country,
@@ -81,7 +93,11 @@ WHERE id = $1;
 -- name: GetNearbyUsers :many
 SELECT 
   id,
+  first_name,
+  last_name,
+  username,
   name,
+  profile_type,
   image_url,
   country
 FROM users
@@ -103,6 +119,10 @@ AND id != sqlc.arg(current_user_id);
 SELECT
     u.id,
     u.name,
+    u.first_name,
+    u.last_name,
+    u.username,
+    u.profile_type,
     u.image_url,
     EXISTS (
         SELECT 1
@@ -112,3 +132,10 @@ SELECT
     ) AS is_following
 FROM users u
 WHERE u.id = $2;
+
+-- name: UserNameTaken :one
+SELECT EXISTS (
+    SELECT 1
+    FROM users
+    WHERE username = $1 AND $1 IS NOT NULL
+) AS is_taken;

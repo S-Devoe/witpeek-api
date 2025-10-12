@@ -546,17 +546,7 @@ const docTemplate = `{
                     "200": {
                         "description": "Post liked successfully",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
-                        }
-                    },
-                    "400": {
-                        "description": "Bad request",
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/posts.LikedPostResponse"
                         }
                     }
                 }
@@ -591,17 +581,7 @@ const docTemplate = `{
                     "200": {
                         "description": "Post unliked successfully",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
-                        }
-                    },
-                    "400": {
-                        "description": "Bad request",
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/posts.LikedPostResponse"
                         }
                     }
                 }
@@ -638,17 +618,7 @@ const docTemplate = `{
                     "200": {
                         "description": "Post viewed successfully",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
-                        }
-                    },
-                    "400": {
-                        "description": "Bad request",
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/posts.ViewedPostResponse"
                         }
                     }
                 }
@@ -1262,6 +1232,17 @@ const docTemplate = `{
                 "PostLocationTypeInternational"
             ]
         },
+        "db.UserProfileType": {
+            "type": "string",
+            "enum": [
+                "civilian",
+                "responder"
+            ],
+            "x-enum-varnames": [
+                "UserProfileTypeCivilian",
+                "UserProfileTypeResponder"
+            ]
+        },
         "follow.FollowUserResponse": {
             "type": "object",
             "properties": {
@@ -1345,6 +1326,20 @@ const docTemplate = `{
                 }
             }
         },
+        "posts.LikedPostResponse": {
+            "type": "object",
+            "properties": {
+                "liked": {
+                    "type": "boolean"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "postId": {
+                    "type": "string"
+                }
+            }
+        },
         "posts.MediaDataParams": {
             "type": "object",
             "properties": {
@@ -1422,6 +1417,20 @@ const docTemplate = `{
                 }
             }
         },
+        "posts.ViewedPostResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "postId": {
+                    "type": "string"
+                },
+                "viewed": {
+                    "type": "boolean"
+                }
+            }
+        },
         "upload.UploadRequesParams": {
             "type": "object",
             "properties": {
@@ -1490,13 +1499,29 @@ const docTemplate = `{
                     "type": "string",
                     "example": "john.doe@example.com"
                 },
+                "firstName": {
+                    "type": "string",
+                    "example": "John"
+                },
                 "imageUrl": {
                     "type": "string",
                     "example": "https://example.com/image.jpg"
                 },
-                "name": {
+                "lastName": {
                     "type": "string",
-                    "example": "John Doe"
+                    "example": "Doe"
+                },
+                "profileType": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.UserProfileType"
+                        }
+                    ],
+                    "example": "civilian or responder"
+                },
+                "username": {
+                    "type": "string",
+                    "example": "johndoe123"
                 }
             }
         },
@@ -1515,6 +1540,9 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "firstName": {
+                    "type": "string"
+                },
                 "fullPhoneNumber": {
                     "type": "string"
                 },
@@ -1530,6 +1558,9 @@ const docTemplate = `{
                 "isSuspended": {
                     "type": "boolean"
                 },
+                "lastName": {
+                    "type": "string"
+                },
                 "locationEnabled": {
                     "type": "boolean"
                 },
@@ -1539,7 +1570,13 @@ const docTemplate = `{
                 "phoneNumber": {
                     "type": "string"
                 },
+                "profileType": {
+                    "$ref": "#/definitions/db.UserProfileType"
+                },
                 "updatedAt": {
+                    "type": "string"
+                },
+                "username": {
                     "type": "string"
                 }
             }
@@ -1559,6 +1596,9 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "firstName": {
+                    "type": "string"
+                },
                 "fullPhoneNumber": {
                     "type": "string"
                 },
@@ -1573,6 +1613,9 @@ const docTemplate = `{
                 },
                 "isSuspended": {
                     "type": "boolean"
+                },
+                "lastName": {
+                    "type": "string"
                 },
                 "latitude": {
                     "type": "number"
@@ -1589,7 +1632,13 @@ const docTemplate = `{
                 "phoneNumber": {
                     "type": "string"
                 },
+                "profileType": {
+                    "$ref": "#/definitions/db.UserProfileType"
+                },
                 "updatedAt": {
+                    "type": "string"
+                },
+                "username": {
                     "type": "string"
                 }
             }

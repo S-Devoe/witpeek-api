@@ -17,7 +17,7 @@ import (
 )
 
 type GetAllPostsResponse struct {
-	Posts      []PostResponse `json:"posts"`
+	Results    []PostResponse `json:"results"`
 	HasMore    bool           `json:"hasMore"`
 	NextCursor string         `json:"nextCursor,omitempty"`
 }
@@ -128,7 +128,7 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 	}
 
 	return responses.OKResponse(c, GetAllPostsResponse{
-		Posts:      post_responses,
+		Results:    post_responses,
 		HasMore:    hasMore,
 		NextCursor: nextCursor,
 	})

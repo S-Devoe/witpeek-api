@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"sync"
 	"testing"
@@ -16,7 +17,6 @@ import (
 	"github.com/witpeek/internal/posts"
 )
 
-// Helper function to create a test post
 func createTestPost(t *testing.T) db.CreatePostRow {
 	user := createVerifiedTestUser(t)
 
@@ -157,17 +157,21 @@ func TestGetAllPosts(t *testing.T) {
 	user := createVerifiedTestUser(t)
 	token := createTestToken(t, user.ID, time.Hour)
 
+	locationCode := "NG-LA"
+
 	tests := []struct {
-		name       string
-		token      string
-		statusCode int
-		checkBody  bool
+		name         string
+		token        string
+		statusCode   int
+		checkBody    bool
+		locationCode string
 	}{
 		{
-			name:       "Valid request with token",
-			token:      token,
-			statusCode: 200,
-			checkBody:  true,
+			name:         "Valid request with token",
+			token:        token,
+			statusCode:   200,
+			checkBody:    true,
+			locationCode: locationCode,
 		},
 		{
 			name:       "Unauthorized - no token",
@@ -179,7 +183,12 @@ func TestGetAllPosts(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req, err := http.NewRequest("GET", "/api/v1/posts", nil)
+			url := "/api/v1/posts"
+			if tt.locationCode != "" {
+				url = fmt.Sprintf("%s?locationCode=%s", url, tt.locationCode)
+			}
+
+			req, err := http.NewRequest("GET", url, nil)
 			require.NoError(t, err)
 
 			if tt.token != "" {
@@ -197,9 +206,8 @@ func TestGetAllPosts(t *testing.T) {
 					Success    bool   `json:"success"`
 					Data       struct {
 						Results    []posts.PostResponse `json:"results"`
-						Page       int32                `json:"page"`
-						Limit      int32                `json:"limit"`
-						TotalPages int32                `json:"totalPages"`
+						HasMore    bool                 `json:"hasMore"`
+						NextCursor string               `json:"nextCursor,omitempty"`
 					} `json:"data"`
 				}
 				var response PaginatedPostsResponse
@@ -222,7 +230,6 @@ func TestGetAllPosts(t *testing.T) {
 	}
 }
 
-// TestGetPostByID tests retrieving a specific post
 func TestGetPostByID(t *testing.T) {
 	post := createTestPost(t)
 	user := createVerifiedTestUser(t)
@@ -244,7 +251,7 @@ func TestGetPostByID(t *testing.T) {
 		},
 		{
 			name:       "Invalid post ID",
-			postID:     "nonexistent-post-id",
+			postID:     "01KMCN7WP90RT8WZFDNNDGY93H", // Non-existent ULID
 			token:      token,
 			statusCode: 404,
 			checkBody:  false,
@@ -289,7 +296,6 @@ func TestGetPostByID(t *testing.T) {
 	}
 }
 
-// TestLikePost tests the like functionality
 func TestLikePost(t *testing.T) {
 	post := createTestPost(t)
 	user := createVerifiedTestUser(t)
@@ -352,12 +358,13 @@ func TestLikePost(t *testing.T) {
 					Success    bool   `json:"success"`
 					Data       struct {
 						Message string `json:"message"`
-						PostID  string `json:"post_id"`
+						PostID  string `json:"postId"`
 						Liked   bool   `json:"liked"`
 					} `json:"data"`
 				}
 				var response LikeResponse
 				err = json.NewDecoder(resp.Body).Decode(&response)
+				log.Printf("LikePost response: %+v\n", response)
 				require.NoError(t, err)
 				require.True(t, response.Success)
 				require.Equal(t, tt.postID, response.Data.PostID)
@@ -432,7 +439,7 @@ func TestUnlikePost(t *testing.T) {
 					Success    bool   `json:"success"`
 					Data       struct {
 						Message string `json:"message"`
-						PostID  string `json:"post_id"`
+						PostID  string `json:"postId"`
 						Liked   bool   `json:"liked"`
 					} `json:"data"`
 				}
@@ -503,8 +510,8 @@ func TestViewPost(t *testing.T) {
 					Success    bool   `json:"success"`
 					Data       struct {
 						Message string `json:"message"`
-						PostID  string `json:"post_id"`
-						NewView bool   `json:"new_view"`
+						PostID  string `json:"postId"`
+						NewView bool   `json:"newView"`
 					} `json:"data"`
 				}
 				var response ViewResponse

@@ -55,48 +55,52 @@ func (p *LikeProcessor) Process(ctx context.Context, job *Job) error {
 
 func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) error {
 
-	err := p.deps.Store.LikePost(ctx, db.LikePostParams{
-		PostID: postID,
-		UserID: userID,
-	})
-	if err != nil {
-		return fmt.Errorf("failed to create post like: %w", err)
-	}
+	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+		err := q.LikePost(ctx, db.LikePostParams{
+			PostID: postID,
+			UserID: userID,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to create post like: %w", err)
+		}
 
-	// Update post likes count
-	err = p.deps.Store.IncrementPostLikeCount(ctx, postID)
-	if err != nil {
-		return fmt.Errorf("failed to increment post likes: %w", err)
-	}
+		err = q.IncrementPostLikeCount(ctx, postID)
+		if err != nil {
+			return fmt.Errorf("failed to increment post likes: %w", err)
+		}
 
-	p.deps.Logger.PrintInfo("Post liked successfully", map[string]string{
-		"post_id": postID,
-		"user_id": userID,
+		return nil
 	})
+
+	if err != nil {
+		return err
+	}
 
 	return nil
 }
 
 func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string) error {
 
-	err := p.deps.Store.UnlikePost(ctx, db.UnlikePostParams{
-		PostID: postID,
-		UserID: userID,
-	})
-	if err != nil {
-		return fmt.Errorf("failed to delete post like: %w", err)
-	}
+	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+		err := q.UnlikePost(ctx, db.UnlikePostParams{
+			PostID: postID,
+			UserID: userID,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to delete post like: %w", err)
+		}
 
-	// Update post likes count
-	err = p.deps.Store.DecrementPostLikeCount(ctx, postID)
-	if err != nil {
-		return fmt.Errorf("failed to decrement post likes: %w", err)
-	}
+		err = q.DecrementPostLikeCount(ctx, postID)
+		if err != nil {
+			return fmt.Errorf("failed to decrement post likes: %w", err)
+		}
 
-	p.deps.Logger.PrintInfo("Post unliked successfully", map[string]string{
-		"post_id": postID,
-		"user_id": userID,
+		return nil
 	})
+
+	if err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -107,7 +111,6 @@ type BatchProcessor struct {
 	config *Config
 }
 
-// NewBatchProcessor creates a new batch processor
 func NewBatchProcessor(deps *deps.Dependencies, config *Config) *BatchProcessor {
 	return &BatchProcessor{
 		deps:   deps,
@@ -115,12 +118,10 @@ func NewBatchProcessor(deps *deps.Dependencies, config *Config) *BatchProcessor 
 	}
 }
 
-// JobType returns the job type this processor handles
 func (p *BatchProcessor) JobType() JobType {
 	return JobTypeBatch
 }
 
-// Process processes batch operations
 func (p *BatchProcessor) Process(ctx context.Context, job *Job) error {
 	operations, ok := job.Payload["operations"].([]interface{})
 	if !ok {
@@ -174,14 +175,12 @@ func (p *BatchProcessor) processBatchLikeUnlikeOperations(ctx context.Context, o
 		}
 	}
 
-	// Process likes in batch
 	if len(likeOps) > 0 {
 		if err := p.processBatchLikes(ctx, likeOps); err != nil {
 			return fmt.Errorf("failed to process batch likes: %w", err)
 		}
 	}
 
-	// Process unlikes in batch
 	if len(unlikeOps) > 0 {
 		if err := p.processBatchUnlikes(ctx, unlikeOps); err != nil {
 			return fmt.Errorf("failed to process batch unlikes: %w", err)
@@ -197,30 +196,54 @@ func (p *BatchProcessor) processBatchLikeUnlikeOperations(ctx context.Context, o
 	return nil
 }
 
-// processBatchLikes processes multiple likes efficiently
 func (p *BatchProcessor) processBatchLikes(ctx context.Context, operations []BatchOperation) error {
-	for _, op := range operations {
-		// Create like record (ignore if exists due to ON CONFLICT DO NOTHING)
-		err := p.deps.Store.LikePost(ctx, db.LikePostParams{
-			PostID: op.EntityID,
-			UserID: op.UserID,
-		})
-		if err != nil {
-			// Log error but continue with other operations
-			p.deps.Logger.PrintError(err, map[string]string{
-				"entity_id": op.EntityID,
-				"user_id":   op.UserID,
-				"action":    "batch_like",
-			})
-			continue
-		}
 
-		// Update post likes count
-		err = p.deps.Store.IncrementPostLikeCount(ctx, op.EntityID)
+	postGroups := make(map[string][]BatchOperation)
+	for _, op := range operations {
+		postGroups[op.EntityID] = append(postGroups[op.EntityID], op)
+	}
+
+	for postID, ops := range postGroups {
+		err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+			likesAdded := 0
+
+			for _, op := range ops {
+				err := q.LikePost(ctx, db.LikePostParams{
+					PostID: op.EntityID,
+					UserID: op.UserID,
+				})
+				if err != nil {
+
+					p.deps.Logger.PrintError(err, map[string]string{
+						"entity_id": op.EntityID,
+						"user_id":   op.UserID,
+						"action":    "batch_like",
+					})
+					continue
+				}
+				likesAdded++
+			}
+
+			if likesAdded > 0 {
+				for i := 0; i < likesAdded; i++ {
+					err := q.IncrementPostLikeCount(ctx, postID)
+					if err != nil {
+						p.deps.Logger.PrintError(err, map[string]string{
+							"entity_id": postID,
+							"action":    "increment_likes",
+						})
+
+					}
+				}
+			}
+
+			return nil
+		})
+
 		if err != nil {
 			p.deps.Logger.PrintError(err, map[string]string{
-				"entity_id": op.EntityID,
-				"action":    "increment_likes",
+				"post_id": postID,
+				"action":  "batch_like_transaction",
 			})
 		}
 	}
@@ -228,30 +251,54 @@ func (p *BatchProcessor) processBatchLikes(ctx context.Context, operations []Bat
 	return nil
 }
 
-// processBatchUnlikes processes multiple unlikes efficiently
 func (p *BatchProcessor) processBatchUnlikes(ctx context.Context, operations []BatchOperation) error {
-	for _, op := range operations {
-		// Delete like record
-		err := p.deps.Store.UnlikePost(ctx, db.UnlikePostParams{
-			PostID: op.EntityID,
-			UserID: op.UserID,
-		})
-		if err != nil {
-			// Log error but continue with other operations
-			p.deps.Logger.PrintError(err, map[string]string{
-				"entity_id": op.EntityID,
-				"user_id":   op.UserID,
-				"action":    "batch_unlike",
-			})
-			continue
-		}
 
-		// Update post likes count
-		err = p.deps.Store.DecrementPostLikeCount(ctx, op.EntityID)
+	postGroups := make(map[string][]BatchOperation)
+	for _, op := range operations {
+		postGroups[op.EntityID] = append(postGroups[op.EntityID], op)
+	}
+
+	for postID, ops := range postGroups {
+		err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+			unlikesRemoved := 0
+
+			for _, op := range ops {
+				err := q.UnlikePost(ctx, db.UnlikePostParams{
+					PostID: op.EntityID,
+					UserID: op.UserID,
+				})
+				if err != nil {
+					// Log error but continue with other operations
+					p.deps.Logger.PrintError(err, map[string]string{
+						"entity_id": op.EntityID,
+						"user_id":   op.UserID,
+						"action":    "batch_unlike",
+					})
+					continue
+				}
+				unlikesRemoved++
+			}
+
+			if unlikesRemoved > 0 {
+				for i := 0; i < unlikesRemoved; i++ {
+					err := q.DecrementPostLikeCount(ctx, postID)
+					if err != nil {
+						p.deps.Logger.PrintError(err, map[string]string{
+							"entity_id": postID,
+							"action":    "decrement_likes",
+						})
+						// Don't fail the transaction for count errors
+					}
+				}
+			}
+
+			return nil
+		})
+
 		if err != nil {
 			p.deps.Logger.PrintError(err, map[string]string{
-				"entity_id": op.EntityID,
-				"action":    "decrement_likes",
+				"post_id": postID,
+				"action":  "batch_unlike_transaction",
 			})
 		}
 	}

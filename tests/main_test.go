@@ -192,8 +192,8 @@ func createTestUser(t *testing.T) db.User {
 	counter := atomic.AddInt64(&userCounter, 1)
 	now := time.Now().UnixNano()
 	uniqueID := (counter * 1000000) + (now % 1000000)
-	suffix := uniqueID % 10000000                 // Ensure we get exactly 7 digits
-	phoneNumber := fmt.Sprintf("919%07d", suffix) // Boston area code
+	suffix := uniqueID % 10000000 // Ensure we get exactly 7 digits
+	phoneNumber := fmt.Sprintf("918%07d", suffix)
 
 	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
 		ID:              userId.String(),

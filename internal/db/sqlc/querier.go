@@ -114,6 +114,7 @@ type Querier interface {
 	UpdateParticipantRole(ctx context.Context, arg UpdateParticipantRoleParams) (ChatParticipant, error)
 	UpdateUserLocation(ctx context.Context, arg UpdateUserLocationParams) error
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error)
+	UserNameTaken(ctx context.Context, username pgtype.Text) (bool, error)
 	VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (VerifyUserByPhoneNumberRow, error)
 }
 

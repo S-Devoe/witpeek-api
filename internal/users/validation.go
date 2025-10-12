@@ -5,6 +5,7 @@ import (
 	"github.com/oklog/ulid"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
+	db "github.com/witpeek/internal/db/sqlc"
 )
 
 func ValidateEmail(v *validator.Validator, email string) {
@@ -27,15 +28,28 @@ func validateCreateUserRequest(v *validator.Validator, user *CreateUserRequest) 
 }
 
 type UpdateUserRequest struct {
-	Name     *string `json:"name" example:"John Doe"`
-	ImageUrl *string `json:"imageUrl" example:"https://example.com/image.jpg"`
-	Email    *string `json:"email" example:"john.doe@example.com"`
+	FirstName   *string             `json:"firstName" example:"John"`
+	LastName    *string             `json:"lastName" example:"Doe"`
+	Username    *string             `json:"username" example:"johndoe123"`
+	ProfileType *db.UserProfileType `json:"profileType" example:"civilian or responder"`
+	ImageUrl    *string             `json:"imageUrl" example:"https://example.com/image.jpg"`
+	Email       *string             `json:"email" example:"john.doe@example.com"`
 }
 
 func validateUpdateUserRequest(v *validator.Validator, user *UpdateUserRequest) {
-	if user.Name != nil {
-		v.Check(*user.Name != "", "name must not be empty")
-		v.Check(len(*user.Name) <= 50, "name must not exceed 50 characters")
+
+	if user.FirstName != nil {
+		v.Check(*user.FirstName != "", "first name must not be empty")
+		v.Check(len(*user.FirstName) <= 50, "first name must not exceed 50 characters")
+	}
+	if user.LastName != nil {
+		v.Check(*user.LastName != "", "last name must not be empty")
+		v.Check(len(*user.LastName) <= 50, "last name must not exceed 50 characters")
+	}
+	if user.Username != nil {
+		v.Check(*user.Username != "", "username must not be empty")
+		v.Check(len(*user.Username) <= 30, "username must not exceed 30 characters")
+		v.Check(validator.UsernameRX.MatchString(*user.Username), "username can only contain letters, numbers, and underscores")
 	}
 	if user.ImageUrl != nil {
 		v.Check(*user.ImageUrl != "", "image URL must not be empty")
@@ -43,6 +57,16 @@ func validateUpdateUserRequest(v *validator.Validator, user *UpdateUserRequest) 
 	}
 	if user.Email != nil {
 		ValidateEmail(v, *user.Email)
+	}
+	if user.ProfileType != nil {
+		validProfileTypes := map[db.UserProfileType]bool{
+			db.UserProfileTypeCivilian:  true,
+			db.UserProfileTypeResponder: true,
+		}
+		if _, ok := validProfileTypes[*user.ProfileType]; !ok {
+			v.Check(false, "profileType must be one of 'civilian' or 'responder'")
+		}
+
 	}
 }
 

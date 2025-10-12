@@ -68,6 +68,7 @@ func (h *Handler) RegisterUserHandler(ctx *fiber.Ctx) error {
 				"message": "error sending activation email",
 			})
 		}
+
 		twilioErr := h.Deps.Twilio.SendOTP(userPhoneNumber, token.Plaintext)
 		if twilioErr != nil {
 			h.Deps.Logger.PrintError(twilioErr, map[string]string{
@@ -90,5 +91,9 @@ func (h *Handler) RegisterUserHandler(ctx *fiber.Ctx) error {
 		IsSuspended:           user.IsSuspended,
 		CreatedAt:             user.CreatedAt,
 		UpdatedAt:             user.UpdatedAt,
+		FirstName:             helpers.PGTextToStringOrNil(user.FirstName),
+		LastName:              helpers.PGTextToStringOrNil(user.LastName),
+		Username:              helpers.PGTextToStringOrNil(user.Username),
+		ProfileType:           user.ProfileType,
 	})
 }

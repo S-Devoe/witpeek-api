@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/witpeek/helpers"
+	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/users"
 )
 
@@ -80,6 +84,7 @@ func TestUpdateUser(t *testing.T) {
 
 	// Generate unique email using timestamp
 	uniqueEmail := fmt.Sprintf("john%d@example.com", time.Now().UnixNano())
+	profileType := db.UserProfileTypeResponder
 
 	tests := []struct {
 		name       string
@@ -88,9 +93,26 @@ func TestUpdateUser(t *testing.T) {
 		checkBody  bool
 	}{
 		{
-			name: "Update name",
+			name: "Update FirstName and LastName",
 			body: users.UpdateUserRequest{
-				Name: stringPtr("John Doe"),
+				FirstName: stringPtr("John"),
+				LastName:  stringPtr("Doe"),
+			},
+			statusCode: 200,
+			checkBody:  true,
+		},
+		{
+			name: "Update profile type",
+			body: users.UpdateUserRequest{
+				ProfileType: &profileType,
+			},
+			statusCode: 200,
+			checkBody:  true,
+		},
+		{
+			name: "Update Username",
+			body: users.UpdateUserRequest{
+				Username: stringPtr(helpers.GenerateRandomUserName() + user.ID[:8] + strconv.Itoa(rand.Intn(1000)+1)),
 			},
 			statusCode: 200,
 			checkBody:  true,
@@ -120,9 +142,10 @@ func TestUpdateUser(t *testing.T) {
 			checkBody:  false,
 		},
 		{
-			name: "Empty name",
+			name: "Empty first name and last name",
 			body: users.UpdateUserRequest{
-				Name: stringPtr(""),
+				FirstName: stringPtr(""),
+				LastName:  stringPtr(""),
 			},
 			statusCode: 422, // API returns 422 for validation errors
 			checkBody:  false,

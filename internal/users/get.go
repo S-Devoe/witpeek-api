@@ -59,6 +59,10 @@ func (h *Handler) GetLoggedInUserHandler(c *fiber.Ctx) error {
 		LocationEnabled:       user.LocationEnabled,
 		Latitude:              user.Latitude,
 		Longitude:             user.Longitude,
+		FirstName:             helpers.PGTextToStringOrNil(user.FirstName),
+		LastName:              helpers.PGTextToStringOrNil(user.LastName),
+		Username:              helpers.PGTextToStringOrNil(user.Username),
+		ProfileType:           user.ProfileType,
 	})
 }
 

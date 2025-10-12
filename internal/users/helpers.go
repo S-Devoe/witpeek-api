@@ -41,6 +41,10 @@ func GetUserByFullPhoneNumberHelper(store db.Store, fullPhoneNumber string) (Use
 		LocationEnabled:       user.LocationEnabled,
 		Latitude:              user.Latitude,
 		Longitude:             user.Longitude,
+		FirstName:             helpers.PGTextToStringOrNil(user.FirstName),
+		LastName:              helpers.PGTextToStringOrNil(user.LastName),
+		Username:              helpers.PGTextToStringOrNil(user.Username),
+		ProfileType:           user.ProfileType,
 	}, nil
 }
 
@@ -75,5 +79,9 @@ func GetUserByIdOrEmailHelper(store db.Store, id string, email *string) (UserRes
 		LocationEnabled:       user.LocationEnabled,
 		Latitude:              user.Latitude,
 		Longitude:             user.Longitude,
+		FirstName:             helpers.PGTextToStringOrNil(user.FirstName),
+		LastName:              helpers.PGTextToStringOrNil(user.LastName),
+		Username:              helpers.PGTextToStringOrNil(user.Username),
+		ProfileType:           user.ProfileType,
 	}, nil
 }

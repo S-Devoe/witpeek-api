@@ -2,9 +2,11 @@ package users
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -39,11 +41,43 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
+	found_user, err := GetUserByIdOrEmailHelper(h.Deps.Store, accessTokenPayload.Sub, nil)
+	if err != nil {
+		if strings.HasPrefix(err.Error(), UserNotFoundConst) {
+			return responses.NotFound(ctx, "user not found")
+		}
+		return responses.ServerError(ctx, err)
+	}
+
+	if req.Username != nil && *req.Username != "" && req.Username != found_user.Username {
+		usernameTaken, err := h.Deps.Store.UserNameTaken(context.Background(), pgtype.Text{String: *req.Username, Valid: true})
+		if err != nil {
+			return responses.ServerError(ctx, err)
+		}
+		if usernameTaken {
+			return responses.BadRequest(ctx, fmt.Errorf("username is already taken"))
+		}
+	}
+	var nullProfileType db.NullUserProfileType
+	if req.ProfileType != nil {
+		nullProfileType = db.NullUserProfileType{
+			UserProfileType: *req.ProfileType,
+			Valid:           true,
+		}
+	} else {
+		nullProfileType = db.NullUserProfileType{
+			Valid: false,
+		}
+	}
+
 	arg := db.UpdateUserProfileParams{
-		ID:       accessTokenPayload.Sub,
-		Name:     helpers.StringOrNilToPGText(req.Name),
-		ImageUrl: helpers.StringOrNilToPGText(req.ImageUrl),
-		Email:    helpers.StringOrNilToPGText(req.Email),
+		ID:          accessTokenPayload.Sub,
+		Username:    helpers.StringOrNilToPGText(req.Username),
+		ProfileType: nullProfileType,
+		FirstName:   helpers.StringOrNilToPGText(req.FirstName),
+		LastName:    helpers.StringOrNilToPGText(req.LastName),
+		ImageUrl:    helpers.StringOrNilToPGText(req.ImageUrl),
+		Email:       helpers.StringOrNilToPGText(req.Email),
 	}
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)

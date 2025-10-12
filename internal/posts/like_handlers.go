@@ -18,8 +18,7 @@ import (
 // @Tags posts
 // @Produce json
 // @Param postId path string true "Post ID"
-// @Success 200 {object} map[string]interface{} "Post liked successfully"
-// @Failure 400 {object} map[string]string "Bad request"
+// @Success 200 {object} LikedPostResponse{} "Post liked successfully"
 // @Security BearerAuth
 // @Router /posts/{postId}/like [post]
 func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
@@ -35,7 +34,6 @@ func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
 		return responses.AuthRequired(c)
 	}
 
-	// Atomic Redis operation for immediate feedback
 	timestamp := time.Now().Unix()
 
 	likesKey := redisx.PostLikeKey(postID)
@@ -55,18 +53,15 @@ func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	// Check if like was successful (returns 1 if added, 0 if already exists)
 	liked := result.(int64) == 1
-
 	if !liked {
 		return responses.BadRequest(c, fmt.Errorf("post already liked"))
 	}
 
-	// Return immediate success - worker will sync to database
-	return responses.OKResponse(c, fiber.Map{
-		"message": "Post liked successfully",
-		"post_id": postID,
-		"liked":   true,
+	return responses.OKResponse(c, &LikedPostResponse{
+		Message: "Post liked successfully",
+		PostID:  postID,
+		Liked:   true,
 	})
 }
 
@@ -76,8 +71,7 @@ func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
 // @Tags posts
 // @Produce json
 // @Param postId path string true "Post ID"
-// @Success 200 {object} map[string]interface{} "Post unliked successfully"
-// @Failure 400 {object} map[string]string "Bad request"
+// @Success 200 {object} LikedPostResponse{} "Post unliked successfully"
 // @Security BearerAuth
 // @Router /posts/{postId}/like [delete]
 func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
@@ -112,7 +106,6 @@ func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	// Check if unlike was successful (returns 1 if removed, 0 if didn't exist)
 	unliked := result.(int64) == 1
 
 	if !unliked {
@@ -120,10 +113,10 @@ func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
 	}
 
 	// Return immediate success - worker will sync to database
-	return responses.OKResponse(c, fiber.Map{
-		"message": "Post unliked successfully",
-		"post_id": postID,
-		"liked":   false,
+	return responses.OKResponse(c, &LikedPostResponse{
+		Message: "Post unliked successfully",
+		PostID:  postID,
+		Liked:   false,
 	})
 }
 
@@ -133,8 +126,7 @@ func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
 // @Tags posts
 // @Produce json
 // @Param postId path string true "Post ID"
-// @Success 200 {object} map[string]interface{} "Post viewed successfully"
-// @Failure 400 {object} map[string]string "Bad request"
+// @Success 200 {object} ViewedPostResponse{} "Post viewed successfully"
 // @Security BearerAuth
 // @Router /posts/{postId}/view [post]
 func (h *PostHandler) ViewPostHandler(c *fiber.Ctx) error {
@@ -174,13 +166,12 @@ func (h *PostHandler) ViewPostHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	// Check if view was counted (returns 1 if new view, 0 if duplicate)
 	newView := result.(int64) == 1
 
-	return responses.OKResponse(c, fiber.Map{
-		"message":  "View tracked",
-		"post_id":  postID,
-		"new_view": newView,
+	return responses.OKResponse(c, &ViewedPostResponse{
+		Message: "View tracked",
+		PostID:  postID,
+		Viewed:  newView,
 	})
 }
 

@@ -223,8 +223,9 @@ func TestGetAllPosts(t *testing.T) {
 			Valid:            true,
 		},
 		LocationCode: "NG-LA",
-		Cursor:       "01K71MZXT7TVBHQF5VP5X7X06Z",
+		Cursor:       "",
 	})
+
 	require.NoError(t, err)
 	require.NotEmpty(t, posts)
 	require.LessOrEqual(t, len(posts), 10)
