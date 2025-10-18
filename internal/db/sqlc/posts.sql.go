@@ -180,22 +180,26 @@ func (q *Queries) DecrementPostLikeCount(ctx context.Context, id string) error {
 
 const getAllPosts = `-- name: GetAllPosts :many
 SELECT
-  id,
-  author_id,
-  content,
-  post_type,
-  media_data,
-  location_code,
-  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
-  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
-  likes_count,
-  comments_count,
-  views_count,
-  is_pinned,
-  is_edited,
-  edited_at,
-  created_at,
-  deleted_at, (
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.post_type,
+  p.media_data,
+  p.location_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at, (
     CASE
       WHEN $2::text IS NULL THEN false
       ELSE EXISTS (
@@ -205,14 +209,15 @@ SELECT
     END
   )::boolean AS is_liked
 FROM posts p
+JOIN users u ON p.author_id = u.id
 WHERE
   deleted_at IS NULL
   AND (
     ($3::post_location_type IS NULL OR post_type = $3::post_location_type)
     AND ($4::text IS NULL OR $4::text = '' OR location_code = $4)
-    AND ($5::text IS NULL OR $5::text = '' OR id < $5)
+    AND ($5::text IS NULL OR $5::text = '' OR p.id < $5)
   )
-ORDER BY id DESC
+ORDER BY p.id DESC
 LIMIT $1
 `
 
@@ -225,23 +230,27 @@ type GetAllPostsParams struct {
 }
 
 type GetAllPostsRow struct {
-	ID            string             `json:"id"`
-	AuthorID      string             `json:"authorId"`
-	Content       pgtype.Text        `json:"content"`
-	PostType      PostLocationType   `json:"postType"`
-	MediaData     []byte             `json:"mediaData"`
-	LocationCode  string             `json:"locationCode"`
-	Latitude      float64            `json:"latitude"`
-	Longitude     float64            `json:"longitude"`
-	LikesCount    int32              `json:"likesCount"`
-	CommentsCount int32              `json:"commentsCount"`
-	ViewsCount    int32              `json:"viewsCount"`
-	IsPinned      bool               `json:"isPinned"`
-	IsEdited      bool               `json:"isEdited"`
-	EditedAt      pgtype.Timestamptz `json:"editedAt"`
-	CreatedAt     time.Time          `json:"createdAt"`
-	DeletedAt     pgtype.Timestamptz `json:"deletedAt"`
-	IsLiked       bool               `json:"isLiked"`
+	ID                string             `json:"id"`
+	AuthorID          string             `json:"authorId"`
+	AuthorName        pgtype.Text        `json:"authorName"`
+	AuthorUsername    pgtype.Text        `json:"authorUsername"`
+	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
+	AuthorProfileType UserProfileType    `json:"authorProfileType"`
+	Content           pgtype.Text        `json:"content"`
+	PostType          PostLocationType   `json:"postType"`
+	MediaData         []byte             `json:"mediaData"`
+	LocationCode      string             `json:"locationCode"`
+	Latitude          float64            `json:"latitude"`
+	Longitude         float64            `json:"longitude"`
+	LikesCount        int32              `json:"likesCount"`
+	CommentsCount     int32              `json:"commentsCount"`
+	ViewsCount        int32              `json:"viewsCount"`
+	IsPinned          bool               `json:"isPinned"`
+	IsEdited          bool               `json:"isEdited"`
+	EditedAt          pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	DeletedAt         pgtype.Timestamptz `json:"deletedAt"`
+	IsLiked           bool               `json:"isLiked"`
 }
 
 func (q *Queries) GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]GetAllPostsRow, error) {
@@ -262,6 +271,10 @@ func (q *Queries) GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]Get
 		if err := rows.Scan(
 			&i.ID,
 			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorUsername,
+			&i.AuthorImageUrl,
+			&i.AuthorProfileType,
 			&i.Content,
 			&i.PostType,
 			&i.MediaData,
@@ -290,16 +303,21 @@ func (q *Queries) GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]Get
 
 const getCommentsByPostID = `-- name: GetCommentsByPostID :many
 SELECT c.id, c.post_id, c.author_id, c.content, c.media_data, c.parent_comment_id, c.likes_count, c.is_edited, c.edited_at, c.created_at, c.deleted_at,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
   EXISTS (
     SELECT 1 FROM comment_likes cl
     WHERE cl.comment_id = c.id AND cl.user_id = $2
   ) AS is_liked
 FROM comments c
+JOIN users u ON c.author_id = u.id
 WHERE post_id = $3 AND deleted_at IS NULL
   AND (
-    ($4::text IS NULL OR $4::text = '' OR id < $4)
+    ($4::text IS NULL OR $4::text = '' OR c.id < $4)
   )
-ORDER BY created_at ASC
+ORDER BY c.created_at ASC
 LIMIT $1
 `
 
@@ -311,18 +329,22 @@ type GetCommentsByPostIDParams struct {
 }
 
 type GetCommentsByPostIDRow struct {
-	ID              string             `json:"id"`
-	PostID          string             `json:"postId"`
-	AuthorID        string             `json:"authorId"`
-	Content         string             `json:"content"`
-	MediaData       []byte             `json:"mediaData"`
-	ParentCommentID pgtype.Text        `json:"parentCommentId"`
-	LikesCount      int32              `json:"likesCount"`
-	IsEdited        bool               `json:"isEdited"`
-	EditedAt        pgtype.Timestamptz `json:"editedAt"`
-	CreatedAt       time.Time          `json:"createdAt"`
-	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
-	IsLiked         bool               `json:"isLiked"`
+	ID                string             `json:"id"`
+	PostID            string             `json:"postId"`
+	AuthorID          string             `json:"authorId"`
+	Content           string             `json:"content"`
+	MediaData         []byte             `json:"mediaData"`
+	ParentCommentID   pgtype.Text        `json:"parentCommentId"`
+	LikesCount        int32              `json:"likesCount"`
+	IsEdited          bool               `json:"isEdited"`
+	EditedAt          pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	DeletedAt         pgtype.Timestamptz `json:"deletedAt"`
+	AuthorName        pgtype.Text        `json:"authorName"`
+	AuthorUsername    pgtype.Text        `json:"authorUsername"`
+	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
+	AuthorProfileType UserProfileType    `json:"authorProfileType"`
+	IsLiked           bool               `json:"isLiked"`
 }
 
 func (q *Queries) GetCommentsByPostID(ctx context.Context, arg GetCommentsByPostIDParams) ([]GetCommentsByPostIDRow, error) {
@@ -351,6 +373,10 @@ func (q *Queries) GetCommentsByPostID(ctx context.Context, arg GetCommentsByPost
 			&i.EditedAt,
 			&i.CreatedAt,
 			&i.DeletedAt,
+			&i.AuthorName,
+			&i.AuthorUsername,
+			&i.AuthorImageUrl,
+			&i.AuthorProfileType,
 			&i.IsLiked,
 		); err != nil {
 			return nil, err
@@ -365,22 +391,26 @@ func (q *Queries) GetCommentsByPostID(ctx context.Context, arg GetCommentsByPost
 
 const getPostByID = `-- name: GetPostByID :one
 SELECT
-  id,
-  author_id,
-  content,
-  post_type,
-  media_data,
-  location_code,
-  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
-  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
-  likes_count,
-  comments_count,
-  views_count,
-  is_pinned,
-  is_edited,
-  edited_at,
-  created_at,
-  deleted_at,
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.post_type,
+  p.media_data,
+  p.location_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at,
   (
     CASE
       WHEN $2::text IS NULL THEN false
@@ -391,7 +421,8 @@ SELECT
     END
   )::boolean AS is_liked
 FROM posts p
-WHERE id = $1 AND deleted_at IS NULL
+JOIN users u ON p.author_id = u.id
+WHERE p.id = $1 AND p.deleted_at IS NULL
 LIMIT 1
 `
 
@@ -401,23 +432,27 @@ type GetPostByIDParams struct {
 }
 
 type GetPostByIDRow struct {
-	ID            string             `json:"id"`
-	AuthorID      string             `json:"authorId"`
-	Content       pgtype.Text        `json:"content"`
-	PostType      PostLocationType   `json:"postType"`
-	MediaData     []byte             `json:"mediaData"`
-	LocationCode  string             `json:"locationCode"`
-	Latitude      float64            `json:"latitude"`
-	Longitude     float64            `json:"longitude"`
-	LikesCount    int32              `json:"likesCount"`
-	CommentsCount int32              `json:"commentsCount"`
-	ViewsCount    int32              `json:"viewsCount"`
-	IsPinned      bool               `json:"isPinned"`
-	IsEdited      bool               `json:"isEdited"`
-	EditedAt      pgtype.Timestamptz `json:"editedAt"`
-	CreatedAt     time.Time          `json:"createdAt"`
-	DeletedAt     pgtype.Timestamptz `json:"deletedAt"`
-	IsLiked       bool               `json:"isLiked"`
+	ID                string             `json:"id"`
+	AuthorID          string             `json:"authorId"`
+	AuthorName        pgtype.Text        `json:"authorName"`
+	AuthorUsername    pgtype.Text        `json:"authorUsername"`
+	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
+	AuthorProfileType UserProfileType    `json:"authorProfileType"`
+	Content           pgtype.Text        `json:"content"`
+	PostType          PostLocationType   `json:"postType"`
+	MediaData         []byte             `json:"mediaData"`
+	LocationCode      string             `json:"locationCode"`
+	Latitude          float64            `json:"latitude"`
+	Longitude         float64            `json:"longitude"`
+	LikesCount        int32              `json:"likesCount"`
+	CommentsCount     int32              `json:"commentsCount"`
+	ViewsCount        int32              `json:"viewsCount"`
+	IsPinned          bool               `json:"isPinned"`
+	IsEdited          bool               `json:"isEdited"`
+	EditedAt          pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	DeletedAt         pgtype.Timestamptz `json:"deletedAt"`
+	IsLiked           bool               `json:"isLiked"`
 }
 
 func (q *Queries) GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPostByIDRow, error) {
@@ -426,6 +461,10 @@ func (q *Queries) GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPo
 	err := row.Scan(
 		&i.ID,
 		&i.AuthorID,
+		&i.AuthorName,
+		&i.AuthorUsername,
+		&i.AuthorImageUrl,
+		&i.AuthorProfileType,
 		&i.Content,
 		&i.PostType,
 		&i.MediaData,

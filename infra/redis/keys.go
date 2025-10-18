@@ -23,3 +23,15 @@ func PostViewedKeyByUser(userID, postID string) string {
 func PostViewHLLKey(postID string) string {
 	return fmt.Sprintf("post:{%s}:views:hll", postID)
 }
+
+func CreatePostCommentKey(postID, commentID string) string {
+	return fmt.Sprintf("post:{%s}:comments:{%s}:list", postID, commentID)
+}
+
+func PostCommentsMetricKey(postID string) string {
+	return fmt.Sprintf("post:{%s}:comments:metrics", postID)
+}
+
+func CommentKey(commentID string) string {
+	return fmt.Sprintf("comment:{%s}", commentID)
+}

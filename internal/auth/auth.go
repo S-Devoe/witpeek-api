@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -119,13 +120,21 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 
 	if !existingUser.IsPhoneNumberVerified {
 		token, err := tokens.ResendToken(h.Deps.Store, existingUser.ID, helpers.DefaultTokenTTL, helpers.TokenScopeActivation, helpers.DefaultTokenLength)
+		if err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"error":   err.Error(),
+				"message": "error generating activation OTP token",
+			})
+			return responses.RateLimitExceeded(ctx, err.Error())
+		}
+
 		twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
 		if twilioErr != nil {
 			h.Deps.Logger.PrintError(twilioErr, map[string]string{
 				"error":   twilioErr.Error(),
 				"message": "error sending OTP via Twilio",
 			})
-			return responses.ServerError(ctx, err)
+			return responses.ServerError(ctx, fmt.Errorf("Internal server error"))
 		}
 		return responses.BadRequest(ctx, fmt.Errorf("Phone number %s is not verified, OTP resent", fullPhoneNumber))
 	}
@@ -139,13 +148,15 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 		return responses.RateLimitExceeded(ctx, err.Error())
 	}
 
+	log.Println("Generated OTP token:", token.Plaintext)
+
 	twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
 	if twilioErr != nil {
 		h.Deps.Logger.PrintError(twilioErr, map[string]string{
 			"error":   twilioErr.Error(),
 			"message": "error sending OTP via Twilio",
 		})
-		return responses.ServerError(ctx, twilioErr)
+		return responses.ServerError(ctx, fmt.Errorf("Twilio send OTP error: %s", twilioErr.Error()))
 	}
 
 	return responses.OKResponse(ctx,

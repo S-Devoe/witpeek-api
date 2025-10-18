@@ -1,0 +1,10 @@
+package comments
+
+import "github.com/gofiber/fiber/v2"
+
+func (h *CommentHandler) RegisterRoutes(router fiber.Router) {
+	commentRouter := router.Group("/comments")
+	commentRouter.Post("", h.CreateCommentHandler)
+	commentRouter.Get(":postId", h.GetCommentsHandler)
+
+}

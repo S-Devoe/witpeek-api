@@ -291,6 +291,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/comments": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Allows the logged-in user to create a new comment",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "comments"
+                ],
+                "summary": "Create a new comment for a post",
+                "parameters": [
+                    {
+                        "description": "Comment creation request",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/comments.CreateCommentRequest"
+                        }
+                    }
+                ],
+                "responses": {}
+            }
+        },
+        "/comments/{postId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieves comments for a specific post with pagination support",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "comments"
+                ],
+                "summary": "Get comments for a post",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Post ID",
+                        "name": "postId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor for pagination (ULID of last comment)",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Comments retrieved successfully",
+                        "schema": {
+                            "$ref": "#/definitions/comments.GetPostCommentsResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/follow/remove/{id}": {
             "delete": {
                 "security": [
@@ -1202,6 +1277,72 @@ const docTemplate = `{
                 "ResourceRaw"
             ]
         },
+        "comments.CreateCommentRequest": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "example": "This is my first comment!"
+                },
+                "postId": {
+                    "description": "MediaData *MediaDataParams ` + "`" + `json:\"mediaData\"` + "`" + `",
+                    "type": "string",
+                    "example": "01FZ8Z5K6K0Z7X1A2B3C4D5E6F"
+                }
+            }
+        },
+        "comments.GetCommentsResponse": {
+            "type": "object",
+            "properties": {
+                "authorId": {
+                    "type": "string"
+                },
+                "authorImageUrl": {
+                    "type": "string"
+                },
+                "authorName": {
+                    "type": "string"
+                },
+                "authorProfileType": {
+                    "$ref": "#/definitions/db.UserProfileType"
+                },
+                "authorUsername": {
+                    "type": "string"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "deletedAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isLiked": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "comments.GetPostCommentsResponse": {
+            "type": "object",
+            "properties": {
+                "hasMore": {
+                    "type": "boolean"
+                },
+                "nextCursor": {
+                    "type": "string"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/comments.GetCommentsResponse"
+                    }
+                }
+            }
+        },
         "db.MType": {
             "type": "string",
             "enum": [
@@ -1318,7 +1459,7 @@ const docTemplate = `{
                 "nextCursor": {
                     "type": "string"
                 },
-                "posts": {
+                "results": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/posts.PostResponse"
@@ -1365,6 +1506,18 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "authorId": {
+                    "type": "string"
+                },
+                "authorImageUrl": {
+                    "type": "string"
+                },
+                "authorName": {
+                    "type": "string"
+                },
+                "authorProfileType": {
+                    "$ref": "#/definitions/db.UserProfileType"
+                },
+                "authorUsername": {
                     "type": "string"
                 },
                 "commentsCount": {

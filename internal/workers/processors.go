@@ -54,9 +54,9 @@ func (p *LikeProcessor) Process(ctx context.Context, job *Job) error {
 }
 
 func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) error {
-	// Use database transaction for consistency
+
 	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
-		// First check if post exists
+
 		exists, err := q.PostExists(ctx, postID)
 		if err != nil {
 			return fmt.Errorf("failed to check post existence: %w", err)
@@ -78,7 +78,6 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 			return fmt.Errorf("failed to create post like: %w", err)
 		}
 
-		// Update post likes count
 		err = q.IncrementPostLikeCount(ctx, postID)
 		if err != nil {
 			return fmt.Errorf("failed to increment post likes: %w", err)
@@ -95,9 +94,9 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 }
 
 func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string) error {
-	// Use database transaction for consistency
+
 	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
-		// First check if post exists
+
 		exists, err := q.PostExists(ctx, postID)
 		if err != nil {
 			return fmt.Errorf("failed to check post existence: %w", err)
@@ -110,7 +109,6 @@ func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string
 			return nil // Don't fail the job, just skip it
 		}
 
-		// Remove from post_likes table
 		err = q.UnlikePost(ctx, db.UnlikePostParams{
 			PostID: postID,
 			UserID: userID,
@@ -119,7 +117,6 @@ func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string
 			return fmt.Errorf("failed to delete post like: %w", err)
 		}
 
-		// Update post likes count
 		err = q.DecrementPostLikeCount(ctx, postID)
 		if err != nil {
 			return fmt.Errorf("failed to decrement post likes: %w", err)

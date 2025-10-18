@@ -213,6 +213,50 @@ definitions:
     - ResourceImage
     - ResourceVideo
     - ResourceRaw
+  comments.CreateCommentRequest:
+    properties:
+      content:
+        example: This is my first comment!
+        type: string
+      postId:
+        description: MediaData *MediaDataParams `json:"mediaData"`
+        example: 01FZ8Z5K6K0Z7X1A2B3C4D5E6F
+        type: string
+    type: object
+  comments.GetCommentsResponse:
+    properties:
+      authorId:
+        type: string
+      authorImageUrl:
+        type: string
+      authorName:
+        type: string
+      authorProfileType:
+        $ref: '#/definitions/db.UserProfileType'
+      authorUsername:
+        type: string
+      content:
+        type: string
+      createdAt:
+        type: string
+      deletedAt:
+        type: string
+      id:
+        type: string
+      isLiked:
+        type: boolean
+    type: object
+  comments.GetPostCommentsResponse:
+    properties:
+      hasMore:
+        type: boolean
+      nextCursor:
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/comments.GetCommentsResponse'
+        type: array
+    type: object
   db.MType:
     enum:
     - text
@@ -294,7 +338,7 @@ definitions:
         type: boolean
       nextCursor:
         type: string
-      posts:
+      results:
         items:
           $ref: '#/definitions/posts.PostResponse'
         type: array
@@ -326,6 +370,14 @@ definitions:
   posts.PostResponse:
     properties:
       authorId:
+        type: string
+      authorImageUrl:
+        type: string
+      authorName:
+        type: string
+      authorProfileType:
+        $ref: '#/definitions/db.UserProfileType'
+      authorUsername:
         type: string
       commentsCount:
         type: integer
@@ -709,6 +761,53 @@ paths:
       summary: Get paginated messages in a chat
       tags:
       - chats
+  /comments:
+    post:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to create a new comment
+      parameters:
+      - description: Comment creation request
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/comments.CreateCommentRequest'
+      produces:
+      - application/json
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: Create a new comment for a post
+      tags:
+      - comments
+  /comments/{postId}:
+    get:
+      consumes:
+      - application/json
+      description: Retrieves comments for a specific post with pagination support
+      parameters:
+      - description: Post ID
+        in: path
+        name: postId
+        required: true
+        type: string
+      - description: Cursor for pagination (ULID of last comment)
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Comments retrieved successfully
+          schema:
+            $ref: '#/definitions/comments.GetPostCommentsResponse'
+      security:
+      - BearerAuth: []
+      summary: Get comments for a post
+      tags:
+      - comments
   /follow/{id}:
     post:
       consumes:

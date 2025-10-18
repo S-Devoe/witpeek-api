@@ -32,22 +32,26 @@ RETURNING *;
 
 -- name: GetPostByID :one
 SELECT
-  id,
-  author_id,
-  content,
-  post_type,
-  media_data,
-  location_code,
-  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
-  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
-  likes_count,
-  comments_count,
-  views_count,
-  is_pinned,
-  is_edited,
-  edited_at,
-  created_at,
-  deleted_at,
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.post_type,
+  p.media_data,
+  p.location_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at,
   (
     CASE
       WHEN sqlc.narg(current_user_id)::text IS NULL THEN false
@@ -58,8 +62,10 @@ SELECT
     END
   )::boolean AS is_liked
 FROM posts p
-WHERE id = $1 AND deleted_at IS NULL
+JOIN users u ON p.author_id = u.id
+WHERE p.id = $1 AND p.deleted_at IS NULL
 LIMIT 1;
+
 
 -- name: GetPostsByAuthorID :many
 SELECT
@@ -94,22 +100,26 @@ LIMIT $2 OFFSET $3;
 
 -- name: GetAllPosts :many
 SELECT
-  id,
-  author_id,
-  content,
-  post_type,
-  media_data,
-  location_code,
-  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
-  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
-  likes_count,
-  comments_count,
-  views_count,
-  is_pinned,
-  is_edited,
-  edited_at,
-  created_at,
-  deleted_at, (
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.post_type,
+  p.media_data,
+  p.location_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at, (
     CASE
       WHEN sqlc.narg(current_user_id)::text IS NULL THEN false
       ELSE EXISTS (
@@ -119,14 +129,15 @@ SELECT
     END
   )::boolean AS is_liked
 FROM posts p
+JOIN users u ON p.author_id = u.id
 WHERE
   deleted_at IS NULL
   AND (
     (sqlc.narg(post_type)::post_location_type IS NULL OR post_type = sqlc.arg(post_type)::post_location_type)
     AND (sqlc.arg(location_code)::text IS NULL OR sqlc.arg(location_code)::text = '' OR location_code = sqlc.arg(location_code))
-    AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR id < sqlc.arg(cursor))
+    AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR p.id < sqlc.arg(cursor))
   )
-ORDER BY id DESC
+ORDER BY p.id DESC
 LIMIT $1;
 
 -- name: CreateComment :one
@@ -143,16 +154,21 @@ RETURNING *;
 
 -- name: GetCommentsByPostID :many
 SELECT c.*,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
   EXISTS (
     SELECT 1 FROM comment_likes cl
     WHERE cl.comment_id = c.id AND cl.user_id = sqlc.arg(current_user_id)
   ) AS is_liked
 FROM comments c
+JOIN users u ON c.author_id = u.id
 WHERE post_id = sqlc.arg(post_id) AND deleted_at IS NULL
   AND (
-    (sqlc.arg(cursor_id)::text IS NULL OR sqlc.arg(cursor_id)::text = '' OR id < sqlc.arg(cursor_id))
+    (sqlc.arg(cursor_id)::text IS NULL OR sqlc.arg(cursor_id)::text = '' OR c.id < sqlc.arg(cursor_id))
   )
-ORDER BY created_at ASC
+ORDER BY c.created_at ASC
 LIMIT $1;
 
 -- name: LikePost :exec

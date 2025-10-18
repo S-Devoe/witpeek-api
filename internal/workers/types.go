@@ -22,11 +22,14 @@ type JobType string
 
 const (
 	// Posts related jobs
-	JobTypePostLike     JobType = "post_like"
-	JobTypePostUnlike   JobType = "post_unlike"
-	JobTypePostView     JobType = "post_view"
-	JobTypePostComment  JobType = "post_comment"
+	JobTypePostLike   JobType = "post_like"
+	JobTypePostUnlike JobType = "post_unlike"
+	JobTypePostView   JobType = "post_view"
+	// JobTypePostComment  JobType = "post_comment"
 	JobTypePostReaction JobType = "post_reaction"
+
+	// Comments related jobs
+	JobTypeCreateComment JobType = "comment_create"
 
 	// Notification jobs
 	JobTypeNotificationPush  JobType = "notification_push"
@@ -121,7 +124,7 @@ type Config struct {
 // DefaultConfig returns sensible defaults for posts worker
 func DefaultConfig() *Config {
 	return &Config{
-		WorkerCount:           8,    // Increased for handling multiple job types
+		WorkerCount:           10,   // Increased for handling multiple job types
 		QueueSize:             2000, // Larger queue for mixed workload
 		BatchSize:             100,
 		BatchTimeout:          5 * time.Second,

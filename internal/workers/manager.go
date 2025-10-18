@@ -37,6 +37,7 @@ func NewWorkerManager(deps *deps.Dependencies, config *Config) *WorkerManager {
 	wm.RegisterProcessor(NewLikeProcessor(deps))
 	wm.RegisterProcessor(NewViewProcessor(deps))
 	wm.RegisterProcessor(NewBatchProcessor(deps, config))
+	wm.RegisterProcessor(NewCreateCommentProcessor(deps))
 
 	return wm
 }
