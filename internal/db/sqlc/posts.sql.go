@@ -12,6 +12,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const commentExists = `-- name: CommentExists :one
+SELECT EXISTS(
+  SELECT 1 FROM comments 
+  WHERE id = $1 AND deleted_at IS NULL
+)
+`
+
+func (q *Queries) CommentExists(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, commentExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const createComment = `-- name: CreateComment :one
 INSERT INTO comments (
   id,
@@ -154,6 +168,17 @@ func (q *Queries) CreatePostMetrics(ctx context.Context, arg CreatePostMetricsPa
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const decrementCommentLikeCount = `-- name: DecrementCommentLikeCount :exec
+UPDATE comments
+SET likes_count = GREATEST(likes_count - 1, 0)
+WHERE id = $1
+`
+
+func (q *Queries) DecrementCommentLikeCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, decrementCommentLikeCount, id)
+	return err
 }
 
 const decrementPostCommentCount = `-- name: DecrementPostCommentCount :exec
@@ -584,6 +609,17 @@ func (q *Queries) GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorID
 		return nil, err
 	}
 	return items, nil
+}
+
+const incrementCommentLikeCount = `-- name: IncrementCommentLikeCount :exec
+UPDATE comments
+SET likes_count = likes_count + 1
+WHERE id = $1
+`
+
+func (q *Queries) IncrementCommentLikeCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, incrementCommentLikeCount, id)
+	return err
 }
 
 const incrementPostCommentCount = `-- name: IncrementPostCommentCount :exec

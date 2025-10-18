@@ -323,6 +323,80 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/comments/{commentId}/like": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Allows the logged-in user to like a comment. Immediate feedback via Redis; database sync happens asynchronously.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "comments"
+                ],
+                "summary": "Like a comment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Comment ID",
+                        "name": "commentId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Comment liked successfully",
+                        "schema": {
+                            "$ref": "#/definitions/comments.LikedCommentResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/comments/{commentId}/unlike": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Allows the logged-in user to unlike a comment. Immediate feedback via Redis; database sync happens asynchronously.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "comments"
+                ],
+                "summary": "Unlike a comment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Comment ID",
+                        "name": "commentId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Comment unliked successfully",
+                        "schema": {
+                            "$ref": "#/definitions/comments.LikedCommentResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/comments/{postId}": {
             "get": {
                 "security": [
@@ -1323,6 +1397,9 @@ const docTemplate = `{
                 },
                 "isLiked": {
                     "type": "boolean"
+                },
+                "likesCount": {
+                    "type": "integer"
                 }
             }
         },
@@ -1340,6 +1417,20 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/comments.GetCommentsResponse"
                     }
+                }
+            }
+        },
+        "comments.LikedCommentResponse": {
+            "type": "object",
+            "properties": {
+                "commentId": {
+                    "type": "string"
+                },
+                "liked": {
+                    "type": "boolean"
+                },
+                "message": {
+                    "type": "string"
                 }
             }
         },

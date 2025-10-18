@@ -86,6 +86,7 @@ func (h *CommentHandler) GetCommentsHandler(ctx *fiber.Ctx) error {
 			Content:           &comment.Content,
 			CreatedAt:         comment.CreatedAt,
 			IsLiked:           comment.IsLiked,
+			LikesCount:        comment.LikesCount,
 		})
 	}
 

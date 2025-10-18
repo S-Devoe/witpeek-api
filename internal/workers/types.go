@@ -29,7 +29,10 @@ const (
 	JobTypePostReaction JobType = "post_reaction"
 
 	// Comments related jobs
-	JobTypeCreateComment JobType = "comment_create"
+	JobTypeCreateComment   JobType = "comment_create"
+	JobTypeCommentReaction JobType = "comment_reaction"
+	JobTypeCommentLike     JobType = "comment_like"
+	JobTypeCommentUnlike   JobType = "comment_unlike"
 
 	// Notification jobs
 	JobTypeNotificationPush  JobType = "notification_push"

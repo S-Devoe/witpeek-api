@@ -14,7 +14,8 @@ type GetCommentsResponse struct {
 	AuthorImageUrl    *string            `json:"authorImageUrl"`
 	AuthorProfileType db.UserProfileType `json:"authorProfileType"`
 	Content           *string            `json:"content,omitempty"`
+	LikesCount        int32              `json:"likesCount"`
+	IsLiked           bool               `json:"isLiked"`
 	CreatedAt         time.Time          `json:"createdAt"`
 	DeletedAt         *time.Time         `json:"deletedAt,omitempty"`
-	IsLiked           bool               `json:"isLiked"`
 }

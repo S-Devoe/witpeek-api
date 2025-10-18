@@ -23,10 +23,10 @@ import (
 
 type Server struct {
 	*deps.Dependencies
-	ctx           context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
-	workerManager *workers.WorkerManager
+	ctx                context.Context
+	cancel             context.CancelFunc
+	wg                 sync.WaitGroup
+	multiWorkerManager *workers.MultiWorkerManager
 }
 
 // Newserver creates a new http server and setup routing
@@ -68,13 +68,13 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		Cancel:      cancel,
 	}
 
-	// Initialize worker manager for posts background processing
-	workerManager := workers.NewWorkerManager(server, workers.DefaultConfig())
+	// Initialize multi-worker manager for background processing
+	multiWorkerManager := workers.NewDefaultMultiWorkerManager(server)
 
-	// Start worker manager
-	if err := workerManager.Start(ctx); err != nil {
+	// Start all worker managers
+	if err := multiWorkerManager.StartAll(ctx); err != nil {
 		cancel()
-		logger.PrintError(fmt.Errorf("failed to start worker manager: %w", err), nil)
+		logger.PrintError(fmt.Errorf("failed to start worker managers: %w", err), nil)
 		return nil, err
 	}
 
@@ -82,10 +82,10 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 	responses.InjectLogger(logger)
 
 	return &Server{
-		Dependencies:  server,
-		ctx:           ctx,
-		cancel:        cancel,
-		workerManager: workerManager,
+		Dependencies:       server,
+		ctx:                ctx,
+		cancel:             cancel,
+		multiWorkerManager: multiWorkerManager,
 	}, nil
 }
 
@@ -97,13 +97,13 @@ func Start(addr string, server *Server) error {
 func (s *Server) Shutdown(ctx context.Context) error {
 	log.Println("🧹 Cleaning up resources...")
 
-	// Stop worker manager first
-	if s.workerManager != nil {
-		log.Println("Stopping worker manager...")
-		if err := s.workerManager.Stop(); err != nil {
-			s.Logger.PrintError(fmt.Errorf("error stopping worker manager: %w", err), nil)
+	// Stop all worker managers
+	if s.multiWorkerManager != nil {
+		log.Println("Stopping all worker managers...")
+		if err := s.multiWorkerManager.StopAll(); err != nil {
+			s.Logger.PrintError(fmt.Errorf("error stopping worker managers: %w", err), nil)
 		} else {
-			log.Println("Worker manager stopped")
+			log.Println("All worker managers stopped")
 		}
 	}
 

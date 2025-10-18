@@ -245,6 +245,8 @@ definitions:
         type: string
       isLiked:
         type: boolean
+      likesCount:
+        type: integer
     type: object
   comments.GetPostCommentsResponse:
     properties:
@@ -256,6 +258,15 @@ definitions:
         items:
           $ref: '#/definitions/comments.GetCommentsResponse'
         type: array
+    type: object
+  comments.LikedCommentResponse:
+    properties:
+      commentId:
+        type: string
+      liked:
+        type: boolean
+      message:
+        type: string
     type: object
   db.MType:
     enum:
@@ -779,6 +790,54 @@ paths:
       security:
       - BearerAuth: []
       summary: Create a new comment for a post
+      tags:
+      - comments
+  /comments/{commentId}/like:
+    post:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to like a comment. Immediate feedback
+        via Redis; database sync happens asynchronously.
+      parameters:
+      - description: Comment ID
+        in: path
+        name: commentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Comment liked successfully
+          schema:
+            $ref: '#/definitions/comments.LikedCommentResponse'
+      security:
+      - BearerAuth: []
+      summary: Like a comment
+      tags:
+      - comments
+  /comments/{commentId}/unlike:
+    delete:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to unlike a comment. Immediate feedback
+        via Redis; database sync happens asynchronously.
+      parameters:
+      - description: Comment ID
+        in: path
+        name: commentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Comment unliked successfully
+          schema:
+            $ref: '#/definitions/comments.LikedCommentResponse'
+      security:
+      - BearerAuth: []
+      summary: Unlike a comment
       tags:
       - comments
   /comments/{postId}:

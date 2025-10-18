@@ -44,8 +44,9 @@ func (h *CommentHandler) CreateCommentHandler(ctx *fiber.Ctx) error {
 	timestamp := time.Now().Unix()
 
 	commentHashKey := redisx.CommentKey(commentID.String())
+
 	createPostCommentKey := redisx.CreatePostCommentKey(req.PostID, commentID.String())
-	metricsKey := redisx.PostCommentsMetricKey(req.PostID)
+	metricsKey := redisx.CommentsMetricKey(commentID.String())
 	streamKey := redisx.StreamNameComments
 
 	result, err := redisx.CommentPostScript.Run(ctx.Context(), h.Deps.RedisClient.Client,

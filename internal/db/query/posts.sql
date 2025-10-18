@@ -220,3 +220,19 @@ SELECT EXISTS(
   SELECT 1 FROM posts 
   WHERE id = $1 AND deleted_at IS NULL
 );
+
+-- name: CommentExists :one
+SELECT EXISTS(
+  SELECT 1 FROM comments 
+  WHERE id = $1 AND deleted_at IS NULL
+);
+
+-- name: IncrementCommentLikeCount :exec
+UPDATE comments
+SET likes_count = likes_count + 1
+WHERE id = $1;
+
+-- name: DecrementCommentLikeCount :exec
+UPDATE comments
+SET likes_count = GREATEST(likes_count - 1, 0)
+WHERE id = $1;
