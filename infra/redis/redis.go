@@ -38,14 +38,19 @@ func NewRedisClient(cfg config.Config) (*RedisClient, error) {
 	defer cancel()
 
 	client := redis.NewClient(&redis.Options{
-		Addr:         cfg.RedisAddress,
-		Password:     cfg.RedisPassword,
-		Username:     cfg.RedisUsername,
-		DB:           0,
-		PoolSize:     1000,
-		MinIdleConns: 50,
-		ReadTimeout:  2 * time.Second,
-		WriteTimeout: 2 * time.Second,
+		Addr:     cfg.RedisAddress,
+		Password: cfg.RedisPassword,
+		Username: cfg.RedisUsername,
+		DB:       0,
+		// the following options are commented out because redis free version is being used in staging and it is limited
+		// PoolSize:     1000,
+		// MinIdleConns: 5,
+		// ReadTimeout:  2 * time.Second,
+		// WriteTimeout: 2 * time.Second,
+		DialTimeout:  5 * time.Second,
+		ReadTimeout:  3 * time.Second,
+		WriteTimeout: 3 * time.Second,
+		PoolSize:     5,
 	})
 
 	if err := client.Ping(context.Background()).Err(); err != nil {
