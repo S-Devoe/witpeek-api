@@ -15,6 +15,7 @@ type Querier interface {
 	AddChatParticipant(ctx context.Context, arg AddChatParticipantParams) (ChatParticipant, error)
 	BatchMarkMessagesAsRead(ctx context.Context, arg BatchMarkMessagesAsReadParams) error
 	BulkCreateMessageStatus(ctx context.Context, arg BulkCreateMessageStatusParams) error
+	CommentExists(ctx context.Context, id string) (bool, error)
 	CountChatMessages(ctx context.Context, chatID string) (int64, error)
 	CountChatParticipants(ctx context.Context, chatID string) (int64, error)
 	CountMessagesByType(ctx context.Context, arg CountMessagesByTypeParams) (int64, error)
@@ -31,6 +32,7 @@ type Querier interface {
 	CreatePostMetrics(ctx context.Context, arg CreatePostMetricsParams) (PostMetricsAudit, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (Token, error)
 	CreateUserPartial(ctx context.Context, arg CreateUserPartialParams) (User, error)
+	DecrementCommentLikeCount(ctx context.Context, id string) error
 	DecrementPostCommentCount(ctx context.Context, id string) error
 	DecrementPostLikeCount(ctx context.Context, id string) error
 	DeleteChat(ctx context.Context, id string) error
@@ -89,6 +91,7 @@ type Querier interface {
 	// Chat List Queries
 	GetUserChatsWithLastMessage(ctx context.Context, userID string) ([]GetUserChatsWithLastMessageRow, error)
 	GetUserMessageStatus(ctx context.Context, arg GetUserMessageStatusParams) (MessageState, error)
+	IncrementCommentLikeCount(ctx context.Context, id string) error
 	IncrementPostCommentCount(ctx context.Context, id string) error
 	IncrementPostLikeCount(ctx context.Context, id string) error
 	IncrementPostViewCount(ctx context.Context, id string) error

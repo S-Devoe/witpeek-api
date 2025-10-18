@@ -84,7 +84,14 @@ func TestUpdateUser(t *testing.T) {
 
 	// Generate unique email using timestamp
 	uniqueEmail := fmt.Sprintf("john%d@example.com", time.Now().UnixNano())
-	profileType := db.UserProfileTypeResponder
+	// profileType := db.UserProfileTypeResponder
+
+	var profileType db.UserProfileType
+	if rand.Intn(2) == 0 {
+		profileType = db.UserProfileTypeCivilian
+	} else {
+		profileType = db.UserProfileTypeResponder
+	}
 
 	tests := []struct {
 		name       string

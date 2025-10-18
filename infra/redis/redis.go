@@ -12,7 +12,7 @@ import (
 const (
 	// Stream names for different entities
 	StreamNamePosts    = "stream:posts:events"
-	StreamNameComments = "stream:comments:events"
+	StreamNameComments = "stream:post_comments:events"
 	StreamNameUsers    = "stream:users:events"
 	StreamNameGeneral  = "stream:general:events"
 

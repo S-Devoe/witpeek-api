@@ -234,6 +234,8 @@ func TestGetPostByID(t *testing.T) {
 	user := createVerifiedTestUser(t)
 	token := createTestToken(t, user.ID, time.Hour)
 
+	mockId, _ := helpers.GenerateULID()
+
 	tests := []struct {
 		name       string
 		postID     string
@@ -250,7 +252,7 @@ func TestGetPostByID(t *testing.T) {
 		},
 		{
 			name:       "Invalid post ID",
-			postID:     "01KMCN7WP90RT8WZFDNNDGY93H", // Non-existent ULID
+			postID:     mockId.String(),
 			token:      token,
 			statusCode: 404,
 			checkBody:  false,
