@@ -1,7 +1,7 @@
 package comments
 
 import (
-	"log"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -67,7 +67,11 @@ func (h *CommentHandler) CreateCommentHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	log.Printf("Comment created successfully: %s", result)
+	success := result.(int64) == 1
+	if !success {
+		return responses.ServerError(ctx, fmt.Errorf("failed to create comment"))
+	}
+
 	// arg := db.CreateCommentParams{
 	// 	ID:       commentID.String(),
 	// 	AuthorID: accessTokenPayload.Sub,
