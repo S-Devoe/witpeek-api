@@ -50,7 +50,7 @@ func NewRedisClient(cfg config.Config) (*RedisClient, error) {
 		DialTimeout:  5 * time.Second,
 		ReadTimeout:  3 * time.Second,
 		WriteTimeout: 3 * time.Second,
-		PoolSize:     5,
+		PoolSize:     10,
 	})
 
 	if err := client.Ping(context.Background()).Err(); err != nil {
