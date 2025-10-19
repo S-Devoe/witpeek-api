@@ -102,6 +102,7 @@ GROUP BY c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.creat
 -- Chat List Queries
 
 -- name: GetUserChatsWithLastMessage :many
+-- name: GetUserChatsWithLastMessage :many
 WITH user_chats AS (
     SELECT DISTINCT c.id as chat_id, c.type, c.name, c.image_url, c.created_at, c.updated_at
     FROM chats c
@@ -121,11 +122,11 @@ chat_other_users AS (
             ELSE NULL
         END as other_user_id,
         CASE 
-            WHEN uc.type = 'personal' THEN ou.name
+            WHEN uc.type = 'personal' THEN ou.name::TEXT
             ELSE NULL
         END as other_user_name,
         CASE 
-            WHEN uc.type = 'personal' THEN ou.image_url
+            WHEN uc.type = 'personal' THEN ou.image_url::TEXT
             ELSE NULL
         END as other_user_image_url
     FROM user_chats uc
@@ -143,8 +144,8 @@ last_messages AS (
         m.message_type,
         m.file_data,
         m.sender_id,
-        u.name as sender_name,
-        u.image_url as sender_image_url,
+        u.name::TEXT as sender_name,
+        u.image_url::TEXT as sender_image_url,
         m.created_at
     FROM messages m
     JOIN users u ON m.sender_id = u.id
@@ -187,7 +188,9 @@ SELECT
 FROM chat_other_users cou
 LEFT JOIN last_messages lm ON cou.chat_id = lm.chat_id
 LEFT JOIN unread_counts uc ON cou.chat_id = uc.chat_id
-ORDER BY lm.created_at DESC NULLS LAST;
+ORDER BY lm.created_at DESC NULLS LAST
+LIMIT 50;
+
 
 -- name: GetRecentChatsForUser :many
 SELECT c.*, 
