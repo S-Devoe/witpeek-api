@@ -32,6 +32,25 @@ func (q *Queries) CleanupOldDeliveryLogs(ctx context.Context, createdAt time.Tim
 	return err
 }
 
+const cleanupOldDeliveryLogsBatch = `-- name: CleanupOldDeliveryLogsBatch :exec
+DELETE FROM notification_delivery_log 
+WHERE id IN (
+    SELECT id FROM notification_delivery_log 
+    WHERE notification_delivery_log.created_at < $1 
+    LIMIT $2
+)
+`
+
+type CleanupOldDeliveryLogsBatchParams struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Limit     int32     `json:"limit"`
+}
+
+func (q *Queries) CleanupOldDeliveryLogsBatch(ctx context.Context, arg CleanupOldDeliveryLogsBatchParams) error {
+	_, err := q.db.Exec(ctx, cleanupOldDeliveryLogsBatch, arg.CreatedAt, arg.Limit)
+	return err
+}
+
 const cleanupOldDevices = `-- name: CleanupOldDevices :exec
 UPDATE user_devices 
 SET is_active = false, updated_at = now()
@@ -51,6 +70,51 @@ WHERE created_at < $1
 func (q *Queries) CleanupOldNotifications(ctx context.Context, createdAt time.Time) error {
 	_, err := q.db.Exec(ctx, cleanupOldNotifications, createdAt)
 	return err
+}
+
+const cleanupOldNotificationsBatch = `-- name: CleanupOldNotificationsBatch :exec
+DELETE FROM notifications 
+WHERE id IN (
+    SELECT id FROM notifications 
+    WHERE notifications.created_at < $1 
+    LIMIT $2
+)
+`
+
+type CleanupOldNotificationsBatchParams struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Limit     int32     `json:"limit"`
+}
+
+func (q *Queries) CleanupOldNotificationsBatch(ctx context.Context, arg CleanupOldNotificationsBatchParams) error {
+	_, err := q.db.Exec(ctx, cleanupOldNotificationsBatch, arg.CreatedAt, arg.Limit)
+	return err
+}
+
+const countOldDeliveryLogs = `-- name: CountOldDeliveryLogs :one
+SELECT COUNT(*) 
+FROM notification_delivery_log 
+WHERE notification_delivery_log.created_at < $1
+`
+
+func (q *Queries) CountOldDeliveryLogs(ctx context.Context, createdAt time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, countOldDeliveryLogs, createdAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countOldNotifications = `-- name: CountOldNotifications :one
+SELECT COUNT(*) 
+FROM notifications 
+WHERE notifications.created_at < $1
+`
+
+func (q *Queries) CountOldNotifications(ctx context.Context, createdAt time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, countOldNotifications, createdAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createDeliveryLog = `-- name: CreateDeliveryLog :one

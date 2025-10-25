@@ -136,6 +136,32 @@ WHERE user_id = $1;
 DELETE FROM notifications 
 WHERE created_at < $1;
 
+-- name: CleanupOldNotificationsBatch :exec
+DELETE FROM notifications 
+WHERE id IN (
+    SELECT id FROM notifications 
+    WHERE notifications.created_at < $1 
+    LIMIT $2
+);
+
+-- name: CountOldNotifications :one
+SELECT COUNT(*) 
+FROM notifications 
+WHERE notifications.created_at < $1;
+
 -- name: CleanupOldDeliveryLogs :exec
 DELETE FROM notification_delivery_log 
 WHERE created_at < $1;
+
+-- name: CleanupOldDeliveryLogsBatch :exec
+DELETE FROM notification_delivery_log 
+WHERE id IN (
+    SELECT id FROM notification_delivery_log 
+    WHERE notification_delivery_log.created_at < $1 
+    LIMIT $2
+);
+
+-- name: CountOldDeliveryLogs :one
+SELECT COUNT(*) 
+FROM notification_delivery_log 
+WHERE notification_delivery_log.created_at < $1;

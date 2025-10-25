@@ -18,12 +18,16 @@ type Querier interface {
 	BulkCreateMessageStatus(ctx context.Context, arg BulkCreateMessageStatusParams) error
 	CleanupInactiveDevices(ctx context.Context, lastUsedAt time.Time) error
 	CleanupOldDeliveryLogs(ctx context.Context, createdAt time.Time) error
+	CleanupOldDeliveryLogsBatch(ctx context.Context, arg CleanupOldDeliveryLogsBatchParams) error
 	CleanupOldDevices(ctx context.Context, lastUsedAt time.Time) error
 	CleanupOldNotifications(ctx context.Context, createdAt time.Time) error
+	CleanupOldNotificationsBatch(ctx context.Context, arg CleanupOldNotificationsBatchParams) error
 	CommentExists(ctx context.Context, id string) (bool, error)
 	CountChatMessages(ctx context.Context, chatID string) (int64, error)
 	CountChatParticipants(ctx context.Context, chatID string) (int64, error)
 	CountMessagesByType(ctx context.Context, arg CountMessagesByTypeParams) (int64, error)
+	CountOldDeliveryLogs(ctx context.Context, createdAt time.Time) (int64, error)
+	CountOldNotifications(ctx context.Context, createdAt time.Time) (int64, error)
 	// Chat Management Queries
 	CreateChat(ctx context.Context, arg CreateChatParams) (Chat, error)
 	CreateComment(ctx context.Context, arg CreateCommentParams) (Comment, error)
