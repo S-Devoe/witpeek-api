@@ -63,6 +63,37 @@ func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
 	if err != nil {
 		return responses.ServerError(ctx, err)
 	}
+
+	// Get author info for notifications
+	author, err := h.Deps.Store.GetUserByID(goCtx, post.AuthorID)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"user_id": post.AuthorID,
+			"action":  "get_author_for_post_notification",
+		})
+	} else {
+		// Enqueue notification for nearby users
+		authorName := author.Name.String
+		if !author.Name.Valid {
+			authorName = "Unknown User"
+		}
+		err = h.NotificationEnqueuer.EnqueuePostNotification(
+			goCtx,
+			post.ID,
+			post.AuthorID,
+			authorName,
+			float64(req.Latitude),
+			float64(req.Longitude),
+		)
+		if err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"post_id":   post.ID,
+				"author_id": post.AuthorID,
+				"action":    "enqueue_post_notification",
+			})
+		}
+	}
+
 	mediaData, err := UnmarshalMediaData(post.MediaData)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{

@@ -17,6 +17,7 @@ import (
 	"github.com/witpeek/internal/follow"
 	"github.com/witpeek/internal/middleware"
 	"github.com/witpeek/internal/news"
+	"github.com/witpeek/internal/notifications"
 	"github.com/witpeek/internal/posts"
 	"github.com/witpeek/internal/upload"
 	"github.com/witpeek/internal/users"
@@ -53,6 +54,11 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	news.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	posts.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	comments.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
+	auth.NewHandler(appDeps).GuardedAuthRoutes(guardedRoutes)
+
+	// Setup notification routes (always available, but FCM functionality may be limited)
+	notificationService := notifications.NewNotificationService(appDeps, appDeps.FCMService)
+	notifications.SetupNotificationRoutes(guardedRoutes, appDeps, notificationService)
 
 	setupWebSocketRoutes(appDeps)
 

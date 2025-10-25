@@ -6,16 +6,21 @@ import (
 	"time"
 
 	"github.com/witpeek/internal/deps"
+	"github.com/witpeek/internal/notifications"
 )
 
 // NotificationProcessor handles notification jobs
 type NotificationProcessor struct {
-	deps *deps.Dependencies
+	deps                *deps.Dependencies
+	notificationService *notifications.NotificationService
 }
 
 // NewNotificationProcessor creates a new notification processor
-func NewNotificationProcessor(deps *deps.Dependencies) *NotificationProcessor {
-	return &NotificationProcessor{deps: deps}
+func NewNotificationProcessor(deps *deps.Dependencies, notificationService *notifications.NotificationService) *NotificationProcessor {
+	return &NotificationProcessor{
+		deps:                deps,
+		notificationService: notificationService,
+	}
 }
 
 // JobType returns the job type this processor handles
@@ -35,10 +40,95 @@ func (p *NotificationProcessor) Info() ProcessorInfo {
 
 // Process processes notification jobs
 func (p *NotificationProcessor) Process(ctx context.Context, job *Job) error {
-	// Extract notification data
+	// Determine notification type from job payload
+	notificationType, ok := job.Payload["notification_type"].(string)
+	if !ok {
+		return fmt.Errorf("invalid notification_type in job payload")
+	}
+
+	switch notificationType {
+	case "chat":
+		return p.processChatNotification(ctx, job)
+	case "post":
+		return p.processPostNotification(ctx, job)
+	default:
+		return p.processGenericNotification(ctx, job)
+	}
+}
+
+// processChatNotification handles chat notifications
+func (p *NotificationProcessor) processChatNotification(ctx context.Context, job *Job) error {
 	recipientID, ok := job.Payload["recipient_id"].(string)
 	if !ok {
-		return fmt.Errorf("invalid recipient_id in notification job payload")
+		return fmt.Errorf("invalid recipient_id in chat notification job payload")
+	}
+
+	senderName, ok := job.Payload["sender_name"].(string)
+	if !ok {
+		return fmt.Errorf("invalid sender_name in chat notification job payload")
+	}
+
+	message, ok := job.Payload["message"].(string)
+	if !ok {
+		return fmt.Errorf("invalid message in chat notification job payload")
+	}
+
+	chatID, ok := job.Payload["chat_id"].(string)
+	if !ok {
+		return fmt.Errorf("invalid chat_id in chat notification job payload")
+	}
+
+	return p.notificationService.SendChatNotification(ctx, recipientID, senderName, message, chatID)
+}
+
+// processPostNotification handles post notifications
+func (p *NotificationProcessor) processPostNotification(ctx context.Context, job *Job) error {
+	postID, ok := job.Payload["post_id"].(string)
+	if !ok {
+		return fmt.Errorf("invalid post_id in post notification job payload")
+	}
+
+	authorID, ok := job.Payload["author_id"].(string)
+	if !ok {
+		return fmt.Errorf("invalid author_id in post notification job payload")
+	}
+
+	authorName, ok := job.Payload["author_name"].(string)
+	if !ok {
+		return fmt.Errorf("invalid author_name in post notification job payload")
+	}
+
+	latitude, ok := job.Payload["latitude"].(float64)
+	if !ok {
+		return fmt.Errorf("invalid latitude in post notification job payload")
+	}
+
+	longitude, ok := job.Payload["longitude"].(float64)
+	if !ok {
+		return fmt.Errorf("invalid longitude in post notification job payload")
+	}
+
+	return p.notificationService.SendPostNotification(ctx, postID, authorID, authorName, latitude, longitude)
+}
+
+// processGenericNotification handles generic notifications
+func (p *NotificationProcessor) processGenericNotification(ctx context.Context, job *Job) error {
+	// Extract user IDs (can be single user or multiple)
+	var userIDs []string
+
+	if recipientID, ok := job.Payload["recipient_id"].(string); ok {
+		userIDs = []string{recipientID}
+	} else if userIDsInterface, ok := job.Payload["user_ids"].([]interface{}); ok {
+		userIDs = make([]string, len(userIDsInterface))
+		for i, userIDInterface := range userIDsInterface {
+			userID, ok := userIDInterface.(string)
+			if !ok {
+				return fmt.Errorf("invalid user_id at index %d in user_ids array", i)
+			}
+			userIDs[i] = userID
+		}
+	} else {
+		return fmt.Errorf("neither recipient_id nor user_ids found in job payload")
 	}
 
 	title, ok := job.Payload["title"].(string)
@@ -46,20 +136,47 @@ func (p *NotificationProcessor) Process(ctx context.Context, job *Job) error {
 		return fmt.Errorf("invalid title in notification job payload")
 	}
 
-	message, ok := job.Payload["message"].(string)
+	body, ok := job.Payload["body"].(string)
 	if !ok {
-		return fmt.Errorf("invalid message in notification job payload")
+		return fmt.Errorf("invalid body in notification job payload")
 	}
 
-	// TODO: Implement actual notification sending
-	// This could integrate with Firebase, APNs, etc.
-	p.deps.Logger.PrintInfo("Push notification sent", map[string]string{
-		"recipient_id": recipientID,
-		"title":        title,
-		"message":      message,
-	})
+	notificationType, ok := job.Payload["notification_type"].(string)
+	if !ok {
+		return fmt.Errorf("invalid notification_type in notification job payload")
+	}
 
-	return nil
+	// Extract optional fields
+	referenceID, _ := job.Payload["reference_id"].(string)
+
+	// Extract data map
+	var dataMap map[string]string
+	if dataInterface, ok := job.Payload["data"].(map[string]interface{}); ok {
+		dataMap = make(map[string]string)
+		for k, v := range dataInterface {
+			if str, ok := v.(string); ok {
+				dataMap[k] = str
+			}
+		}
+	}
+
+	// Extract custom data
+	var customData map[string]interface{}
+	if customDataInterface, ok := job.Payload["custom_data"].(map[string]interface{}); ok {
+		customData = customDataInterface
+	}
+
+	req := notifications.NotificationRequest{
+		UserIDs:          userIDs,
+		Title:            title,
+		Body:             body,
+		NotificationType: notificationType,
+		ReferenceID:      referenceID,
+		Data:             dataMap,
+		CustomData:       customData,
+	}
+
+	return p.notificationService.SendNotification(ctx, req)
 }
 
 // EmailNotificationProcessor handles email notifications
@@ -210,6 +327,67 @@ func (p *AnalyticsProcessor) Process(ctx context.Context, job *Job) error {
 	p.deps.Logger.PrintInfo("Analytics event processed", map[string]string{
 		"user_id": userID,
 		"event":   event,
+	})
+
+	return nil
+}
+
+// NotificationCleanupProcessor handles cleanup of old notifications
+type NotificationCleanupProcessor struct {
+	deps *deps.Dependencies
+}
+
+// NewNotificationCleanupProcessor creates a new notification cleanup processor
+func NewNotificationCleanupProcessor(deps *deps.Dependencies) *NotificationCleanupProcessor {
+	return &NotificationCleanupProcessor{
+		deps: deps,
+	}
+}
+
+// JobType returns the job type this processor handles
+func (p *NotificationCleanupProcessor) JobType() JobType {
+	return JobTypeNotificationCleanup
+}
+
+// Info returns processor metadata
+func (p *NotificationCleanupProcessor) Info() ProcessorInfo {
+	return ProcessorInfo{
+		Category:    CategorySystem,
+		Description: "Cleans up old notifications and delivery logs",
+		MaxRetries:  3,
+		Timeout:     30 * time.Second,
+	}
+}
+
+// Process processes notification cleanup jobs
+func (p *NotificationCleanupProcessor) Process(ctx context.Context, job *Job) error {
+	// Get cleanup threshold (default: 90 days ago)
+	var days int = 90
+	if daysValue, ok := job.Payload["days"].(float64); ok {
+		days = int(daysValue)
+	}
+
+	cutoffTime := time.Now().AddDate(0, 0, -days)
+
+	p.deps.Logger.PrintInfo("Starting notification cleanup", map[string]string{
+		"cutoff_date": cutoffTime.Format("2006-01-02"),
+		"days_old":    fmt.Sprintf("%d", days),
+	})
+
+	// Cleanup old notifications
+	err := p.deps.Store.CleanupOldNotifications(ctx, cutoffTime)
+	if err != nil {
+		return fmt.Errorf("failed to cleanup old notifications: %w", err)
+	}
+
+	// Cleanup old delivery logs
+	err = p.deps.Store.CleanupOldDeliveryLogs(ctx, cutoffTime)
+	if err != nil {
+		return fmt.Errorf("failed to cleanup old delivery logs: %w", err)
+	}
+
+	p.deps.Logger.PrintInfo("Notification cleanup completed successfully", map[string]string{
+		"cutoff_date": cutoffTime.Format("2006-01-02"),
 	})
 
 	return nil

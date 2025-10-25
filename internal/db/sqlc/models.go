@@ -297,6 +297,31 @@ type MessageStatus struct {
 	CreatedAt time.Time    `json:"createdAt"`
 }
 
+type Notification struct {
+	ID               string             `json:"id"`
+	UserID           string             `json:"userId"`
+	Title            string             `json:"title"`
+	Body             string             `json:"body"`
+	Data             []byte             `json:"data"`
+	NotificationType string             `json:"notificationType"`
+	ReferenceID      pgtype.Text        `json:"referenceId"`
+	IsRead           bool               `json:"isRead"`
+	SentAt           pgtype.Timestamptz `json:"sentAt"`
+	DeliveredAt      pgtype.Timestamptz `json:"deliveredAt"`
+	ReadAt           pgtype.Timestamptz `json:"readAt"`
+	CreatedAt        time.Time          `json:"createdAt"`
+}
+
+type NotificationDeliveryLog struct {
+	ID             string      `json:"id"`
+	NotificationID string      `json:"notificationId"`
+	DeviceToken    string      `json:"deviceToken"`
+	FcmMessageID   pgtype.Text `json:"fcmMessageId"`
+	Status         string      `json:"status"`
+	ErrorMessage   pgtype.Text `json:"errorMessage"`
+	CreatedAt      time.Time   `json:"createdAt"`
+}
+
 type Post struct {
 	ID            string             `json:"id"`
 	AuthorID      string             `json:"authorId"`
@@ -357,4 +382,18 @@ type User struct {
 	UpdatedAt             time.Time            `json:"updatedAt"`
 	Location              types.GeographyBytes `json:"location"`
 	LocationEnabled       bool                 `json:"locationEnabled"`
+}
+
+type UserDevice struct {
+	ID          string      `json:"id"`
+	UserID      string      `json:"userId"`
+	DeviceToken string      `json:"deviceToken"`
+	DeviceType  string      `json:"deviceType"`
+	DeviceName  pgtype.Text `json:"deviceName"`
+	AppVersion  pgtype.Text `json:"appVersion"`
+	OsVersion   pgtype.Text `json:"osVersion"`
+	IsActive    bool        `json:"isActive"`
+	LastUsedAt  time.Time   `json:"lastUsedAt"`
+	CreatedAt   time.Time   `json:"createdAt"`
+	UpdatedAt   time.Time   `json:"updatedAt"`
 }

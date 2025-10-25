@@ -44,6 +44,15 @@ type Config struct {
 	// News API
 	NewsApiURL string `env:"NEWS_API_URL"`
 	NewsApiKey string `env:"NEWS_API_KEY"`
+
+	// Firebase Cloud Messaging (FCM)
+	FCMProjectID             string `env:"FCM_PROJECT_ID"`          // Firebase project ID
+	FCMPrivateKeyID          string `env:"FCM_PRIVATE_KEY_ID"`      // Private key ID from service account
+	FCMPrivateKey            string `env:"FCM_PRIVATE_KEY"`         // Private key from service account (PEM format)
+	FCMClientEmail           string `env:"FCM_CLIENT_EMAIL"`        // Client email from service account
+	FCMClientID              string `env:"FCM_CLIENT_ID"`           // Client ID from service account
+	FCMTokenURI              string `env:"FCM_TOKEN_URI"`           // Token URI (usually https://oauth2.googleapis.com/token)
+	FCMServiceAccountKeyFile string `env:"FCM_SERVICE_ACCOUNT_KEY"` // Path to service account JSON file (alternative to individual fields)
 }
 
 func LoadConfig() Config {
@@ -84,6 +93,14 @@ func LoadConfig() Config {
 		// News API configs
 		NewsApiURL: getEnv("NEWS_API_URL", "https://newsdata.io/api/1/latest"),
 		NewsApiKey: getEnv("NEWS_API_KEY", ""),
+		// FCM configs
+		FCMProjectID:             getEnv("FCM_PROJECT_ID", ""),                                              // TODO: Set your Firebase project ID
+		FCMPrivateKeyID:          getEnv("FCM_PRIVATE_KEY_ID", ""),                                          // TODO: Set from Firebase service account
+		FCMPrivateKey:            getEnv("FCM_PRIVATE_KEY", ""),                                             // TODO: Set from Firebase service account (PEM format)
+		FCMClientEmail:           getEnv("FCM_CLIENT_EMAIL", ""),                                            // TODO: Set from Firebase service account
+		FCMClientID:              getEnv("FCM_CLIENT_ID", ""),                                               // TODO: Set from Firebase service account
+		FCMTokenURI:              getEnv("FCM_TOKEN_URI", "https://oauth2.googleapis.com/token"),            // Default OAuth2 token URI
+		FCMServiceAccountKeyFile: getEnv("FCM_SERVICE_ACCOUNT_KEY", "config/firebase-service-account.json"), // TODO: Path to Firebase service account JSON file
 	}
 
 }

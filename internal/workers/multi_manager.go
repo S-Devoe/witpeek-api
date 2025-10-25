@@ -123,13 +123,20 @@ func NewDefaultMultiWorkerManager(deps *deps.Dependencies) *MultiWorkerManager {
 	commentsManager := NewCommentsWorkerManager(deps)
 	multiManager.RegisterWorkerManager("comments", commentsManager)
 
+	// Register notifications worker manager (if FCM service is available)
+	if deps.FCMService != nil {
+		notificationsManager := NewNotificationsWorkerManager(deps)
+		multiManager.RegisterWorkerManager("notifications", notificationsManager)
+	}
+
 	// Register users worker manager (if needed in the future)
 	// usersManager := NewUsersWorkerManager(deps)
 	// multiManager.RegisterWorkerManager("users", usersManager)
 
-	// Register general worker manager (if needed in the future)
-	// generalManager := NewGeneralWorkerManager(deps)
-	// multiManager.RegisterWorkerManager("general", generalManager)
+	// Register general worker manager for system jobs like cleanup
+	generalManager := NewGeneralWorkerManager(deps)
+	generalManager.RegisterProcessor(NewNotificationCleanupProcessor(deps))
+	multiManager.RegisterWorkerManager("general", generalManager)
 
 	return multiManager
 }

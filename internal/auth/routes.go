@@ -16,3 +16,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 	authRouter.Post("/verify-login-otp", h.ValidateLoginOtpHandler)
 
 }
+
+func (h *Handler) GuardedAuthRoutes(router fiber.Router) {
+	authRouter := router.Group("/auth")
+	authRouter.Post("/logout", h.LogoutHandler)
+}

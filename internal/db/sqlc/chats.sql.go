@@ -575,7 +575,6 @@ func (q *Queries) GetUserChatHistory(ctx context.Context, arg GetUserChatHistory
 }
 
 const getUserChatsWithLastMessage = `-- name: GetUserChatsWithLastMessage :many
-
 WITH user_chats AS (
     SELECT DISTINCT c.id as chat_id, c.type, c.name, c.image_url, c.created_at, c.updated_at
     FROM chats c
@@ -686,7 +685,6 @@ type GetUserChatsWithLastMessageRow struct {
 	UnreadCount               int32              `json:"unreadCount"`
 }
 
-// Chat List Queries
 func (q *Queries) GetUserChatsWithLastMessage(ctx context.Context, userID string) ([]GetUserChatsWithLastMessageRow, error) {
 	rows, err := q.db.Query(ctx, getUserChatsWithLastMessage, userID)
 	if err != nil {

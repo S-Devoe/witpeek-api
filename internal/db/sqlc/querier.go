@@ -6,6 +6,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -15,6 +16,10 @@ type Querier interface {
 	AddChatParticipant(ctx context.Context, arg AddChatParticipantParams) (ChatParticipant, error)
 	BatchMarkMessagesAsRead(ctx context.Context, arg BatchMarkMessagesAsReadParams) error
 	BulkCreateMessageStatus(ctx context.Context, arg BulkCreateMessageStatusParams) error
+	CleanupInactiveDevices(ctx context.Context, lastUsedAt time.Time) error
+	CleanupOldDeliveryLogs(ctx context.Context, createdAt time.Time) error
+	CleanupOldDevices(ctx context.Context, lastUsedAt time.Time) error
+	CleanupOldNotifications(ctx context.Context, createdAt time.Time) error
 	CommentExists(ctx context.Context, id string) (bool, error)
 	CountChatMessages(ctx context.Context, chatID string) (int64, error)
 	CountChatParticipants(ctx context.Context, chatID string) (int64, error)
@@ -22,16 +27,20 @@ type Querier interface {
 	// Chat Management Queries
 	CreateChat(ctx context.Context, arg CreateChatParams) (Chat, error)
 	CreateComment(ctx context.Context, arg CreateCommentParams) (Comment, error)
+	CreateDeliveryLog(ctx context.Context, arg CreateDeliveryLogParams) (NotificationDeliveryLog, error)
 	// Message Management Queries
 	CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error)
 	// Message Status Queries
 	CreateMessageStatus(ctx context.Context, arg CreateMessageStatusParams) (MessageStatus, error)
+	CreateNotification(ctx context.Context, arg CreateNotificationParams) (Notification, error)
 	// Create a personal chat (use with AddChatParticipant for both users)
 	CreatePersonalChat(ctx context.Context, arg CreatePersonalChatParams) (Chat, error)
 	CreatePost(ctx context.Context, arg CreatePostParams) (CreatePostRow, error)
 	CreatePostMetrics(ctx context.Context, arg CreatePostMetricsParams) (PostMetricsAudit, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (Token, error)
 	CreateUserPartial(ctx context.Context, arg CreateUserPartialParams) (User, error)
+	DeactivateDevice(ctx context.Context, deviceToken string) error
+	DeactivateUserDevices(ctx context.Context, userID string) error
 	DecrementCommentLikeCount(ctx context.Context, id string) error
 	DecrementPostCommentCount(ctx context.Context, id string) error
 	DecrementPostLikeCount(ctx context.Context, id string) error
@@ -39,6 +48,8 @@ type Querier interface {
 	DeleteMessage(ctx context.Context, arg DeleteMessageParams) error
 	DeleteTokenByUserId(ctx context.Context, userID string) error
 	FollowUser(ctx context.Context, arg FollowUserParams) error
+	GetActiveDevicesByUserID(ctx context.Context, userID string) ([]UserDevice, error)
+	GetActiveDevicesByUserIDs(ctx context.Context, dollar_1 []string) ([]UserDevice, error)
 	GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]GetAllPostsRow, error)
 	GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error)
 	GetChatByID(ctx context.Context, id string) (Chat, error)
@@ -54,8 +65,11 @@ type Querier interface {
 	GetChatWithParticipants(ctx context.Context, id string) (GetChatWithParticipantsRow, error)
 	GetChatsByType(ctx context.Context, type_ string) ([]Chat, error)
 	GetCommentsByPostID(ctx context.Context, arg GetCommentsByPostIDParams) ([]GetCommentsByPostIDRow, error)
+	GetDeliveryLogsByNotification(ctx context.Context, notificationID string) ([]NotificationDeliveryLog, error)
+	GetFailedDeviceTokens(ctx context.Context, createdAt time.Time) ([]string, error)
 	// Get all non-text messages (files, images, videos, audio) with cursor pagination
 	GetFileMessages(ctx context.Context, arg GetFileMessagesParams) ([]GetFileMessagesRow, error)
+	GetFollowersByUserID(ctx context.Context, followedID string) ([]string, error)
 	GetLastMessage(ctx context.Context, chatID string) (GetLastMessageRow, error)
 	GetLatestTokenByUserID(ctx context.Context, arg GetLatestTokenByUserIDParams) (Token, error)
 	GetMessageByID(ctx context.Context, id string) (GetMessageByIDRow, error)
@@ -84,13 +98,15 @@ type Querier interface {
 	// Get unread messages for a user in specific chat
 	GetUnreadMessagesByChat(ctx context.Context, arg GetUnreadMessagesByChatParams) ([]GetUnreadMessagesByChatRow, error)
 	GetUnreadMessagesCount(ctx context.Context, arg GetUnreadMessagesCountParams) (int64, error)
+	GetUnreadNotifications(ctx context.Context, arg GetUnreadNotificationsParams) ([]Notification, error)
 	GetUserActiveChats(ctx context.Context, userID string) ([]Chat, error)
 	GetUserByID(ctx context.Context, id string) (User, error)
 	GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg GetUserByIdOrEmailorFullPhoneNumberParams) (GetUserByIdOrEmailorFullPhoneNumberRow, error)
 	GetUserChatHistory(ctx context.Context, arg GetUserChatHistoryParams) ([]GetUserChatHistoryRow, error)
-	// Chat List Queries
 	GetUserChatsWithLastMessage(ctx context.Context, userID string) ([]GetUserChatsWithLastMessageRow, error)
 	GetUserMessageStatus(ctx context.Context, arg GetUserMessageStatusParams) (MessageState, error)
+	GetUserNotifications(ctx context.Context, arg GetUserNotificationsParams) ([]Notification, error)
+	GetUsersWithinRadius(ctx context.Context, arg GetUsersWithinRadiusParams) ([]GetUsersWithinRadiusRow, error)
 	IncrementCommentLikeCount(ctx context.Context, id string) error
 	IncrementPostCommentCount(ctx context.Context, id string) error
 	IncrementPostLikeCount(ctx context.Context, id string) error
@@ -104,8 +120,12 @@ type Querier interface {
 	MarkMessagesAsDeliveredForUser(ctx context.Context, userID string) error
 	// Mark messages as read for a specific user in a chat up to and including a specific message
 	MarkMessagesAsReadUpToMessage(ctx context.Context, arg MarkMessagesAsReadUpToMessageParams) error
+	MarkNotificationDelivered(ctx context.Context, id string) error
+	MarkNotificationRead(ctx context.Context, id string) error
+	MarkNotificationSent(ctx context.Context, id string) error
 	MarkSpecificMessageAsRead(ctx context.Context, arg MarkSpecificMessageAsReadParams) (MessageStatus, error)
 	PostExists(ctx context.Context, id string) (bool, error)
+	RegisterDeviceToken(ctx context.Context, arg RegisterDeviceTokenParams) (UserDevice, error)
 	RemoveChatParticipant(ctx context.Context, arg RemoveChatParticipantParams) (ChatParticipant, error)
 	SearchFilesByName(ctx context.Context, arg SearchFilesByNameParams) ([]SearchFilesByNameRow, error)
 	SearchMessagesByContent(ctx context.Context, arg SearchMessagesByContentParams) ([]SearchMessagesByContentRow, error)
@@ -114,6 +134,8 @@ type Querier interface {
 	UnlikeComment(ctx context.Context, arg UnlikeCommentParams) error
 	UnlikePost(ctx context.Context, arg UnlikePostParams) error
 	UpdateChat(ctx context.Context, arg UpdateChatParams) (Chat, error)
+	UpdateDeliveryStatus(ctx context.Context, arg UpdateDeliveryStatusParams) error
+	UpdateDeviceLastUsed(ctx context.Context, deviceToken string) error
 	UpdateMessage(ctx context.Context, arg UpdateMessageParams) (Message, error)
 	UpdateParticipantRole(ctx context.Context, arg UpdateParticipantRoleParams) (ChatParticipant, error)
 	UpdateUserLocation(ctx context.Context, arg UpdateUserLocationParams) error
