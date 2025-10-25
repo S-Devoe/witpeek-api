@@ -31,6 +31,11 @@ const (
 	// Cleanup intervals
 	InactiveDeviceThreshold = 90 * 24 * time.Hour // 90 days
 	CleanupBatchSize        = 1000                // Process cleanup in batches
+
+	// Performance tuning constants
+	MaxFollowersWarningThreshold = 10000 // Log warning for large follower counts
+	MaxNotificationBatchSize     = 1000  // FCM batch size for large notifications
+	BatchDelayMs                 = 100   // Delay between batches in milliseconds
 )
 
 // NotificationService handles push notifications with Redis caching
@@ -367,18 +372,52 @@ func (ns *NotificationService) SendChatNotification(ctx context.Context, recipie
 
 // SendPostNotification sends post notifications to followers and nearby users
 func (ns *NotificationService) SendPostNotification(ctx context.Context, postID, authorID, authorName string, latitude, longitude float64) error {
-	// Get followers
-	followers, err := ns.deps.Store.GetFollowersByUserID(ctx, authorID)
+	// Get follower count first
+	followerCount, err := ns.deps.Store.GetFollowerCountByUserID(ctx, authorID)
 	if err != nil {
-		return fmt.Errorf("failed to get followers: %w", err)
+		return fmt.Errorf("failed to get follower count: %w", err)
 	}
 
-	followerIDs := make([]string, len(followers))
-	for i, followerID := range followers {
-		followerIDs[i] = followerID
+	var followerIDs []string
+
+	// For large follower counts, process in database-level batches to avoid loading all into memory
+	if followerCount > MaxFollowersWarningThreshold {
+		ns.deps.Logger.PrintInfo("Processing large follower list in database batches", map[string]string{
+			"author_id":      authorID,
+			"follower_count": fmt.Sprintf("%d", followerCount),
+			"batch_size":     fmt.Sprintf("%d", CleanupBatchSize),
+		})
+
+		// Process followers in chunks directly from database
+		for offset := int32(0); offset < int32(followerCount); offset += int32(CleanupBatchSize) {
+			batch, err := ns.deps.Store.GetFollowerIDsByUserIDWithLimit(ctx, db.GetFollowerIDsByUserIDWithLimitParams{
+				FollowedID: authorID,
+				Limit:      int32(CleanupBatchSize),
+				Offset:     offset,
+			})
+			if err != nil {
+				ns.deps.Logger.PrintError(err, map[string]string{
+					"author_id": authorID,
+					"offset":    fmt.Sprintf("%d", offset),
+					"action":    "get_followers_batch",
+				})
+				continue
+			}
+
+			// batch is already []string, just append directly
+			followerIDs = append(followerIDs, batch...)
+		}
+	} else {
+		// For smaller counts, use the simple query
+		followers, err := ns.deps.Store.GetFollowerIDsByUserID(ctx, authorID)
+		if err != nil {
+			return fmt.Errorf("failed to get followers: %w", err)
+		}
+		followerIDs = make([]string, len(followers))
+		copy(followerIDs, followers)
 	}
 
-	// Get nearby users (within 10km)
+	// Get nearby users (within 10km radius)
 	nearbyUsers, err := ns.deps.Store.GetUsersWithinRadius(ctx, db.GetUsersWithinRadiusParams{
 		ID:            authorID,
 		StMakepoint:   longitude,
@@ -403,6 +442,22 @@ func (ns *NotificationService) SendPostNotification(ctx context.Context, postID,
 
 	if len(uniqueUserIDs) == 0 {
 		return nil
+	}
+
+	// For very large user lists, split into batches to avoid overwhelming FCM
+	if len(uniqueUserIDs) > MaxNotificationBatchSize {
+		return ns.sendNotificationInBatches(ctx, NotificationRequest{
+			UserIDs:          uniqueUserIDs,
+			Title:            fmt.Sprintf("%s posted something new", authorName),
+			Body:             "Check out the latest post near you!",
+			NotificationType: "post",
+			ReferenceID:      postID,
+			Data: map[string]string{
+				"post_id":     postID,
+				"author_id":   authorID,
+				"author_name": authorName,
+			},
+		}, MaxNotificationBatchSize)
 	}
 
 	return ns.SendNotification(ctx, NotificationRequest{
@@ -486,6 +541,66 @@ func (ns *NotificationService) DeactivateUserDevices(ctx context.Context, userID
 		"user_id":      userID,
 		"device_count": fmt.Sprintf("%d", len(devices)),
 	})
+
+	return nil
+}
+
+// sendNotificationInBatches sends notifications in smaller batches to handle large user lists
+func (ns *NotificationService) sendNotificationInBatches(ctx context.Context, req NotificationRequest, batchSize int) error {
+	totalUsers := len(req.UserIDs)
+	ns.deps.Logger.PrintInfo("Sending notifications in batches", map[string]string{
+		"total_users": fmt.Sprintf("%d", totalUsers),
+		"batch_size":  fmt.Sprintf("%d", batchSize),
+		"title":       req.Title,
+	})
+
+	var errors []error
+	successCount := 0
+
+	for i := 0; i < totalUsers; i += batchSize {
+		end := i + batchSize
+		if end > totalUsers {
+			end = totalUsers
+		}
+
+		batchReq := NotificationRequest{
+			UserIDs:          req.UserIDs[i:end],
+			Title:            req.Title,
+			Body:             req.Body,
+			NotificationType: req.NotificationType,
+			ReferenceID:      req.ReferenceID,
+			Data:             req.Data,
+			CustomData:       req.CustomData,
+		}
+
+		err := ns.SendNotification(ctx, batchReq)
+		if err != nil {
+			ns.deps.Logger.PrintError(err, map[string]string{
+				"batch_start": fmt.Sprintf("%d", i),
+				"batch_end":   fmt.Sprintf("%d", end),
+				"action":      "send_notification_batch",
+			})
+			errors = append(errors, err)
+		} else {
+			successCount += len(batchReq.UserIDs)
+		}
+
+		// Small delay between batches to avoid rate limiting
+		if end < totalUsers {
+			time.Sleep(time.Duration(BatchDelayMs) * time.Millisecond)
+		}
+	}
+
+	ns.deps.Logger.PrintInfo("Batch notification sending completed", map[string]string{
+		"total_users":    fmt.Sprintf("%d", totalUsers),
+		"success_count":  fmt.Sprintf("%d", successCount),
+		"failed_batches": fmt.Sprintf("%d", len(errors)),
+	})
+
+	// Return the first error if any batches failed
+	if len(errors) > 0 {
+		return fmt.Errorf("failed to send %d out of %d notification batches: %v", len(errors), (totalUsers+batchSize-1)/batchSize, errors[0])
+	}
 
 	return nil
 }

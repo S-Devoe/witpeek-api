@@ -105,8 +105,23 @@ WHERE u.location_enabled = true
   AND ST_DWithin(u.location, ST_SetSRID(ST_MakePoint($2, $3), 4326), $4)
 ORDER BY distance;
 
--- name: GetFollowersByUserID :many
+-- name: GetFollowerIDsByUserID :many
 SELECT f.follower_id as user_id
+FROM follows f
+JOIN users u ON f.follower_id = u.id
+WHERE f.followed_id = $1 
+  AND u.is_suspended = false;
+
+-- name: GetFollowerIDsByUserIDWithLimit :many
+SELECT f.follower_id as user_id
+FROM follows f
+JOIN users u ON f.follower_id = u.id
+WHERE f.followed_id = $1 
+  AND u.is_suspended = false
+LIMIT $2 OFFSET $3;
+
+-- name: GetFollowerCountByUserID :one
+SELECT COUNT(*) as follower_count
 FROM follows f
 JOIN users u ON f.follower_id = u.id
 WHERE f.followed_id = $1 

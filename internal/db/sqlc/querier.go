@@ -69,7 +69,9 @@ type Querier interface {
 	GetFailedDeviceTokens(ctx context.Context, createdAt time.Time) ([]string, error)
 	// Get all non-text messages (files, images, videos, audio) with cursor pagination
 	GetFileMessages(ctx context.Context, arg GetFileMessagesParams) ([]GetFileMessagesRow, error)
-	GetFollowersByUserID(ctx context.Context, followedID string) ([]string, error)
+	GetFollowerCountByUserID(ctx context.Context, followedID string) (int64, error)
+	GetFollowerIDsByUserID(ctx context.Context, followedID string) ([]string, error)
+	GetFollowerIDsByUserIDWithLimit(ctx context.Context, arg GetFollowerIDsByUserIDWithLimitParams) ([]string, error)
 	GetLastMessage(ctx context.Context, chatID string) (GetLastMessageRow, error)
 	GetLatestTokenByUserID(ctx context.Context, arg GetLatestTokenByUserIDParams) (Token, error)
 	GetMessageByID(ctx context.Context, id string) (GetMessageByIDRow, error)

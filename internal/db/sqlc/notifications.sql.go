@@ -293,7 +293,22 @@ func (q *Queries) GetFailedDeviceTokens(ctx context.Context, createdAt time.Time
 	return items, nil
 }
 
-const getFollowersByUserID = `-- name: GetFollowersByUserID :many
+const getFollowerCountByUserID = `-- name: GetFollowerCountByUserID :one
+SELECT COUNT(*) as follower_count
+FROM follows f
+JOIN users u ON f.follower_id = u.id
+WHERE f.followed_id = $1 
+  AND u.is_suspended = false
+`
+
+func (q *Queries) GetFollowerCountByUserID(ctx context.Context, followedID string) (int64, error) {
+	row := q.db.QueryRow(ctx, getFollowerCountByUserID, followedID)
+	var follower_count int64
+	err := row.Scan(&follower_count)
+	return follower_count, err
+}
+
+const getFollowerIDsByUserID = `-- name: GetFollowerIDsByUserID :many
 SELECT f.follower_id as user_id
 FROM follows f
 JOIN users u ON f.follower_id = u.id
@@ -301,8 +316,43 @@ WHERE f.followed_id = $1
   AND u.is_suspended = false
 `
 
-func (q *Queries) GetFollowersByUserID(ctx context.Context, followedID string) ([]string, error) {
-	rows, err := q.db.Query(ctx, getFollowersByUserID, followedID)
+func (q *Queries) GetFollowerIDsByUserID(ctx context.Context, followedID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, getFollowerIDsByUserID, followedID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getFollowerIDsByUserIDWithLimit = `-- name: GetFollowerIDsByUserIDWithLimit :many
+SELECT f.follower_id as user_id
+FROM follows f
+JOIN users u ON f.follower_id = u.id
+WHERE f.followed_id = $1 
+  AND u.is_suspended = false
+LIMIT $2 OFFSET $3
+`
+
+type GetFollowerIDsByUserIDWithLimitParams struct {
+	FollowedID string `json:"followedId"`
+	Limit      int32  `json:"limit"`
+	Offset     int32  `json:"offset"`
+}
+
+func (q *Queries) GetFollowerIDsByUserIDWithLimit(ctx context.Context, arg GetFollowerIDsByUserIDWithLimitParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, getFollowerIDsByUserIDWithLimit, arg.FollowedID, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}
