@@ -6,6 +6,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
 )
 
@@ -19,8 +20,11 @@ import (
 // @Security BearerAuth
 // @Router /notifications/register-device [post]
 func (h *NotificationHandler) RegisterDeviceHandler(ctx *fiber.Ctx) error {
-
 	var req RegisterDeviceRequest
+
+	if err := validations.ReadJSON(ctx, &req); err != nil {
+		return responses.BadRequest(ctx, err)
+	}
 
 	v := validator.New()
 	validateRegisterDeviceRequest(v, &req)

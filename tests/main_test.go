@@ -193,7 +193,7 @@ func createTestUser(t *testing.T) db.User {
 	now := time.Now().UnixNano()
 	uniqueID := (counter * 1000000) + (now % 1000000)
 	suffix := uniqueID % 10000000 // Ensure we get exactly 7 digits
-	phoneNumber := fmt.Sprintf("918%07d", suffix)
+	phoneNumber := fmt.Sprintf("910%07d", suffix)
 
 	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
 		ID:              userId.String(),
@@ -212,7 +212,7 @@ func createTestUserWithIndex(t *testing.T, index int) db.User {
 
 	now := time.Now().Unix()
 	offset := (now % 1000000) * 1000
-	phoneNumber := fmt.Sprintf("919%07d", offset+int64(index)) // Start from a timestamp-based offset
+	phoneNumber := fmt.Sprintf("917%07d", offset+int64(index)) // Start from a timestamp-based offset
 
 	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
 		ID:              userId.String(),
