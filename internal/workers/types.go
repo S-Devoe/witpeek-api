@@ -44,10 +44,11 @@ const (
 	JobTypeUserAnalytics JobType = "user_analytics"
 
 	// System jobs
-	JobTypeBatch   JobType = "batch"
-	JobTypeCleanup JobType = "cleanup"
-	JobTypeMetrics JobType = "metrics"
-	JobTypeBackup  JobType = "backup"
+	JobTypeBatch               JobType = "batch"
+	JobTypeCleanup             JobType = "cleanup"
+	JobTypeNotificationCleanup JobType = "notification_cleanup"
+	JobTypeMetrics             JobType = "metrics"
+	JobTypeBackup              JobType = "backup"
 
 	// Media processing
 	JobTypeImageResize    JobType = "image_resize"
@@ -174,6 +175,18 @@ func GeneralWorkerConfig() *Config {
 	return config
 }
 
+// NotificationsWorkerConfig returns configuration for notifications worker
+func NotificationsWorkerConfig() *Config {
+	config := DefaultConfig()
+	config.RedisStreamName = redisx.StreamNameNotifications
+	config.ConsumerGroup = redisx.ConsumerGroupNotifications
+	config.ConsumerName = redisx.ConsumerNameNotifications
+	config.BatchSize = 50   // Higher throughput for notifications
+	config.WorkerCount = 4  // More workers for parallel processing
+	config.QueueSize = 1000 // Larger queue for notification bursts
+	return config
+}
+
 // NotificationJob represents notification-specific job data
 type NotificationJob struct {
 	RecipientID   string                 `json:"recipient_id"`
@@ -248,4 +261,9 @@ func NewUsersWorkerManager(dependencies *deps.Dependencies) *WorkerManager {
 // NewGeneralWorkerManager creates a worker manager for general events
 func NewGeneralWorkerManager(dependencies *deps.Dependencies) *WorkerManager {
 	return NewWorkerManager(dependencies, GeneralWorkerConfig())
+}
+
+// NewNotificationsWorkerManager creates a worker manager for notification events
+func NewNotificationsWorkerManager(dependencies *deps.Dependencies) *WorkerManager {
+	return NewWorkerManager(dependencies, NotificationsWorkerConfig())
 }

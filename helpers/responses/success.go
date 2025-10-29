@@ -33,3 +33,7 @@ func DeletedSuccessResponse[T any](c *fiber.Ctx, data T, message ...string) erro
 	}
 	return SendSuccessResponse(c, data, finalMessage, int(fiber.StatusNoContent))
 }
+
+func NoContent(c *fiber.Ctx) error {
+	return SendSuccessResponse(c, any(nil), "no content", int(fiber.StatusNoContent))
+}

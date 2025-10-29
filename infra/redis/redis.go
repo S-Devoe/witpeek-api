@@ -11,22 +11,25 @@ import (
 
 const (
 	// Stream names for different entities
-	StreamNamePosts    = "stream:posts:events"
-	StreamNameComments = "stream:post_comments:events"
-	StreamNameUsers    = "stream:users:events"
-	StreamNameGeneral  = "stream:general:events"
+	StreamNamePosts         = "stream:posts:events"
+	StreamNameComments      = "stream:post_comments:events"
+	StreamNameUsers         = "stream:users:events"
+	StreamNameGeneral       = "stream:general:events"
+	StreamNameNotifications = "stream:notifications:events"
 
 	// Consumer group names
-	ConsumerGroupPosts    = "posts_consumers"
-	ConsumerGroupComments = "comments_consumers"
-	ConsumerGroupUsers    = "users_consumers"
-	ConsumerGroupGeneral  = "general_consumers"
+	ConsumerGroupPosts         = "posts_consumers"
+	ConsumerGroupComments      = "comments_consumers"
+	ConsumerGroupUsers         = "users_consumers"
+	ConsumerGroupGeneral       = "general_consumers"
+	ConsumerGroupNotifications = "notifications_consumers"
 
 	// Consumer names
-	ConsumerNamePosts    = "posts_consumer_1"
-	ConsumerNameComments = "comments_consumer_1"
-	ConsumerNameUsers    = "users_consumer_1"
-	ConsumerNameGeneral  = "general_consumer_1"
+	ConsumerNamePosts         = "posts_consumer_1"
+	ConsumerNameComments      = "comments_consumer_1"
+	ConsumerNameUsers         = "users_consumer_1"
+	ConsumerNameGeneral       = "general_consumer_1"
+	ConsumerNameNotifications = "notifications_consumer_1"
 )
 
 type RedisClient struct {
@@ -63,7 +66,7 @@ func NewRedisClient(cfg config.Config) (*RedisClient, error) {
 		return nil, err
 	}
 
-	log.Println("✅ Redis connected and stream group initialized")
+	log.Println("Redis connected and stream group initialized")
 	return rc, nil
 }
 
@@ -71,10 +74,11 @@ func NewRedisClient(cfg config.Config) (*RedisClient, error) {
 func (r *RedisClient) ensureStreamGroup(ctx context.Context) error {
 	// Create all stream groups for different entities
 	streamConfigs := map[string]string{
-		StreamNamePosts:    ConsumerGroupPosts,
-		StreamNameComments: ConsumerGroupComments,
-		StreamNameUsers:    ConsumerGroupUsers,
-		StreamNameGeneral:  ConsumerGroupGeneral,
+		StreamNamePosts:         ConsumerGroupPosts,
+		StreamNameComments:      ConsumerGroupComments,
+		StreamNameUsers:         ConsumerGroupUsers,
+		StreamNameGeneral:       ConsumerGroupGeneral,
+		StreamNameNotifications: ConsumerGroupNotifications,
 	}
 
 	for streamName, consumerGroup := range streamConfigs {

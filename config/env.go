@@ -44,6 +44,16 @@ type Config struct {
 	// News API
 	NewsApiURL string `env:"NEWS_API_URL"`
 	NewsApiKey string `env:"NEWS_API_KEY"`
+
+	// Firebase Cloud Messaging (FCM)
+	FCMProjectID             string `env:"FCM_PROJECT_ID"`
+	FCMPrivateKeyID          string `env:"FCM_PRIVATE_KEY_ID"`
+	FCMPrivateKey            string `env:"FCM_PRIVATE_KEY"`
+	FCMClientEmail           string `env:"FCM_CLIENT_EMAIL"`
+	FCMClientID              string `env:"FCM_CLIENT_ID"`
+	FCMTokenURI              string `env:"FCM_TOKEN_URI"`
+	FCMServiceAccountKeyFile string `env:"FCM_SERVICE_ACCOUNT_KEY"`
+	FCMAuthUri               string `env:"FCM_AUTH_URI"`
 }
 
 func LoadConfig() Config {
@@ -84,6 +94,15 @@ func LoadConfig() Config {
 		// News API configs
 		NewsApiURL: getEnv("NEWS_API_URL", "https://newsdata.io/api/1/latest"),
 		NewsApiKey: getEnv("NEWS_API_KEY", ""),
+		// FCM configs
+		FCMProjectID:             getEnv("FCM_PROJECT_ID", ""),
+		FCMPrivateKeyID:          getEnv("FCM_PRIVATE_KEY_ID", ""),
+		FCMPrivateKey:            getEnv("FCM_PRIVATE_KEY", ""),
+		FCMClientEmail:           getEnv("FCM_CLIENT_EMAIL", ""),
+		FCMClientID:              getEnv("FCM_CLIENT_ID", ""),
+		FCMTokenURI:              getEnv("FCM_TOKEN_URI", "https://oauth2.googleapis.com/token"),
+		FCMServiceAccountKeyFile: getEnv("FCM_SERVICE_ACCOUNT_KEY", ""),
+		FCMAuthUri:               getEnv("FCM_AUTH_URI", ""),
 	}
 
 }

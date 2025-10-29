@@ -1,16 +1,19 @@
 package comments
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers"
+	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
 	redisx "github.com/witpeek/infra/redis"
 	tokenizer "github.com/witpeek/internal/auth_token"
+	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/middleware"
 )
 
@@ -72,40 +75,55 @@ func (h *CommentHandler) CreateCommentHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, fmt.Errorf("failed to create comment"))
 	}
 
-	// arg := db.CreateCommentParams{
-	// 	ID:       commentID.String(),
-	// 	AuthorID: accessTokenPayload.Sub,
-	// 	Content:  req.Content,
-	// }
+	// Enqueue comment notification for post author
+	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
 
-	// if mediaJSON, err := MarshalMediaData(req.MediaData); err == nil {
-	// 	arg.MediaData = mediaJSON
-	// }
+	// Get commenter info
+	commenter, err := h.Deps.Store.GetUserByID(goCtx, userID)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"user_id": userID,
+			"action":  "get_commenter_for_notification",
+		})
+	} else {
+		// Get post info to find the author
+		post, err := h.Deps.Store.GetPostByID(goCtx, db.GetPostByIDParams{
+			ID:            req.PostID,
+			CurrentUserID: helpers.StringOrNilToPGText(&userID),
+		})
+		if err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"post_id": req.PostID,
+				"action":  "get_post_for_comment_notification",
+			})
+		} else if post.AuthorID != userID { // Don't notify if commenting on own post
+			commenterName := commenter.Name.String
+			if !commenter.Name.Valid {
+				commenterName = "Unknown User"
+			}
 
-	// goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
-	// defer cancel()
+			commentContent := ""
+			if req.Content != nil {
+				commentContent = *req.Content
+			}
 
-	// post, err := h.Deps.Store.CreatePost(goCtx, arg)
-	// if err != nil {
-	// 	return responses.ServerError(ctx, err)
-	// }
-	// mediaData, err := UnmarshalMediaData(post.MediaData)
-	// if err != nil {
-	// 	h.Deps.Logger.PrintError(err, map[string]string{
-	// 		"error":   err.Error(),
-	// 		"message": "error unmarshalling media data",
-	// 	})
-	// }
-
-	// return responses.CreatedResponse(ctx, &CreatePostResponse{
-	// 	ID:           post.ID,
-	// 	AuthorID:     post.AuthorID,
-	// 	Content:      helpers.PGTextToStringOrNil(post.Content),
-	// 	PostType:     post.PostType,
-	// 	LocationCode: post.LocationCode,
-	// 	MediaData:    mediaData,
-	// 	CreatedAt:    post.CreatedAt,
-	// }, "Post created successfully")
+			err = h.NotificationEnqueuer.EnqueueCommentNotification(
+				goCtx,
+				post.AuthorID,
+				commenterName,
+				commentContent,
+				req.PostID,
+			)
+			if err != nil {
+				h.Deps.Logger.PrintError(err, map[string]string{
+					"post_id":    req.PostID,
+					"comment_id": commentID.String(),
+					"action":     "enqueue_comment_notification",
+				})
+			}
+		}
+	}
 
 	return responses.OKResponse(ctx, fiber.Map{
 		"commentId": commentID.String(),

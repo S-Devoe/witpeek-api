@@ -380,7 +380,7 @@ func (p *ViewProcessor) Process(ctx context.Context, job *Job) error {
 		return fmt.Errorf("invalid post ID in job payload")
 	}
 
-	userID, ok := job.Payload["user"].(string)
+	_, ok = job.Payload["user"].(string)
 	if !ok {
 		return fmt.Errorf("invalid user ID in job payload")
 	}
@@ -391,10 +391,10 @@ func (p *ViewProcessor) Process(ctx context.Context, job *Job) error {
 		return fmt.Errorf("failed to increment post views: %w", err)
 	}
 
-	p.deps.Logger.PrintInfo("Post view tracked successfully", map[string]string{
-		"post_id": postID,
-		"user_id": userID,
-	})
+	// p.deps.Logger.PrintInfo("Post view tracked successfully", map[string]string{
+	// 	"post_id": postID,
+	// 	"user_id": userID,
+	// })
 
 	return nil
 }

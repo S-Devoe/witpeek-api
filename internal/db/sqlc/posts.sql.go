@@ -203,6 +203,37 @@ func (q *Queries) DecrementPostLikeCount(ctx context.Context, id string) error {
 	return err
 }
 
+const deletePost = `-- name: DeletePost :exec
+UPDATE posts
+SET deleted_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) DeletePost(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, deletePost, id)
+	return err
+}
+
+const editPost = `-- name: EditPost :exec
+UPDATE posts
+SET content = COALESCE($2, content),
+    media_data = COALESCE($3, media_data),
+    is_edited = true,
+    edited_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+type EditPostParams struct {
+	ID        string      `json:"id"`
+	Content   pgtype.Text `json:"content"`
+	MediaData []byte      `json:"mediaData"`
+}
+
+func (q *Queries) EditPost(ctx context.Context, arg EditPostParams) error {
+	_, err := q.db.Exec(ctx, editPost, arg.ID, arg.Content, arg.MediaData)
+	return err
+}
+
 const getAllPosts = `-- name: GetAllPosts :many
 SELECT
   p.id,

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/witpeek/internal/deps"
+	"github.com/witpeek/internal/notifications"
 )
 
 // MultiWorkerManager manages multiple worker managers for different streams
@@ -111,25 +112,31 @@ func (m *MultiWorkerManager) GetManagerNames() []string {
 	return names
 }
 
-// NewDefaultMultiWorkerManager creates a multi-worker manager with default configurations
 func NewDefaultMultiWorkerManager(deps *deps.Dependencies) *MultiWorkerManager {
 	multiManager := NewMultiWorkerManager(deps)
 
-	// Register posts worker manager
 	postsManager := NewPostsWorkerManager(deps)
 	multiManager.RegisterWorkerManager("posts", postsManager)
 
-	// Register comments worker manager
 	commentsManager := NewCommentsWorkerManager(deps)
 	multiManager.RegisterWorkerManager("comments", commentsManager)
+
+	if deps.FCMService != nil {
+		notificationsManager := NewNotificationsWorkerManager(deps)
+
+		notificationHandler := notifications.NewNotificationHandler(deps)
+		notificationsManager.RegisterProcessor(NewNotificationProcessor(deps, notificationHandler))
+		multiManager.RegisterWorkerManager("notifications", notificationsManager)
+	}
 
 	// Register users worker manager (if needed in the future)
 	// usersManager := NewUsersWorkerManager(deps)
 	// multiManager.RegisterWorkerManager("users", usersManager)
 
-	// Register general worker manager (if needed in the future)
-	// generalManager := NewGeneralWorkerManager(deps)
-	// multiManager.RegisterWorkerManager("general", generalManager)
+	// Register general worker manager for system jobs like cleanup
+	generalManager := NewGeneralWorkerManager(deps)
+	generalManager.RegisterProcessor(NewNotificationCleanupProcessor(deps))
+	multiManager.RegisterWorkerManager("general", generalManager)
 
 	return multiManager
 }

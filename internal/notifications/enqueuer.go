@@ -1,0 +1,194 @@
+package notifications
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/redis/go-redis/v9"
+	"github.com/witpeek/helpers"
+	redisx "github.com/witpeek/infra/redis"
+	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/deps"
+)
+
+const (
+	NotificationJobTypePush = "notification_push"
+)
+
+// NotificationEnqueuer handles enqueuing notification jobs to Redis streams
+type NotificationEnqueuer struct {
+	deps        *deps.Dependencies
+	redisClient *redis.Client
+}
+
+// NotificationJob represents a notification job
+type NotificationJob struct {
+	Type    string                 `json:"type"`
+	Payload map[string]interface{} `json:"payload"`
+}
+
+// NewNotificationEnqueuer creates a new notification enqueuer
+func NewNotificationEnqueuer(deps *deps.Dependencies) *NotificationEnqueuer {
+	return &NotificationEnqueuer{
+		deps:        deps,
+		redisClient: deps.RedisClient.Client,
+	}
+}
+
+// EnqueueChatNotification enqueues a chat notification job
+func (ne *NotificationEnqueuer) EnqueueChatNotification(ctx context.Context, recipientID, senderName, message, chatID string) error {
+	job := &NotificationJob{
+		Type: NotificationJobTypePush,
+		Payload: map[string]interface{}{
+			"notification_type": db.NotificationTypeChat,
+			"recipient_id":      recipientID,
+			"sender_name":       senderName,
+			"message":           message,
+			"chat_id":           chatID,
+		},
+	}
+	return ne.enqueueJob(ctx, job)
+}
+
+// EnqueuePostNotification enqueues a post notification job
+func (ne *NotificationEnqueuer) EnqueuePostNotification(ctx context.Context, postID, authorID, authorName string, latitude, longitude float64) error {
+	job := &NotificationJob{
+		Type: NotificationJobTypePush,
+		Payload: map[string]interface{}{
+			"notification_type": db.NotificationTypePost,
+			"post_id":           postID,
+			"author_id":         authorID,
+			"author_name":       authorName,
+			"latitude":          latitude,
+			"longitude":         longitude,
+		},
+	}
+	return ne.enqueueJob(ctx, job)
+}
+
+// EnqueueGenericNotification enqueues a generic notification job
+func (ne *NotificationEnqueuer) EnqueueGenericNotification(ctx context.Context, userIDs []string, title, body, notificationType, referenceID string, data map[string]string, customData map[string]interface{}) error {
+	job := &NotificationJob{
+		Type: NotificationJobTypePush,
+		Payload: map[string]interface{}{
+			"notification_type": notificationType,
+			"user_ids":          userIDs,
+			"title":             title,
+			"body":              body,
+			"reference_id":      referenceID,
+			"data":              data,
+			"custom_data":       customData,
+		},
+	}
+	return ne.enqueueJob(ctx, job)
+}
+
+// EnqueueSingleUserNotification enqueues a single user notification job
+func (ne *NotificationEnqueuer) EnqueueSingleUserNotification(ctx context.Context, recipientID, title, body, notificationType, referenceID string, data map[string]string, customData map[string]interface{}) error {
+	job := &NotificationJob{
+		Type: NotificationJobTypePush,
+		Payload: map[string]interface{}{
+			"notification_type": notificationType,
+			"recipient_id":      recipientID,
+			"title":             title,
+			"body":              body,
+			"reference_id":      referenceID,
+			"data":              data,
+			"custom_data":       customData,
+		},
+	}
+	return ne.enqueueJob(ctx, job)
+}
+
+// enqueueJob enqueues a job to the notification stream
+func (ne *NotificationEnqueuer) enqueueJob(ctx context.Context, job *NotificationJob) error {
+	// Generate job ID
+	jobID, err := helpers.GenerateULID()
+	if err != nil {
+		return fmt.Errorf("failed to generate job ID: %w", err)
+	}
+
+	// Serialize job payload
+	payloadJSON, err := json.Marshal(job.Payload)
+	if err != nil {
+		return fmt.Errorf("failed to serialize job payload: %w", err)
+	}
+
+	// Prepare Redis stream fields
+	fields := map[string]interface{}{
+		"id":      jobID.String(),
+		"type":    job.Type,
+		"payload": string(payloadJSON),
+	}
+
+	// Add to Redis stream
+	streamName := redisx.StreamNameNotifications
+	_, err = ne.redisClient.XAdd(ctx, &redis.XAddArgs{
+		Stream: streamName,
+		Values: fields,
+	}).Result()
+
+	if err != nil {
+		return fmt.Errorf("failed to add job to stream %s: %w", streamName, err)
+	}
+
+	ne.deps.Logger.PrintInfo("Notification job enqueued", map[string]string{
+		"job_id":      jobID.String(),
+		"job_type":    job.Type,
+		"stream_name": streamName,
+	})
+
+	return nil
+}
+
+// EnqueueFollowNotification enqueues a follow notification
+func (ne *NotificationEnqueuer) EnqueueFollowNotification(ctx context.Context, followedID, followerName string) error {
+	return ne.EnqueueSingleUserNotification(
+		ctx,
+		followedID,
+		"New Follower",
+		fmt.Sprintf("%s started following you", followerName),
+		"follow",
+		"",
+		map[string]string{
+			"follower_name": followerName,
+		},
+		nil,
+	)
+}
+
+// EnqueueLikeNotification enqueues a like notification
+func (ne *NotificationEnqueuer) EnqueueLikeNotification(ctx context.Context, postAuthorID, likerName, postID string) error {
+	return ne.EnqueueSingleUserNotification(
+		ctx,
+		postAuthorID,
+		"Post Liked",
+		fmt.Sprintf("%s liked your post", likerName),
+		"like",
+		postID,
+		map[string]string{
+			"liker_name": likerName,
+			"post_id":    postID,
+		},
+		nil,
+	)
+}
+
+// EnqueueCommentNotification enqueues a comment notification
+func (ne *NotificationEnqueuer) EnqueueCommentNotification(ctx context.Context, postAuthorID, commenterName, comment, postID string) error {
+	return ne.EnqueueSingleUserNotification(
+		ctx,
+		postAuthorID,
+		"New Comment",
+		fmt.Sprintf("%s commented on your post: %s", commenterName, comment),
+		"comment",
+		postID,
+		map[string]string{
+			"commenter_name": commenterName,
+			"post_id":        postID,
+			"comment":        comment,
+		},
+		nil,
+	)
+}

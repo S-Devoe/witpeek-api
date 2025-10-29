@@ -13,6 +13,59 @@ import (
 	"github.com/witpeek/internal/types"
 )
 
+type DeviceType string
+
+const (
+	DeviceTypeIos     DeviceType = "ios"
+	DeviceTypeAndroid DeviceType = "android"
+	DeviceTypeWeb     DeviceType = "web"
+)
+
+func (e *DeviceType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DeviceType(s)
+	case string:
+		*e = DeviceType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DeviceType: %T", src)
+	}
+	return nil
+}
+
+type NullDeviceType struct {
+	DeviceType DeviceType `json:"deviceType"`
+	Valid      bool       `json:"valid"` // Valid is true if DeviceType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDeviceType) Scan(value interface{}) error {
+	if value == nil {
+		ns.DeviceType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DeviceType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDeviceType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DeviceType), nil
+}
+
+func (e DeviceType) Valid() bool {
+	switch e {
+	case DeviceTypeIos,
+		DeviceTypeAndroid,
+		DeviceTypeWeb:
+		return true
+	}
+	return false
+}
+
 type MType string
 
 const (
@@ -118,6 +171,120 @@ func (e MessageState) Valid() bool {
 	case MessageStateSent,
 		MessageStateDelivered,
 		MessageStateRead:
+		return true
+	}
+	return false
+}
+
+type NotificationDeliveryStatus string
+
+const (
+	NotificationDeliveryStatusSent         NotificationDeliveryStatus = "sent"
+	NotificationDeliveryStatusDelivered    NotificationDeliveryStatus = "delivered"
+	NotificationDeliveryStatusFailed       NotificationDeliveryStatus = "failed"
+	NotificationDeliveryStatusInvalidToken NotificationDeliveryStatus = "invalid_token"
+)
+
+func (e *NotificationDeliveryStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = NotificationDeliveryStatus(s)
+	case string:
+		*e = NotificationDeliveryStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for NotificationDeliveryStatus: %T", src)
+	}
+	return nil
+}
+
+type NullNotificationDeliveryStatus struct {
+	NotificationDeliveryStatus NotificationDeliveryStatus `json:"notificationDeliveryStatus"`
+	Valid                      bool                       `json:"valid"` // Valid is true if NotificationDeliveryStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullNotificationDeliveryStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.NotificationDeliveryStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.NotificationDeliveryStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullNotificationDeliveryStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.NotificationDeliveryStatus), nil
+}
+
+func (e NotificationDeliveryStatus) Valid() bool {
+	switch e {
+	case NotificationDeliveryStatusSent,
+		NotificationDeliveryStatusDelivered,
+		NotificationDeliveryStatusFailed,
+		NotificationDeliveryStatusInvalidToken:
+		return true
+	}
+	return false
+}
+
+type NotificationType string
+
+const (
+	NotificationTypeChat    NotificationType = "chat"
+	NotificationTypePost    NotificationType = "post"
+	NotificationTypeFollow  NotificationType = "follow"
+	NotificationTypeLike    NotificationType = "like"
+	NotificationTypeComment NotificationType = "comment"
+	NotificationTypeSystem  NotificationType = "system"
+)
+
+func (e *NotificationType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = NotificationType(s)
+	case string:
+		*e = NotificationType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for NotificationType: %T", src)
+	}
+	return nil
+}
+
+type NullNotificationType struct {
+	NotificationType NotificationType `json:"notificationType"`
+	Valid            bool             `json:"valid"` // Valid is true if NotificationType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullNotificationType) Scan(value interface{}) error {
+	if value == nil {
+		ns.NotificationType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.NotificationType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullNotificationType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.NotificationType), nil
+}
+
+func (e NotificationType) Valid() bool {
+	switch e {
+	case NotificationTypeChat,
+		NotificationTypePost,
+		NotificationTypeFollow,
+		NotificationTypeLike,
+		NotificationTypeComment,
+		NotificationTypeSystem:
 		return true
 	}
 	return false
@@ -297,6 +464,31 @@ type MessageStatus struct {
 	CreatedAt time.Time    `json:"createdAt"`
 }
 
+type Notification struct {
+	ID               string             `json:"id"`
+	UserID           string             `json:"userId"`
+	Title            string             `json:"title"`
+	Body             string             `json:"body"`
+	Data             []byte             `json:"data"`
+	NotificationType NotificationType   `json:"notificationType"`
+	ReferenceID      pgtype.Text        `json:"referenceId"`
+	IsRead           bool               `json:"isRead"`
+	SentAt           pgtype.Timestamptz `json:"sentAt"`
+	DeliveredAt      pgtype.Timestamptz `json:"deliveredAt"`
+	ReadAt           pgtype.Timestamptz `json:"readAt"`
+	CreatedAt        time.Time          `json:"createdAt"`
+}
+
+type NotificationDeliveryLog struct {
+	ID             string                     `json:"id"`
+	NotificationID string                     `json:"notificationId"`
+	DeviceToken    string                     `json:"deviceToken"`
+	FcmMessageID   pgtype.Text                `json:"fcmMessageId"`
+	Status         NotificationDeliveryStatus `json:"status"`
+	ErrorMessage   pgtype.Text                `json:"errorMessage"`
+	CreatedAt      time.Time                  `json:"createdAt"`
+}
+
 type Post struct {
 	ID            string             `json:"id"`
 	AuthorID      string             `json:"authorId"`
@@ -357,4 +549,18 @@ type User struct {
 	UpdatedAt             time.Time            `json:"updatedAt"`
 	Location              types.GeographyBytes `json:"location"`
 	LocationEnabled       bool                 `json:"locationEnabled"`
+}
+
+type UserDevice struct {
+	ID          string      `json:"id"`
+	UserID      string      `json:"userId"`
+	DeviceToken string      `json:"deviceToken"`
+	DeviceType  DeviceType  `json:"deviceType"`
+	DeviceName  pgtype.Text `json:"deviceName"`
+	AppVersion  pgtype.Text `json:"appVersion"`
+	OsVersion   pgtype.Text `json:"osVersion"`
+	IsActive    bool        `json:"isActive"`
+	LastUsedAt  time.Time   `json:"lastUsedAt"`
+	CreatedAt   time.Time   `json:"createdAt"`
+	UpdatedAt   time.Time   `json:"updatedAt"`
 }

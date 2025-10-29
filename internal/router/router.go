@@ -17,6 +17,7 @@ import (
 	"github.com/witpeek/internal/follow"
 	"github.com/witpeek/internal/middleware"
 	"github.com/witpeek/internal/news"
+	"github.com/witpeek/internal/notifications"
 	"github.com/witpeek/internal/posts"
 	"github.com/witpeek/internal/upload"
 	"github.com/witpeek/internal/users"
@@ -44,6 +45,7 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 
 	// Public routes
 	auth.NewHandler(appDeps).RegisterRoutes(api)
+	notifications.NewNotificationHandler(appDeps).RegisterRoutes(api)
 
 	// Auth. Guarded routes
 	guardedRoutes := api.Group("", middleware.AuthMiddleware(appDeps.TokenMaker))
@@ -53,6 +55,7 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	news.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	posts.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	comments.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
+	auth.NewHandler(appDeps).GuardedAuthRoutes(guardedRoutes)
 
 	setupWebSocketRoutes(appDeps)
 

@@ -18,6 +18,11 @@ definitions:
       user:
         $ref: '#/definitions/users.UserResponseWithLocation'
     type: object
+  auth.LogoutResponse:
+    properties:
+      message:
+        type: string
+    type: object
   auth.RequestLoginOtpResponse:
     properties:
       message:
@@ -268,6 +273,16 @@ definitions:
       message:
         type: string
     type: object
+  db.DeviceType:
+    enum:
+    - ios
+    - android
+    - web
+    type: string
+    x-enum-varnames:
+    - DeviceTypeIos
+    - DeviceTypeAndroid
+    - DeviceTypeWeb
   db.MType:
     enum:
     - text
@@ -301,6 +316,38 @@ definitions:
     - UserProfileTypeCivilian
     - UserProfileTypeResponder
   follow.FollowUserResponse:
+    properties:
+      message:
+        type: string
+    type: object
+  notifications.DeleteDeviceTokenResponse:
+    properties:
+      message:
+        type: string
+    type: object
+  notifications.RegisterDeviceRequest:
+    properties:
+      appVersion:
+        type: string
+      deviceName:
+        type: string
+      deviceToken:
+        type: string
+      deviceType:
+        allOf:
+        - $ref: '#/definitions/db.DeviceType'
+        enum:
+        - ios
+        - android
+        - web
+      osVersion:
+        type: string
+      userId:
+        type: string
+    required:
+    - deviceType
+    type: object
+  notifications.RegisterDeviceResponse:
     properties:
       message:
         type: string
@@ -342,6 +389,11 @@ definitions:
         $ref: '#/definitions/posts.MediaDataParams'
       postType:
         $ref: '#/definitions/db.PostLocationType'
+    type: object
+  posts.EditPostResponse:
+    properties:
+      message:
+        type: string
     type: object
   posts.GetAllPostsResponse:
     properties:
@@ -422,6 +474,14 @@ definitions:
         $ref: '#/definitions/db.PostLocationType'
       viewsCount:
         type: integer
+    type: object
+  posts.UpdatePostRequest:
+    properties:
+      content:
+        example: Updated content for my post.
+        type: string
+      mediaData:
+        $ref: '#/definitions/posts.MediaDataParams'
     type: object
   posts.ViewedPostResponse:
     properties:
@@ -593,6 +653,23 @@ info:
   title: Witpeek API
   version: "1.0"
 paths:
+  /auth/logout:
+    post:
+      consumes:
+      - application/json
+      description: Logout user and deactivate all registered devices
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Logout successful
+          schema:
+            $ref: '#/definitions/auth.LogoutResponse'
+      security:
+      - BearerAuth: []
+      summary: User logout
+      tags:
+      - auth
   /auth/register-user:
     post:
       consumes:
@@ -930,6 +1007,53 @@ paths:
       summary: Get News
       tags:
       - news
+  /notifications/deactivate-device/{deviceToken}:
+    delete:
+      consumes:
+      - application/json
+      description: Deactivate a device token (logout, uninstall, etc.)
+      parameters:
+      - description: Device token to deactivate
+        in: path
+        name: deviceToken
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Device deactivated successfully
+          schema:
+            $ref: '#/definitions/notifications.DeleteDeviceTokenResponse'
+      security:
+      - BearerAuth: []
+      summary: Deactivate device token
+      tags:
+      - notifications
+  /notifications/register-device:
+    post:
+      consumes:
+      - application/json
+      description: Register a device token for push notifications
+      parameters:
+      - description: Device registration data
+        in: body
+        name: device
+        required: true
+        schema:
+          $ref: '#/definitions/notifications.RegisterDeviceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Device registered successfully
+          schema:
+            $ref: '#/definitions/notifications.RegisterDeviceResponse'
+      security:
+      - BearerAuth: []
+      summary: Register device token
+      tags:
+      - notifications
   /posts:
     get:
       consumes:
@@ -983,6 +1107,55 @@ paths:
       security:
       - BearerAuth: []
       summary: Create a new post
+      tags:
+      - posts
+  /posts/{postID}:
+    delete:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to delete their own post
+      parameters:
+      - description: ID of the post to delete
+        in: path
+        name: postID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Post deleted successfully
+      security:
+      - BearerAuth: []
+      summary: Delete a post
+      tags:
+      - posts
+    patch:
+      consumes:
+      - application/json
+      description: Allows the logged-in user to update their existing post
+      parameters:
+      - description: ID of the post to update
+        in: path
+        name: postID
+        required: true
+        type: string
+      - description: Post update request
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/posts.UpdatePostRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Post updated successfully
+          schema:
+            $ref: '#/definitions/posts.EditPostResponse'
+      security:
+      - BearerAuth: []
+      summary: Update an existing post
       tags:
       - posts
   /posts/{postId}:

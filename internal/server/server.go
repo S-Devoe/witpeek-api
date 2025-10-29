@@ -14,6 +14,7 @@ import (
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
+	"github.com/witpeek/internal/fcm"
 	"github.com/witpeek/internal/router"
 	"github.com/witpeek/internal/workers"
 
@@ -27,6 +28,7 @@ type Server struct {
 	cancel             context.CancelFunc
 	wg                 sync.WaitGroup
 	multiWorkerManager *workers.MultiWorkerManager
+	cleanupScheduler   *workers.NotificationCleanupScheduler
 }
 
 // Newserver creates a new http server and setup routing
@@ -55,6 +57,22 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		return nil, err
 	}
 
+	// Initialize FCM service
+	fcmService, err := fcm.NewFCMService(config)
+	if err != nil {
+		cancel()
+		logger.PrintError(fmt.Errorf("error initializing FCM service: %w", err), map[string]string{
+			"config": "fcm",
+			"error":  err.Error(),
+		})
+		// Don't return error for FCM - let the app run without push notifications
+		// but log the warning
+		logger.PrintInfo("FCM service disabled - push notifications will not work", map[string]string{
+			"warning": "Check FCM configuration in environment variables",
+		})
+		fcmService = nil
+	}
+
 	server := &deps.Dependencies{
 		Store:       store,
 		App:         app,
@@ -66,6 +84,7 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		RedisClient: redisClient,
 		Ctx:         ctx,
 		Cancel:      cancel,
+		FCMService:  fcmService, // Add FCM service to dependencies
 	}
 
 	// Initialize multi-worker manager for background processing
@@ -78,6 +97,11 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		return nil, err
 	}
 
+	// Start notification cleanup scheduler
+	cleanupScheduler := workers.NewNotificationCleanupScheduler(server)
+	cleanupScheduler.Start()
+	logger.PrintInfo("Notification cleanup scheduler started", nil)
+
 	router.SetUpRoutes(server)
 	responses.InjectLogger(logger)
 
@@ -86,6 +110,7 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		ctx:                ctx,
 		cancel:             cancel,
 		multiWorkerManager: multiWorkerManager,
+		cleanupScheduler:   cleanupScheduler,
 	}, nil
 }
 
@@ -105,6 +130,13 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		} else {
 			log.Println("All worker managers stopped")
 		}
+	}
+
+	// Stop cleanup scheduler
+	if s.cleanupScheduler != nil {
+		log.Println("Stopping notification cleanup scheduler...")
+		s.cleanupScheduler.Stop()
+		log.Println("Notification cleanup scheduler stopped")
 	}
 
 	// Cancel the server context to stop all goroutines

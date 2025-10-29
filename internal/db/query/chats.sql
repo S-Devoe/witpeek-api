@@ -99,9 +99,7 @@ JOIN users u ON cp.user_id = u.id
 WHERE c.id = $1
 GROUP BY c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.created_at, c.updated_at;
 
--- Chat List Queries
 
--- name: GetUserChatsWithLastMessage :many
 -- name: GetUserChatsWithLastMessage :many
 WITH user_chats AS (
     SELECT DISTINCT c.id as chat_id, c.type, c.name, c.image_url, c.created_at, c.updated_at

@@ -12,6 +12,7 @@ import (
 	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/fcm"
 )
 
 type Dependencies struct {
@@ -26,4 +27,5 @@ type Dependencies struct {
 	RedisClient *redisx.RedisClient
 	Ctx         context.Context
 	Cancel      context.CancelFunc
+	FCMService  *fcm.FCMService // Add FCM service
 }
