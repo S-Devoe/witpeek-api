@@ -50,7 +50,9 @@ type Querier interface {
 	DecrementPostLikeCount(ctx context.Context, id string) error
 	DeleteChat(ctx context.Context, id string) error
 	DeleteMessage(ctx context.Context, arg DeleteMessageParams) error
+	DeletePost(ctx context.Context, id string) error
 	DeleteTokenByUserId(ctx context.Context, userID string) error
+	EditPost(ctx context.Context, arg EditPostParams) error
 	FollowUser(ctx context.Context, arg FollowUserParams) error
 	GetActiveDevicesByUserID(ctx context.Context, userID string) ([]UserDevice, error)
 	GetActiveDevicesByUserIDs(ctx context.Context, dollar_1 []string) ([]UserDevice, error)

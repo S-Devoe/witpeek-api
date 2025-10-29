@@ -124,12 +124,12 @@ RETURNING id, notification_id, device_token, fcm_message_id, status, error_messa
 `
 
 type CreateDeliveryLogParams struct {
-	ID             string      `json:"id"`
-	NotificationID string      `json:"notificationId"`
-	DeviceToken    string      `json:"deviceToken"`
-	FcmMessageID   pgtype.Text `json:"fcmMessageId"`
-	Status         string      `json:"status"`
-	ErrorMessage   pgtype.Text `json:"errorMessage"`
+	ID             string                     `json:"id"`
+	NotificationID string                     `json:"notificationId"`
+	DeviceToken    string                     `json:"deviceToken"`
+	FcmMessageID   pgtype.Text                `json:"fcmMessageId"`
+	Status         NotificationDeliveryStatus `json:"status"`
+	ErrorMessage   pgtype.Text                `json:"errorMessage"`
 }
 
 func (q *Queries) CreateDeliveryLog(ctx context.Context, arg CreateDeliveryLogParams) (NotificationDeliveryLog, error) {
@@ -161,13 +161,13 @@ RETURNING id, user_id, title, body, data, notification_type, reference_id, is_re
 `
 
 type CreateNotificationParams struct {
-	ID               string      `json:"id"`
-	UserID           string      `json:"userId"`
-	Title            string      `json:"title"`
-	Body             string      `json:"body"`
-	Data             []byte      `json:"data"`
-	NotificationType string      `json:"notificationType"`
-	ReferenceID      pgtype.Text `json:"referenceId"`
+	ID               string           `json:"id"`
+	UserID           string           `json:"userId"`
+	Title            string           `json:"title"`
+	Body             string           `json:"body"`
+	Data             []byte           `json:"data"`
+	NotificationType NotificationType `json:"notificationType"`
+	ReferenceID      pgtype.Text      `json:"referenceId"`
 }
 
 func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotificationParams) (Notification, error) {
@@ -637,7 +637,7 @@ type RegisterDeviceTokenParams struct {
 	ID          string      `json:"id"`
 	UserID      string      `json:"userId"`
 	DeviceToken string      `json:"deviceToken"`
-	DeviceType  string      `json:"deviceType"`
+	DeviceType  DeviceType  `json:"deviceType"`
 	DeviceName  pgtype.Text `json:"deviceName"`
 	AppVersion  pgtype.Text `json:"appVersion"`
 	OsVersion   pgtype.Text `json:"osVersion"`
@@ -677,9 +677,9 @@ WHERE id = $1
 `
 
 type UpdateDeliveryStatusParams struct {
-	ID           string      `json:"id"`
-	Status       string      `json:"status"`
-	ErrorMessage pgtype.Text `json:"errorMessage"`
+	ID           string                     `json:"id"`
+	Status       NotificationDeliveryStatus `json:"status"`
+	ErrorMessage pgtype.Text                `json:"errorMessage"`
 }
 
 func (q *Queries) UpdateDeliveryStatus(ctx context.Context, arg UpdateDeliveryStatusParams) error {

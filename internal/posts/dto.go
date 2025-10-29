@@ -51,3 +51,7 @@ type ViewedPostResponse struct {
 	PostID  string `json:"postId"`
 	Viewed  bool   `json:"viewed"`
 }
+
+type EditPostResponse struct {
+	Message string `json:"message"`
+}

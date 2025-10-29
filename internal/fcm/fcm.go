@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/witpeek/config"
+	db "github.com/witpeek/internal/db/sqlc"
 )
 
 // FCMService handles Firebase Cloud Messaging operations
@@ -24,7 +25,7 @@ type NotificationPayload struct {
 	Title            string                 `json:"title"`
 	Body             string                 `json:"body"`
 	Data             map[string]string      `json:"data,omitempty"`
-	NotificationType string                 `json:"notification_type"`
+	NotificationType db.NotificationType    `json:"notification_type"`
 	ReferenceID      string                 `json:"reference_id,omitempty"`
 	CustomData       map[string]interface{} `json:"custom_data,omitempty"`
 }
@@ -58,7 +59,7 @@ func NewFCMService(cfg config.Config) (*FCMService, error) {
 			"private_key":                 cfg.FCMPrivateKey,
 			"client_email":                cfg.FCMClientEmail,
 			"client_id":                   cfg.FCMClientID,
-			"auth_uri":                    "https://accounts.google.com/o/oauth2/auth",
+			"auth_uri":                    cfg.FCMAuthUri,
 			"token_uri":                   cfg.FCMTokenURI,
 			"auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
 			"client_x509_cert_url":        fmt.Sprintf("https://www.googleapis.com/robot/v1/metadata/x509/%s", cfg.FCMClientEmail),
@@ -105,7 +106,7 @@ func (f *FCMService) SendToToken(ctx context.Context, token string, payload Noti
 	}
 
 	// Add metadata
-	dataMap["notification_type"] = payload.NotificationType
+	dataMap["notification_type"] = string(payload.NotificationType)
 	if payload.ReferenceID != "" {
 		dataMap["reference_id"] = payload.ReferenceID
 	}
@@ -188,7 +189,7 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 	}
 
 	// Add metadata
-	dataMap["notification_type"] = payload.NotificationType
+	dataMap["notification_type"] = string(payload.NotificationType)
 	if payload.ReferenceID != "" {
 		dataMap["reference_id"] = payload.ReferenceID
 	}

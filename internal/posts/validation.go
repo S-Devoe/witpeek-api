@@ -90,3 +90,36 @@ func validateGetPostByIdParams(v *validator.Validator, postId string) {
 		}
 	}
 }
+
+type UpdatePostRequest struct {
+	Content   *string          `json:"content" example:"Updated content for my post."`
+	MediaData *MediaDataParams `json:"mediaData"`
+}
+
+func validateUpdatePostRequest(v *validator.Validator, post *UpdatePostRequest) {
+	media := post.MediaData
+	hasMedia := media != nil &&
+		strings.TrimSpace(media.FileUrl) != "" &&
+		strings.TrimSpace(media.Name) != "" &&
+		strings.TrimSpace(media.FileType) != "" &&
+		strings.TrimSpace(media.MimeType) != ""
+
+	if hasMedia {
+		v.Check(media.FileUrl != "", "mediaData.fileUrl must be provided")
+		v.Check(media.Name != "", "mediaData.name must be provided")
+		v.Check(media.FileType != "", "mediaData.fileType must be provided")
+		v.Check(media.MimeType != "", "mediaData.mimeType must be provided")
+	}
+
+	if !hasMedia {
+		hasContent := post.Content != nil && helpers.StringToPGText(*post.Content).Valid && strings.TrimSpace(*post.Content) != ""
+		v.Check(hasContent, "content must be provided when media is not present")
+	}
+}
+
+func validateDeletePostRequest(v *validator.Validator, postId string) {
+	_, err := ulid.Parse(postId)
+	if err != nil {
+		v.Check(false, "postId must be a valid ULID")
+	}
+}

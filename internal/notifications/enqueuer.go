@@ -8,7 +8,12 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/witpeek/helpers"
 	redisx "github.com/witpeek/infra/redis"
+	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
+)
+
+const (
+	NotificationJobTypePush = "notification_push"
 )
 
 // NotificationEnqueuer handles enqueuing notification jobs to Redis streams
@@ -34,9 +39,9 @@ func NewNotificationEnqueuer(deps *deps.Dependencies) *NotificationEnqueuer {
 // EnqueueChatNotification enqueues a chat notification job
 func (ne *NotificationEnqueuer) EnqueueChatNotification(ctx context.Context, recipientID, senderName, message, chatID string) error {
 	job := &NotificationJob{
-		Type: "notification_push",
+		Type: NotificationJobTypePush,
 		Payload: map[string]interface{}{
-			"notification_type": "chat",
+			"notification_type": db.NotificationTypeChat,
 			"recipient_id":      recipientID,
 			"sender_name":       senderName,
 			"message":           message,
@@ -49,9 +54,9 @@ func (ne *NotificationEnqueuer) EnqueueChatNotification(ctx context.Context, rec
 // EnqueuePostNotification enqueues a post notification job
 func (ne *NotificationEnqueuer) EnqueuePostNotification(ctx context.Context, postID, authorID, authorName string, latitude, longitude float64) error {
 	job := &NotificationJob{
-		Type: "notification_push",
+		Type: NotificationJobTypePush,
 		Payload: map[string]interface{}{
-			"notification_type": "post",
+			"notification_type": db.NotificationTypePost,
 			"post_id":           postID,
 			"author_id":         authorID,
 			"author_name":       authorName,
@@ -65,7 +70,7 @@ func (ne *NotificationEnqueuer) EnqueuePostNotification(ctx context.Context, pos
 // EnqueueGenericNotification enqueues a generic notification job
 func (ne *NotificationEnqueuer) EnqueueGenericNotification(ctx context.Context, userIDs []string, title, body, notificationType, referenceID string, data map[string]string, customData map[string]interface{}) error {
 	job := &NotificationJob{
-		Type: "notification_push",
+		Type: NotificationJobTypePush,
 		Payload: map[string]interface{}{
 			"notification_type": notificationType,
 			"user_ids":          userIDs,
@@ -82,7 +87,7 @@ func (ne *NotificationEnqueuer) EnqueueGenericNotification(ctx context.Context, 
 // EnqueueSingleUserNotification enqueues a single user notification job
 func (ne *NotificationEnqueuer) EnqueueSingleUserNotification(ctx context.Context, recipientID, title, body, notificationType, referenceID string, data map[string]string, customData map[string]interface{}) error {
 	job := &NotificationJob{
-		Type: "notification_push",
+		Type: NotificationJobTypePush,
 		Payload: map[string]interface{}{
 			"notification_type": notificationType,
 			"recipient_id":      recipientID,

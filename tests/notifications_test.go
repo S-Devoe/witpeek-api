@@ -174,7 +174,7 @@ func TestNotificationService(t *testing.T) {
 		t.Skip("FCM service not available in test environment")
 	}
 
-	notificationService := notifications.NewNotificationService(testDeps, testDeps.FCMService)
+	notificationService := notifications.NewNotificationHandler(testDeps)
 	require.NotNil(t, notificationService)
 
 	t.Run("Register device with service", func(t *testing.T) {
@@ -217,7 +217,7 @@ func TestNotificationService(t *testing.T) {
 			UserIDs:          []string{user.ID},
 			Title:            "Test Service Notification",
 			Body:             "Testing notification service",
-			NotificationType: "system",
+			NotificationType: "post",
 			ReferenceID:      "service_test_123",
 			Data: map[string]string{
 				"test_key": "test_value",
@@ -253,10 +253,17 @@ func TestPostCreationNotifications(t *testing.T) {
 	t.Run("Post creation triggers notification system", func(t *testing.T) {
 		// Create post payload
 		postPayload := map[string]interface{}{
-			"content":    "This is a test post that should trigger notifications!",
-			"latitude":   6.5244, // Lagos coordinates
-			"longitude":  3.3792,
-			"media_urls": []string{},
+			"content":      "This is a test post that should trigger notifications!",
+			"latitude":     6.5244, // Lagos coordinates
+			"longitude":    3.3792,
+			"locationCode": "NG-LA",
+			"postType":     "local",
+			"mediaData": map[string]interface{}{
+				"fileUrl":  "https://cdn.example.com/uploads/sample-video.mp4",
+				"name":     "sample-video.mp4",
+				"fileType": "video",
+				"mimeType": "video/mp4",
+			},
 		}
 
 		jsonData, err := json.Marshal(postPayload)
@@ -418,7 +425,7 @@ func TestWorkerSystemIntegration(t *testing.T) {
 		// Verify the device was created successfully
 		assert.NotEmpty(t, device.DeviceToken)
 		assert.Equal(t, user.ID, device.UserID)
-		assert.Equal(t, "web", device.DeviceType)
+		assert.Equal(t, "web", string(device.DeviceType))
 		assert.True(t, device.IsActive)
 
 		// Check that Redis client is available for worker operations

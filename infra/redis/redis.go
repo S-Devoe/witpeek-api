@@ -66,7 +66,7 @@ func NewRedisClient(cfg config.Config) (*RedisClient, error) {
 		return nil, err
 	}
 
-	log.Println("✅ Redis connected and stream group initialized")
+	log.Println("Redis connected and stream group initialized")
 	return rc, nil
 }
 

@@ -8,10 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/redis/go-redis/v9"
 	"github.com/witpeek/helpers"
 	db "github.com/witpeek/internal/db/sqlc"
-	"github.com/witpeek/internal/deps"
 	"github.com/witpeek/internal/fcm"
 )
 
@@ -38,19 +36,12 @@ const (
 	BatchDelayMs                 = 100   // Delay between batches in milliseconds
 )
 
-// NotificationService handles push notifications with Redis caching
-type NotificationService struct {
-	deps        *deps.Dependencies
-	fcmService  *fcm.FCMService
-	redisClient *redis.Client
-}
-
 // NotificationRequest represents a notification request
 type NotificationRequest struct {
 	UserIDs          []string               `json:"user_ids"`
 	Title            string                 `json:"title"`
 	Body             string                 `json:"body"`
-	NotificationType string                 `json:"notification_type"`
+	NotificationType db.NotificationType    `json:"notification_type"`
 	ReferenceID      string                 `json:"reference_id,omitempty"`
 	Data             map[string]string      `json:"data,omitempty"`
 	CustomData       map[string]interface{} `json:"custom_data,omitempty"`
@@ -58,25 +49,16 @@ type NotificationRequest struct {
 
 // DeviceRegistration represents device registration data
 type DeviceRegistration struct {
-	UserID      string `json:"user_id"`
-	DeviceToken string `json:"device_token"`
-	DeviceType  string `json:"device_type"` // ios, android, web
-	DeviceName  string `json:"device_name"`
-	AppVersion  string `json:"app_version"`
-	OSVersion   string `json:"os_version"`
-}
-
-// NewNotificationService creates a new notification service
-func NewNotificationService(deps *deps.Dependencies, fcmService *fcm.FCMService) *NotificationService {
-	return &NotificationService{
-		deps:        deps,
-		fcmService:  fcmService,
-		redisClient: deps.RedisClient.Client, // Use the underlying Redis client
-	}
+	UserID      string        `json:"user_id"`
+	DeviceToken string        `json:"device_token"`
+	DeviceType  db.DeviceType `json:"device_type"` // ios, android, web
+	DeviceName  string        `json:"device_name"`
+	AppVersion  string        `json:"app_version"`
+	OSVersion   string        `json:"os_version"`
 }
 
 // RegisterDevice registers or updates a device token
-func (ns *NotificationService) RegisterDevice(ctx context.Context, reg DeviceRegistration) error {
+func (h *NotificationHandler) RegisterDevice(ctx context.Context, reg DeviceRegistration) error {
 	// Generate device ID
 	deviceID, err := helpers.GenerateULID()
 	if err != nil {
@@ -84,7 +66,7 @@ func (ns *NotificationService) RegisterDevice(ctx context.Context, reg DeviceReg
 	}
 
 	// Register device in database
-	_, err = ns.deps.Store.RegisterDeviceToken(ctx, db.RegisterDeviceTokenParams{
+	_, err = h.Deps.Store.RegisterDeviceToken(ctx, db.RegisterDeviceTokenParams{
 		ID:          deviceID.String(),
 		UserID:      reg.UserID,
 		DeviceToken: reg.DeviceToken,
@@ -98,18 +80,18 @@ func (ns *NotificationService) RegisterDevice(ctx context.Context, reg DeviceReg
 	}
 
 	// Invalidate user's device tokens cache
-	err = ns.invalidateUserDeviceCache(ctx, reg.UserID)
+	err = h.invalidateUserDeviceCache(ctx, reg.UserID)
 	if err != nil {
-		ns.deps.Logger.PrintError(err, map[string]string{
+		h.Deps.Logger.PrintError(err, map[string]string{
 			"user_id": reg.UserID,
 			"action":  "invalidate_device_cache",
 		})
 	}
 
 	// Update active tokens cache
-	err = ns.updateActiveTokenCache(ctx, reg.DeviceToken)
+	err = h.updateActiveTokenCache(ctx, reg.DeviceToken)
 	if err != nil {
-		ns.deps.Logger.PrintError(err, map[string]string{
+		h.Deps.Logger.PrintError(err, map[string]string{
 			"device_token": reg.DeviceToken,
 			"action":       "update_active_cache",
 		})
@@ -119,24 +101,24 @@ func (ns *NotificationService) RegisterDevice(ctx context.Context, reg DeviceReg
 }
 
 // DeactivateDevice deactivates a device token
-func (ns *NotificationService) DeactivateDevice(ctx context.Context, deviceToken string) error {
+func (h *NotificationHandler) DeactivateDevice(ctx context.Context, deviceToken string) error {
 	// Get device info to find user ID
-	devices, err := ns.getDevicesByToken(ctx, deviceToken)
+	devices, err := h.getDevicesByToken(ctx, deviceToken)
 	if err != nil {
 		return fmt.Errorf("failed to get device info: %w", err)
 	}
 
 	// Deactivate in database
-	err = ns.deps.Store.DeactivateDevice(ctx, deviceToken)
+	err = h.Deps.Store.DeactivateDevice(ctx, deviceToken)
 	if err != nil {
 		return fmt.Errorf("failed to deactivate device: %w", err)
 	}
 
 	// Invalidate caches
 	for _, device := range devices {
-		err = ns.invalidateUserDeviceCache(ctx, device.UserID)
+		err = h.invalidateUserDeviceCache(ctx, device.UserID)
 		if err != nil {
-			ns.deps.Logger.PrintError(err, map[string]string{
+			h.Deps.Logger.PrintError(err, map[string]string{
 				"user_id": device.UserID,
 				"action":  "invalidate_device_cache_on_deactivate",
 			})
@@ -144,9 +126,9 @@ func (ns *NotificationService) DeactivateDevice(ctx context.Context, deviceToken
 	}
 
 	// Remove from active tokens cache
-	err = ns.removeActiveTokenCache(ctx, deviceToken)
+	err = h.removeActiveTokenCache(ctx, deviceToken)
 	if err != nil {
-		ns.deps.Logger.PrintError(err, map[string]string{
+		h.Deps.Logger.PrintError(err, map[string]string{
 			"device_token": deviceToken,
 			"action":       "remove_active_cache",
 		})
@@ -156,7 +138,7 @@ func (ns *NotificationService) DeactivateDevice(ctx context.Context, deviceToken
 }
 
 // SendNotification sends notifications to specified users
-func (ns *NotificationService) SendNotification(ctx context.Context, req NotificationRequest) error {
+func (h *NotificationHandler) SendNotification(ctx context.Context, req NotificationRequest) error {
 	if len(req.UserIDs) == 0 {
 		return fmt.Errorf("no user IDs provided")
 	}
@@ -166,9 +148,9 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 	userTokenMap := make(map[string][]string) // user_id -> tokens
 
 	for _, userID := range req.UserIDs {
-		tokens, err := ns.getUserDeviceTokens(ctx, userID)
+		tokens, err := h.getUserDeviceTokens(ctx, userID)
 		if err != nil {
-			ns.deps.Logger.PrintError(err, map[string]string{
+			h.Deps.Logger.PrintError(err, map[string]string{
 				"user_id": userID,
 				"action":  "get_user_device_tokens",
 			})
@@ -182,7 +164,7 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 	}
 
 	if len(allTokens) == 0 {
-		ns.deps.Logger.PrintInfo("No device tokens found for notification", map[string]string{
+		h.Deps.Logger.PrintInfo("No device tokens found for notification", map[string]string{
 			"user_count": strconv.Itoa(len(req.UserIDs)),
 			"title":      req.Title,
 		})
@@ -204,7 +186,7 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 				dataJSON, _ = json.Marshal(req.CustomData)
 			}
 
-			_, err = ns.deps.Store.CreateNotification(ctx, db.CreateNotificationParams{
+			_, err = h.Deps.Store.CreateNotification(ctx, db.CreateNotificationParams{
 				ID:               notificationID.String(),
 				UserID:           userID,
 				Title:            req.Title,
@@ -214,7 +196,7 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 				ReferenceID:      pgTextFromString(req.ReferenceID),
 			})
 			if err != nil {
-				ns.deps.Logger.PrintError(err, map[string]string{
+				h.Deps.Logger.PrintError(err, map[string]string{
 					"user_id": userID,
 					"action":  "create_notification_record",
 				})
@@ -235,15 +217,15 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 	}
 
 	// Send FCM notifications if service is available
-	if ns.fcmService == nil {
-		ns.deps.Logger.PrintWarn("FCM service not available - notifications saved to database only", map[string]string{
+	if h.Deps.FCMService == nil {
+		h.Deps.Logger.PrintWarn("FCM service not available - notifications saved to database only", map[string]string{
 			"notification_count": strconv.Itoa(len(notificationIDs)),
 			"title":              req.Title,
 		})
 		return nil
 	}
 
-	results, err := ns.fcmService.SendToTokens(ctx, allTokens, fcmPayload)
+	results, err := h.Deps.FCMService.SendToTokens(ctx, allTokens, fcmPayload)
 	if err != nil {
 		return fmt.Errorf("failed to send FCM notifications: %w", err)
 	}
@@ -257,9 +239,9 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 					if userToken == token {
 						if notificationID, exists := notificationIDs[userID]; exists {
 							// Mark notification as sent
-							err = ns.deps.Store.MarkNotificationSent(ctx, notificationID)
+							err = h.Deps.Store.MarkNotificationSent(ctx, notificationID)
 							if err != nil {
-								ns.deps.Logger.PrintError(err, map[string]string{
+								h.Deps.Logger.PrintError(err, map[string]string{
 									"notification_id": notificationID,
 									"action":          "mark_notification_sent",
 								})
@@ -267,7 +249,7 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 
 							// Create delivery log
 							logID, _ := helpers.GenerateULID()
-							_, err = ns.deps.Store.CreateDeliveryLog(ctx, db.CreateDeliveryLogParams{
+							_, err = h.Deps.Store.CreateDeliveryLog(ctx, db.CreateDeliveryLogParams{
 								ID:             logID.String(),
 								NotificationID: notificationID,
 								DeviceToken:    token,
@@ -276,7 +258,7 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 								ErrorMessage:   pgTextFromString(""),
 							})
 							if err != nil {
-								ns.deps.Logger.PrintError(err, map[string]string{
+								h.Deps.Logger.PrintError(err, map[string]string{
 									"notification_id": notificationID,
 									"action":          "create_delivery_log",
 								})
@@ -288,18 +270,18 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 			}
 
 			// Update device last used timestamp
-			err = ns.deps.Store.UpdateDeviceLastUsed(ctx, token)
+			err = h.Deps.Store.UpdateDeviceLastUsed(ctx, token)
 			if err != nil {
-				ns.deps.Logger.PrintError(err, map[string]string{
+				h.Deps.Logger.PrintError(err, map[string]string{
 					"device_token": token,
 					"action":       "update_device_last_used",
 				})
 			}
 
 			// Update active token cache
-			err = ns.updateActiveTokenCache(ctx, token)
+			err = h.updateActiveTokenCache(ctx, token)
 			if err != nil {
-				ns.deps.Logger.PrintError(err, map[string]string{
+				h.Deps.Logger.PrintError(err, map[string]string{
 					"device_token": token,
 					"action":       "update_active_token_cache",
 				})
@@ -312,18 +294,18 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 						if notificationID, exists := notificationIDs[userID]; exists {
 							// Create failed delivery log
 							logID, _ := helpers.GenerateULID()
-							status := "failed"
+							status := db.NotificationDeliveryStatusFailed
 							if isInvalidTokenError(result.ErrorMessage) {
-								status = "invalid_token"
+								status = db.NotificationDeliveryStatusInvalidToken
 								// Deactivate invalid token
 								go func() {
 									ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 									defer cancel()
-									ns.DeactivateDevice(ctx, token)
+									h.DeactivateDevice(ctx, token)
 								}()
 							}
 
-							_, err = ns.deps.Store.CreateDeliveryLog(ctx, db.CreateDeliveryLogParams{
+							_, err = h.Deps.Store.CreateDeliveryLog(ctx, db.CreateDeliveryLogParams{
 								ID:             logID.String(),
 								NotificationID: notificationID,
 								DeviceToken:    token,
@@ -332,7 +314,7 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 								ErrorMessage:   pgTextFromString(result.ErrorMessage),
 							})
 							if err != nil {
-								ns.deps.Logger.PrintError(err, map[string]string{
+								h.Deps.Logger.PrintError(err, map[string]string{
 									"notification_id": notificationID,
 									"action":          "create_failed_delivery_log",
 								})
@@ -345,7 +327,7 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 		}
 	}
 
-	ns.deps.Logger.PrintInfo("Notification batch sent", map[string]string{
+	h.Deps.Logger.PrintInfo("Notification batch sent", map[string]string{
 		"user_count":    strconv.Itoa(len(req.UserIDs)),
 		"token_count":   strconv.Itoa(len(allTokens)),
 		"success_count": strconv.Itoa(countSuccessfulResults(results)),
@@ -356,8 +338,8 @@ func (ns *NotificationService) SendNotification(ctx context.Context, req Notific
 }
 
 // SendChatNotification sends a chat notification to a specific user
-func (ns *NotificationService) SendChatNotification(ctx context.Context, recipientID, senderName, message string, chatID string) error {
-	return ns.SendNotification(ctx, NotificationRequest{
+func (h *NotificationHandler) SendChatNotification(ctx context.Context, recipientID, senderName, message string, chatID string) error {
+	return h.SendNotification(ctx, NotificationRequest{
 		UserIDs:          []string{recipientID},
 		Title:            fmt.Sprintf("New message from %s", senderName),
 		Body:             message,
@@ -371,9 +353,9 @@ func (ns *NotificationService) SendChatNotification(ctx context.Context, recipie
 }
 
 // SendPostNotification sends post notifications to followers and nearby users
-func (ns *NotificationService) SendPostNotification(ctx context.Context, postID, authorID, authorName string, latitude, longitude float64) error {
+func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, authorID, authorName string, latitude, longitude float64) error {
 	// Get follower count first
-	followerCount, err := ns.deps.Store.GetFollowerCountByUserID(ctx, authorID)
+	followerCount, err := h.Deps.Store.GetFollowerCountByUserID(ctx, authorID)
 	if err != nil {
 		return fmt.Errorf("failed to get follower count: %w", err)
 	}
@@ -382,7 +364,7 @@ func (ns *NotificationService) SendPostNotification(ctx context.Context, postID,
 
 	// For large follower counts, process in database-level batches to avoid loading all into memory
 	if followerCount > MaxFollowersWarningThreshold {
-		ns.deps.Logger.PrintInfo("Processing large follower list in database batches", map[string]string{
+		h.Deps.Logger.PrintInfo("Processing large follower list in database batches", map[string]string{
 			"author_id":      authorID,
 			"follower_count": fmt.Sprintf("%d", followerCount),
 			"batch_size":     fmt.Sprintf("%d", CleanupBatchSize),
@@ -390,13 +372,13 @@ func (ns *NotificationService) SendPostNotification(ctx context.Context, postID,
 
 		// Process followers in chunks directly from database
 		for offset := int32(0); offset < int32(followerCount); offset += int32(CleanupBatchSize) {
-			batch, err := ns.deps.Store.GetFollowerIDsByUserIDWithLimit(ctx, db.GetFollowerIDsByUserIDWithLimitParams{
+			batch, err := h.Deps.Store.GetFollowerIDsByUserIDWithLimit(ctx, db.GetFollowerIDsByUserIDWithLimitParams{
 				FollowedID: authorID,
 				Limit:      int32(CleanupBatchSize),
 				Offset:     offset,
 			})
 			if err != nil {
-				ns.deps.Logger.PrintError(err, map[string]string{
+				h.Deps.Logger.PrintError(err, map[string]string{
 					"author_id": authorID,
 					"offset":    fmt.Sprintf("%d", offset),
 					"action":    "get_followers_batch",
@@ -409,7 +391,7 @@ func (ns *NotificationService) SendPostNotification(ctx context.Context, postID,
 		}
 	} else {
 		// For smaller counts, use the simple query
-		followers, err := ns.deps.Store.GetFollowerIDsByUserID(ctx, authorID)
+		followers, err := h.Deps.Store.GetFollowerIDsByUserID(ctx, authorID)
 		if err != nil {
 			return fmt.Errorf("failed to get followers: %w", err)
 		}
@@ -418,14 +400,14 @@ func (ns *NotificationService) SendPostNotification(ctx context.Context, postID,
 	}
 
 	// Get nearby users (within 10km radius)
-	nearbyUsers, err := ns.deps.Store.GetUsersWithinRadius(ctx, db.GetUsersWithinRadiusParams{
+	nearbyUsers, err := h.Deps.Store.GetUsersWithinRadius(ctx, db.GetUsersWithinRadiusParams{
 		ID:            authorID,
 		StMakepoint:   longitude,
 		StMakepoint_2: latitude,
 		StDwithin:     10000, // 10km in meters
 	})
 	if err != nil {
-		ns.deps.Logger.PrintError(err, map[string]string{
+		h.Deps.Logger.PrintError(err, map[string]string{
 			"author_id": authorID,
 			"action":    "get_nearby_users",
 		})
@@ -446,7 +428,7 @@ func (ns *NotificationService) SendPostNotification(ctx context.Context, postID,
 
 	// For very large user lists, split into batches to avoid overwhelming FCM
 	if len(uniqueUserIDs) > MaxNotificationBatchSize {
-		return ns.sendNotificationInBatches(ctx, NotificationRequest{
+		return h.sendNotificationInBatches(ctx, NotificationRequest{
 			UserIDs:          uniqueUserIDs,
 			Title:            fmt.Sprintf("%s posted something new", authorName),
 			Body:             "Check out the latest post near you!",
@@ -460,7 +442,7 @@ func (ns *NotificationService) SendPostNotification(ctx context.Context, postID,
 		}, MaxNotificationBatchSize)
 	}
 
-	return ns.SendNotification(ctx, NotificationRequest{
+	return h.SendNotification(ctx, NotificationRequest{
 		UserIDs:          uniqueUserIDs,
 		Title:            fmt.Sprintf("%s posted something new", authorName),
 		Body:             "Check out the latest post near you!",
@@ -475,23 +457,23 @@ func (ns *NotificationService) SendPostNotification(ctx context.Context, postID,
 }
 
 // CleanupInactiveDevices removes old inactive device tokens
-func (ns *NotificationService) CleanupInactiveDevices(ctx context.Context) error {
+func (h *NotificationHandler) CleanupInactiveDevices(ctx context.Context) error {
 	threshold := time.Now().Add(-InactiveDeviceThreshold)
 
 	// First, mark old devices as inactive
-	err := ns.deps.Store.CleanupOldDevices(ctx, threshold)
+	err := h.Deps.Store.CleanupOldDevices(ctx, threshold)
 	if err != nil {
 		return fmt.Errorf("failed to mark old devices as inactive: %w", err)
 	}
 
 	// Then, delete very old inactive devices
 	deleteThreshold := time.Now().Add(-2 * InactiveDeviceThreshold) // Delete after 180 days
-	err = ns.deps.Store.CleanupInactiveDevices(ctx, deleteThreshold)
+	err = h.Deps.Store.CleanupInactiveDevices(ctx, deleteThreshold)
 	if err != nil {
 		return fmt.Errorf("failed to delete inactive devices: %w", err)
 	}
 
-	ns.deps.Logger.PrintInfo("Device cleanup completed", map[string]string{
+	h.Deps.Logger.PrintInfo("Device cleanup completed", map[string]string{
 		"threshold": threshold.Format(time.RFC3339),
 	})
 
@@ -499,9 +481,9 @@ func (ns *NotificationService) CleanupInactiveDevices(ctx context.Context) error
 }
 
 // DeactivateUserDevices deactivates all devices for a specific user (e.g., on logout)
-func (ns *NotificationService) DeactivateUserDevices(ctx context.Context, userID string) error {
+func (h *NotificationHandler) DeactivateUserDevices(ctx context.Context, userID string) error {
 	// Get all active devices for the user
-	devices, err := ns.getUserDevicesFromDB(ctx, userID)
+	devices, err := h.getUserDevicesFromDB(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("failed to get user devices: %w", err)
 	}
@@ -511,15 +493,15 @@ func (ns *NotificationService) DeactivateUserDevices(ctx context.Context, userID
 	}
 
 	// Deactivate all devices in the database
-	err = ns.deps.Store.DeactivateUserDevices(ctx, userID)
+	err = h.Deps.Store.DeactivateUserDevices(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("failed to deactivate user devices: %w", err)
 	}
 
 	// Invalidate user device cache
-	err = ns.invalidateUserDeviceCache(ctx, userID)
+	err = h.invalidateUserDeviceCache(ctx, userID)
 	if err != nil {
-		ns.deps.Logger.PrintError(err, map[string]string{
+		h.Deps.Logger.PrintError(err, map[string]string{
 			"user_id": userID,
 			"action":  "invalidate_user_device_cache_on_logout",
 		})
@@ -527,9 +509,9 @@ func (ns *NotificationService) DeactivateUserDevices(ctx context.Context, userID
 
 	// Remove all device tokens from active cache
 	for _, device := range devices {
-		err = ns.removeActiveTokenCache(ctx, device.DeviceToken)
+		err = h.removeActiveTokenCache(ctx, device.DeviceToken)
 		if err != nil {
-			ns.deps.Logger.PrintError(err, map[string]string{
+			h.Deps.Logger.PrintError(err, map[string]string{
 				"device_token": device.DeviceToken,
 				"user_id":      userID,
 				"action":       "remove_active_cache_on_logout",
@@ -537,7 +519,7 @@ func (ns *NotificationService) DeactivateUserDevices(ctx context.Context, userID
 		}
 	}
 
-	ns.deps.Logger.PrintInfo("User devices deactivated on logout", map[string]string{
+	h.Deps.Logger.PrintInfo("User devices deactivated on logout", map[string]string{
 		"user_id":      userID,
 		"device_count": fmt.Sprintf("%d", len(devices)),
 	})
@@ -546,9 +528,9 @@ func (ns *NotificationService) DeactivateUserDevices(ctx context.Context, userID
 }
 
 // sendNotificationInBatches sends notifications in smaller batches to handle large user lists
-func (ns *NotificationService) sendNotificationInBatches(ctx context.Context, req NotificationRequest, batchSize int) error {
+func (h *NotificationHandler) sendNotificationInBatches(ctx context.Context, req NotificationRequest, batchSize int) error {
 	totalUsers := len(req.UserIDs)
-	ns.deps.Logger.PrintInfo("Sending notifications in batches", map[string]string{
+	h.Deps.Logger.PrintInfo("Sending notifications in batches", map[string]string{
 		"total_users": fmt.Sprintf("%d", totalUsers),
 		"batch_size":  fmt.Sprintf("%d", batchSize),
 		"title":       req.Title,
@@ -573,9 +555,9 @@ func (ns *NotificationService) sendNotificationInBatches(ctx context.Context, re
 			CustomData:       req.CustomData,
 		}
 
-		err := ns.SendNotification(ctx, batchReq)
+		err := h.SendNotification(ctx, batchReq)
 		if err != nil {
-			ns.deps.Logger.PrintError(err, map[string]string{
+			h.Deps.Logger.PrintError(err, map[string]string{
 				"batch_start": fmt.Sprintf("%d", i),
 				"batch_end":   fmt.Sprintf("%d", end),
 				"action":      "send_notification_batch",
@@ -591,7 +573,7 @@ func (ns *NotificationService) sendNotificationInBatches(ctx context.Context, re
 		}
 	}
 
-	ns.deps.Logger.PrintInfo("Batch notification sending completed", map[string]string{
+	h.Deps.Logger.PrintInfo("Batch notification sending completed", map[string]string{
 		"total_users":    fmt.Sprintf("%d", totalUsers),
 		"success_count":  fmt.Sprintf("%d", successCount),
 		"failed_batches": fmt.Sprintf("%d", len(errors)),
@@ -607,10 +589,10 @@ func (ns *NotificationService) sendNotificationInBatches(ctx context.Context, re
 
 // Helper methods for caching
 
-func (ns *NotificationService) getUserDeviceTokens(ctx context.Context, userID string) ([]string, error) {
+func (h *NotificationHandler) getUserDeviceTokens(ctx context.Context, userID string) ([]string, error) {
 	// Try cache first
 	cacheKey := DeviceTokensCachePrefix + userID
-	cached, err := ns.redisClient.Get(ctx, cacheKey).Result()
+	cached, err := h.Deps.RedisClient.Client.Get(ctx, cacheKey).Result()
 	if err == nil {
 		var tokens []string
 		if err := json.Unmarshal([]byte(cached), &tokens); err == nil {
@@ -619,7 +601,7 @@ func (ns *NotificationService) getUserDeviceTokens(ctx context.Context, userID s
 	}
 
 	// Cache miss, get from database
-	devices, err := ns.deps.Store.GetActiveDevicesByUserID(ctx, userID)
+	devices, err := h.Deps.Store.GetActiveDevicesByUserID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -631,35 +613,35 @@ func (ns *NotificationService) getUserDeviceTokens(ctx context.Context, userID s
 
 	// Cache the result
 	tokensJSON, _ := json.Marshal(tokens)
-	ns.redisClient.SetEx(ctx, cacheKey, tokensJSON, DeviceTokensCacheTTL)
+	h.Deps.RedisClient.Client.SetEx(ctx, cacheKey, tokensJSON, DeviceTokensCacheTTL)
 
 	return tokens, nil
 }
 
-func (ns *NotificationService) invalidateUserDeviceCache(ctx context.Context, userID string) error {
+func (h *NotificationHandler) invalidateUserDeviceCache(ctx context.Context, userID string) error {
 	cacheKey := DeviceTokensCachePrefix + userID
-	return ns.redisClient.Del(ctx, cacheKey).Err()
+	return h.Deps.RedisClient.Client.Del(ctx, cacheKey).Err()
 }
 
-func (ns *NotificationService) updateActiveTokenCache(ctx context.Context, token string) error {
+func (h *NotificationHandler) updateActiveTokenCache(ctx context.Context, token string) error {
 	cacheKey := ActiveTokensCachePrefix + token
 	timestamp := time.Now().Unix()
-	return ns.redisClient.SetEx(ctx, cacheKey, timestamp, ActiveTokensCacheTTL).Err()
+	return h.Deps.RedisClient.Client.SetEx(ctx, cacheKey, timestamp, ActiveTokensCacheTTL).Err()
 }
 
-func (ns *NotificationService) removeActiveTokenCache(ctx context.Context, token string) error {
+func (h *NotificationHandler) removeActiveTokenCache(ctx context.Context, token string) error {
 	cacheKey := ActiveTokensCachePrefix + token
-	return ns.redisClient.Del(ctx, cacheKey).Err()
+	return h.Deps.RedisClient.Client.Del(ctx, cacheKey).Err()
 }
 
-func (ns *NotificationService) getDevicesByToken(ctx context.Context, token string) ([]db.UserDevice, error) {
+func (h *NotificationHandler) getDevicesByToken(ctx context.Context, token string) ([]db.UserDevice, error) {
 	// This is a simplified version - in production you might want to add an index
 	// or modify the query to get device by token
 	return []db.UserDevice{}, nil
 }
 
-func (ns *NotificationService) getUserDevicesFromDB(ctx context.Context, userID string) ([]db.UserDevice, error) {
-	devices, err := ns.deps.Store.GetActiveDevicesByUserID(ctx, userID)
+func (h *NotificationHandler) getUserDevicesFromDB(ctx context.Context, userID string) ([]db.UserDevice, error) {
+	devices, err := h.Deps.Store.GetActiveDevicesByUserID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}

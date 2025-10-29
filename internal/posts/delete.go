@@ -1,0 +1,72 @@
+package posts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/witpeek/helpers/constants"
+	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validator"
+	tokenizer "github.com/witpeek/internal/auth_token"
+	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/middleware"
+)
+
+// @Accept json
+// @Summary Delete a post
+// @Description Allows the logged-in user to delete their own post
+// @Tags posts
+// @Produce json
+// @Param postID path string true "ID of the post to delete"
+// @Success 204 "Post deleted successfully"
+// @Security BearerAuth
+// @Router /posts/{postID} [delete]
+func (h *PostHandler) DeletePostHandler(ctx *fiber.Ctx) error {
+
+	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	loggedInUserID := accessTokenPayload.Sub
+
+	postID := ctx.Params("postID")
+
+	v := validator.New()
+	validateDeletePostRequest(v, postID)
+	if !v.Valid() {
+		return responses.ValidationFailed(ctx, v.Errors)
+	}
+
+	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	found_post, err := h.Deps.Store.GetPostByID(goCtx, db.GetPostByIDParams{
+		ID: postID,
+	})
+
+	if err != nil {
+		if errors.Is(err, db.ErrRecordNotFound) {
+			return responses.NotFound(ctx, "Post not found")
+		}
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": fmt.Sprintf("Error retrieving post %s", postID),
+		})
+		return responses.ServerError(ctx, err)
+	}
+
+	if found_post.AuthorID != loggedInUserID {
+		return responses.ForbiddenRequest(ctx, "you are not authorized to perform this action on this post")
+	}
+
+	err = h.Deps.Store.DeletePost(goCtx, postID)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": fmt.Sprintf("Error deleting post %s", postID),
+		})
+		return responses.ServerError(ctx, err)
+	}
+
+	return responses.NoContent(ctx)
+
+}

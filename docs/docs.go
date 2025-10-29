@@ -15,6 +15,34 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/auth/logout": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Logout user and deactivate all registered devices",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "User logout",
+                "responses": {
+                    "200": {
+                        "description": "Logout successful",
+                        "schema": {
+                            "$ref": "#/definitions/auth.LogoutResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/register-user": {
             "post": {
                 "description": "Creates a new user account with the provided details",
@@ -541,6 +569,82 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/notifications/deactivate-device/{deviceToken}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Deactivate a device token (logout, uninstall, etc.)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Deactivate device token",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Device token to deactivate",
+                        "name": "deviceToken",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Device deactivated successfully",
+                        "schema": {
+                            "$ref": "#/definitions/notifications.DeleteDeviceTokenResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/notifications/register-device": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Register a device token for push notifications",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Register device token",
+                "parameters": [
+                    {
+                        "description": "Device registration data",
+                        "name": "device",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/notifications.RegisterDeviceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Device registered successfully",
+                        "schema": {
+                            "$ref": "#/definitions/notifications.RegisterDeviceResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/posts": {
             "get": {
                 "security": [
@@ -622,6 +726,84 @@ const docTemplate = `{
                         "description": "Post created successfully",
                         "schema": {
                             "$ref": "#/definitions/posts.CreatePostResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/posts/{postID}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Allows the logged-in user to delete their own post",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "posts"
+                ],
+                "summary": "Delete a post",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID of the post to delete",
+                        "name": "postID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Post deleted successfully"
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Allows the logged-in user to update their existing post",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "posts"
+                ],
+                "summary": "Update an existing post",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID of the post to update",
+                        "name": "postID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Post update request",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/posts.UpdatePostRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Post updated successfully",
+                        "schema": {
+                            "$ref": "#/definitions/posts.EditPostResponse"
                         }
                     }
                 }
@@ -1068,6 +1250,14 @@ const docTemplate = `{
                 }
             }
         },
+        "auth.LogoutResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "auth.RequestLoginOtpResponse": {
             "type": "object",
             "properties": {
@@ -1434,6 +1624,19 @@ const docTemplate = `{
                 }
             }
         },
+        "db.DeviceType": {
+            "type": "string",
+            "enum": [
+                "ios",
+                "android",
+                "web"
+            ],
+            "x-enum-varnames": [
+                "DeviceTypeIos",
+                "DeviceTypeAndroid",
+                "DeviceTypeWeb"
+            ]
+        },
         "db.MType": {
             "type": "string",
             "enum": [
@@ -1476,6 +1679,57 @@ const docTemplate = `{
             ]
         },
         "follow.FollowUserResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "notifications.DeleteDeviceTokenResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "notifications.RegisterDeviceRequest": {
+            "type": "object",
+            "required": [
+                "deviceType"
+            ],
+            "properties": {
+                "appVersion": {
+                    "type": "string"
+                },
+                "deviceName": {
+                    "type": "string"
+                },
+                "deviceToken": {
+                    "type": "string"
+                },
+                "deviceType": {
+                    "enum": [
+                        "ios",
+                        "android",
+                        "web"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.DeviceType"
+                        }
+                    ]
+                },
+                "osVersion": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "string"
+                }
+            }
+        },
+        "notifications.RegisterDeviceResponse": {
             "type": "object",
             "properties": {
                 "message": {
@@ -1538,6 +1792,14 @@ const docTemplate = `{
                 },
                 "postType": {
                     "$ref": "#/definitions/db.PostLocationType"
+                }
+            }
+        },
+        "posts.EditPostResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
                 }
             }
         },
@@ -1658,6 +1920,18 @@ const docTemplate = `{
                 },
                 "viewsCount": {
                     "type": "integer"
+                }
+            }
+        },
+        "posts.UpdatePostRequest": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "example": "Updated content for my post."
+                },
+                "mediaData": {
+                    "$ref": "#/definitions/posts.MediaDataParams"
                 }
             }
         },

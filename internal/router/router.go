@@ -45,6 +45,7 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 
 	// Public routes
 	auth.NewHandler(appDeps).RegisterRoutes(api)
+	notifications.NewNotificationHandler(appDeps).RegisterRoutes(api)
 
 	// Auth. Guarded routes
 	guardedRoutes := api.Group("", middleware.AuthMiddleware(appDeps.TokenMaker))
@@ -55,10 +56,6 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	posts.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	comments.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	auth.NewHandler(appDeps).GuardedAuthRoutes(guardedRoutes)
-
-	// Setup notification routes (always available, but FCM functionality may be limited)
-	notificationService := notifications.NewNotificationService(appDeps, appDeps.FCMService)
-	notifications.SetupNotificationRoutes(guardedRoutes, appDeps, notificationService)
 
 	setupWebSocketRoutes(appDeps)
 

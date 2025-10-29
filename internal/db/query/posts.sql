@@ -236,3 +236,16 @@ WHERE id = $1;
 UPDATE comments
 SET likes_count = GREATEST(likes_count - 1, 0)
 WHERE id = $1;
+
+-- name: EditPost :exec
+UPDATE posts
+SET content = COALESCE($2, content),
+    media_data = COALESCE($3, media_data),
+    is_edited = true,
+    edited_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: DeletePost :exec
+UPDATE posts
+SET deleted_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;

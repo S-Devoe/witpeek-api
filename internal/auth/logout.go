@@ -16,13 +16,10 @@ import (
 // @Tags auth
 // @Accept json
 // @Produce json
-// @Success 200 {object} responses.SuccessResponse "Logout successful"
-// @Failure 401 {object} responses.ErrorResponse "Unauthorized"
-// @Failure 500 {object} responses.ErrorResponse "Internal server error"
+// @Success 200 {object} LogoutResponse "Logout successful"
 // @Security BearerAuth
 // @Router /auth/logout [post]
 func (h *Handler) LogoutHandler(ctx *fiber.Ctx) error {
-	// Get user ID from JWT middleware
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
@@ -30,8 +27,8 @@ func (h *Handler) LogoutHandler(ctx *fiber.Ctx) error {
 	defer cancel()
 
 	// Deactivate all devices for this user (if notification service is available)
-	if h.NotificationService != nil {
-		err := h.NotificationService.DeactivateUserDevices(goCtx, userID)
+	if h.NotificationHandler != nil {
+		err := h.NotificationHandler.DeactivateUserDevices(goCtx, userID)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"user_id": userID,
@@ -49,7 +46,7 @@ func (h *Handler) LogoutHandler(ctx *fiber.Ctx) error {
 		})
 	}
 
-	return responses.OKResponse(ctx, map[string]string{
-		"message": "Logout successful",
+	return responses.OKResponse(ctx, LogoutResponse{
+		Message: "Logout successful",
 	})
 }
