@@ -31,7 +31,7 @@ func (h *PostHandler) DeletePostHandler(ctx *fiber.Ctx) error {
 	postID := ctx.Params("postID")
 
 	v := validator.New()
-	validateDeletePostRequest(v, postID)
+	validatePostIdParam(v, postID)
 	if !v.Valid() {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}

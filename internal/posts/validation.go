@@ -117,7 +117,7 @@ func validateUpdatePostRequest(v *validator.Validator, post *UpdatePostRequest) 
 	}
 }
 
-func validateDeletePostRequest(v *validator.Validator, postId string) {
+func validatePostIdParam(v *validator.Validator, postId string) {
 	_, err := ulid.Parse(postId)
 	if err != nil {
 		v.Check(false, "postId must be a valid ULID")

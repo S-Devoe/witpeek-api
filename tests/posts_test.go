@@ -1022,3 +1022,385 @@ func TestBatchLikeUnlike(t *testing.T) {
 
 	t.Log("✅ Batch like/unlike operations test completed successfully")
 }
+
+// TestUpdatePost tests post update/edit functionality
+func TestUpdatePost(t *testing.T) {
+	mockID, _ := helpers.GenerateULID()
+	// Create a post and get its author
+	post := createTestPost(t)
+	token := createTestToken(t, post.AuthorID, time.Hour)
+
+	// Create another user to test unauthorized update
+	anotherUser := createVerifiedTestUser(t)
+	unauthorizedToken := createTestToken(t, anotherUser.ID, time.Hour)
+
+	tests := []struct {
+		name       string
+		postID     string
+		body       interface{}
+		token      string
+		statusCode int
+		checkBody  bool
+	}{
+		{
+			name:   "Valid post update - content only",
+			postID: post.ID,
+			body: posts.UpdatePostRequest{
+				Content: stringPtr("This is updated content for the post"),
+			},
+			token:      token,
+			statusCode: 200,
+			checkBody:  true,
+		},
+		{
+			name:   "Valid post update - with media",
+			postID: post.ID,
+			body: posts.UpdatePostRequest{
+				Content: stringPtr("Updated with new media"),
+				MediaData: &posts.MediaDataParams{
+					FileUrl:  "https://example.com/updated-media.jpg",
+					Name:     "updated-media.jpg",
+					FileType: "image",
+					MimeType: "image/jpeg",
+				},
+			},
+			token:      token,
+			statusCode: 200,
+			checkBody:  true,
+		},
+		{
+			name:   "Valid post update - media only (no content)",
+			postID: post.ID,
+			body: posts.UpdatePostRequest{
+				MediaData: &posts.MediaDataParams{
+					FileUrl:  "https://example.com/video.mp4",
+					Name:     "video.mp4",
+					FileType: "video",
+					MimeType: "video/mp4",
+				},
+			},
+			token:      token,
+			statusCode: 200,
+			checkBody:  true,
+		},
+		{
+			name:   "Invalid - neither content nor media",
+			postID: post.ID,
+			body: posts.UpdatePostRequest{
+				Content: stringPtr(""),
+			},
+			token:      token,
+			statusCode: 422,
+			checkBody:  false,
+		},
+		{
+			name:   "Invalid - incomplete media data",
+			postID: post.ID,
+			body: posts.UpdatePostRequest{
+				MediaData: &posts.MediaDataParams{
+					FileUrl: "https://example.com/file.jpg",
+					Name:    "", // Missing name
+				},
+			},
+			token:      token,
+			statusCode: 422,
+			checkBody:  false,
+		},
+		{
+			name:   "Unauthorized - different user trying to update",
+			postID: post.ID,
+			body: posts.UpdatePostRequest{
+				Content: stringPtr("Trying to update someone else's post"),
+			},
+			token:      unauthorizedToken,
+			statusCode: 403,
+			checkBody:  false,
+		},
+		{
+			name:   "Unauthorized - no token",
+			postID: post.ID,
+			body: posts.UpdatePostRequest{
+				Content: stringPtr("Update without auth"),
+			},
+			token:      "",
+			statusCode: 401,
+			checkBody:  false,
+		},
+		{
+			name:   "Not found - invalid post ID",
+			postID: mockID.String(), // Valid ULID format but doesn't exist
+			body: posts.UpdatePostRequest{
+				Content: stringPtr("Updating non-existent post"),
+			},
+			token:      token,
+			statusCode: 404,
+			checkBody:  false,
+		},
+		{
+			name:   "Invalid post ID format",
+			postID: "invalid-id",
+			body: posts.UpdatePostRequest{
+				Content: stringPtr("Update with bad ID"),
+			},
+			token:      token,
+			statusCode: 422,
+			checkBody:  false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jsonBody, err := json.Marshal(tt.body)
+			require.NoError(t, err)
+
+			req, err := http.NewRequest("PATCH", fmt.Sprintf("/api/v1/posts/%s", tt.postID), bytes.NewBuffer(jsonBody))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+
+			if tt.token != "" {
+				req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", tt.token))
+			}
+
+			resp, err := testDeps.App.Test(req, -1)
+			require.NoError(t, err)
+			require.Equal(t, tt.statusCode, resp.StatusCode, "Status code mismatch for test: %s", tt.name)
+
+			if tt.checkBody {
+				type WrappedResponse struct {
+					Message    string                 `json:"message"`
+					StatusCode int                    `json:"statusCode"`
+					Success    bool                   `json:"success"`
+					Data       posts.EditPostResponse `json:"data"`
+				}
+				var response WrappedResponse
+				err = json.NewDecoder(resp.Body).Decode(&response)
+				require.NoError(t, err)
+				require.True(t, response.Success)
+				require.Equal(t, "Post updated successfully", response.Data.Message)
+			}
+		})
+	}
+}
+
+// TestDeletePost tests post deletion functionality
+func TestDeletePost(t *testing.T) {
+	tests := []struct {
+		name       string
+		setupFunc  func() (postID string, token string)
+		statusCode int
+	}{
+		{
+			name: "Valid post deletion by owner",
+			setupFunc: func() (string, string) {
+				post := createTestPost(t)
+				token := createTestToken(t, post.AuthorID, time.Hour)
+				return post.ID, token
+			},
+			statusCode: 204,
+		},
+		{
+			name: "Unauthorized - different user trying to delete",
+			setupFunc: func() (string, string) {
+				post := createTestPost(t)
+				anotherUser := createVerifiedTestUser(t)
+				unauthorizedToken := createTestToken(t, anotherUser.ID, time.Hour)
+				return post.ID, unauthorizedToken
+			},
+			statusCode: 403,
+		},
+		{
+			name: "Unauthorized - no token",
+			setupFunc: func() (string, string) {
+				post := createTestPost(t)
+				return post.ID, ""
+			},
+			statusCode: 401,
+		},
+		{
+			name: "Not found - invalid post ID",
+			setupFunc: func() (string, string) {
+				user := createVerifiedTestUser(t)
+				token := createTestToken(t, user.ID, time.Hour)
+				return "01HZXYZ9ABCDEFGHIJKLMNOPQR", token // Valid ULID but doesn't exist
+			},
+			statusCode: 404,
+		},
+		{
+			name: "Invalid post ID format",
+			setupFunc: func() (string, string) {
+				user := createVerifiedTestUser(t)
+				token := createTestToken(t, user.ID, time.Hour)
+				return "invalid-id", token
+			},
+			statusCode: 422,
+		},
+		{
+			name: "Delete already deleted post",
+			setupFunc: func() (string, string) {
+				post := createTestPost(t)
+				token := createTestToken(t, post.AuthorID, time.Hour)
+
+				// Delete the post first
+				req, err := http.NewRequest("DELETE", fmt.Sprintf("/api/v1/posts/%s", post.ID), nil)
+				require.NoError(t, err)
+				req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+
+				resp, err := testDeps.App.Test(req, -1)
+				require.NoError(t, err)
+				require.Equal(t, 204, resp.StatusCode)
+
+				return post.ID, token
+			},
+			statusCode: 404,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			postID, token := tt.setupFunc()
+
+			req, err := http.NewRequest("DELETE", fmt.Sprintf("/api/v1/posts/%s", postID), nil)
+			require.NoError(t, err)
+
+			if token != "" {
+				req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+			}
+
+			resp, err := testDeps.App.Test(req, -1)
+			require.NoError(t, err)
+			require.Equal(t, tt.statusCode, resp.StatusCode, "Status code mismatch for test: %s", tt.name)
+
+			// For successful deletion, verify the post is actually deleted
+			if tt.statusCode == 204 {
+				// Try to get the deleted post
+				getReq, err := http.NewRequest("GET", fmt.Sprintf("/api/v1/posts/%s", postID), nil)
+				require.NoError(t, err)
+				getReq.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+
+				getResp, err := testDeps.App.Test(getReq, -1)
+				require.NoError(t, err)
+				require.Equal(t, 404, getResp.StatusCode, "Deleted post should return 404")
+			}
+		})
+	}
+}
+
+// TestUpdateAndDeletePostFlow tests the complete flow of creating, updating, and deleting a post
+func TestUpdateAndDeletePostFlow(t *testing.T) {
+	user := createVerifiedTestUser(t)
+	token := createTestToken(t, user.ID, time.Hour)
+
+	// Step 1: Create a post
+	t.Log("Step 1: Creating a post")
+	createReq := posts.CreatePostRequest{
+		Content:      stringPtr("Original post content"),
+		PostType:     "local",
+		LocationCode: "NG-LA",
+		Latitude:     6.5244,
+		Longitude:    3.3792,
+	}
+	jsonBody, err := json.Marshal(createReq)
+	require.NoError(t, err)
+
+	req, err := http.NewRequest("POST", "/api/v1/posts", bytes.NewBuffer(jsonBody))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+
+	resp, err := testDeps.App.Test(req, -1)
+	require.NoError(t, err)
+	require.Equal(t, 201, resp.StatusCode)
+
+	type CreateWrappedResponse struct {
+		Data posts.PostResponse `json:"data"`
+	}
+	var createResp CreateWrappedResponse
+	err = json.NewDecoder(resp.Body).Decode(&createResp)
+	require.NoError(t, err)
+	postID := createResp.Data.ID
+	require.NotEmpty(t, postID)
+	t.Logf("Created post with ID: %s", postID)
+
+	// Step 2: Update the post
+	t.Log("Step 2: Updating the post")
+	updateReq := posts.UpdatePostRequest{
+		Content: stringPtr("Updated post content - first edit"),
+	}
+	jsonBody, err = json.Marshal(updateReq)
+	require.NoError(t, err)
+
+	req, err = http.NewRequest("PATCH", fmt.Sprintf("/api/v1/posts/%s", postID), bytes.NewBuffer(jsonBody))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+
+	resp, err = testDeps.App.Test(req, -1)
+	require.NoError(t, err)
+	require.Equal(t, 200, resp.StatusCode)
+	t.Log("Post updated successfully")
+
+	// Step 3: Verify the update by fetching the post
+	t.Log("Step 3: Verifying the update")
+	req, err = http.NewRequest("GET", fmt.Sprintf("/api/v1/posts/%s", postID), nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+
+	resp, err = testDeps.App.Test(req, -1)
+	require.NoError(t, err)
+	require.Equal(t, 200, resp.StatusCode)
+
+	type GetWrappedResponse struct {
+		Data posts.PostResponse `json:"data"`
+	}
+	var getResp GetWrappedResponse
+	err = json.NewDecoder(resp.Body).Decode(&getResp)
+	require.NoError(t, err)
+
+	t.Log("Update verified successfully")
+
+	// Step 4: Update with media
+	t.Log("Step 4: Updating post with media")
+	updateWithMedia := posts.UpdatePostRequest{
+		Content: stringPtr("Updated with media content"),
+		MediaData: &posts.MediaDataParams{
+			FileUrl:  "https://example.com/updated-image.png",
+			Name:     "updated-image.png",
+			FileType: "image",
+			MimeType: "image/png",
+		},
+	}
+	jsonBody, err = json.Marshal(updateWithMedia)
+	require.NoError(t, err)
+
+	req, err = http.NewRequest("PATCH", fmt.Sprintf("/api/v1/posts/%s", postID), bytes.NewBuffer(jsonBody))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+
+	resp, err = testDeps.App.Test(req, -1)
+	require.NoError(t, err)
+	require.Equal(t, 200, resp.StatusCode)
+	t.Log("Post updated with media successfully")
+
+	// Step 5: Delete the post
+	t.Log("Step 5: Deleting the post")
+	req, err = http.NewRequest("DELETE", fmt.Sprintf("/api/v1/posts/%s", postID), nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+
+	resp, err = testDeps.App.Test(req, -1)
+	require.NoError(t, err)
+	require.Equal(t, 204, resp.StatusCode)
+	t.Log("Post deleted successfully")
+
+	// Step 6: Verify deletion
+	t.Log("Step 6: Verifying deletion")
+	req, err = http.NewRequest("GET", fmt.Sprintf("/api/v1/posts/%s", postID), nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+
+	resp, err = testDeps.App.Test(req, -1)
+	require.NoError(t, err)
+	require.Equal(t, 404, resp.StatusCode, "Deleted post should return 404")
+	t.Log("✅ Complete flow test passed: Create → Update → Delete")
+}

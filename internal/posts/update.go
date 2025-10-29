@@ -39,6 +39,7 @@ func (h *PostHandler) UpdatePostHandler(ctx *fiber.Ctx) error {
 	}
 
 	v := validator.New()
+	validatePostIdParam(v, postID)
 	validateUpdatePostRequest(v, &req)
 	if !v.Valid() {
 		return responses.ValidationFailed(ctx, v.Errors)
