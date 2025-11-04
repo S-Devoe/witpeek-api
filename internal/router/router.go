@@ -15,6 +15,7 @@ import (
 	"github.com/witpeek/internal/comments"
 	"github.com/witpeek/internal/deps"
 	"github.com/witpeek/internal/follow"
+	"github.com/witpeek/internal/livestream"
 	"github.com/witpeek/internal/middleware"
 	"github.com/witpeek/internal/news"
 	"github.com/witpeek/internal/notifications"
@@ -52,6 +53,7 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	upload.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	users.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	follow.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
+	livestream.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	news.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	posts.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	comments.NewHandler(appDeps).RegisterRoutes(guardedRoutes)

@@ -10,6 +10,7 @@ import (
 	"github.com/witpeek/infra/cloudinary"
 	redisx "github.com/witpeek/infra/redis"
 	twiliosender "github.com/witpeek/infra/twilio"
+	"github.com/witpeek/infra/zegocloud"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/fcm"
@@ -27,5 +28,6 @@ type Dependencies struct {
 	RedisClient *redisx.RedisClient
 	Ctx         context.Context
 	Cancel      context.CancelFunc
-	FCMService  *fcm.FCMService // Add FCM service
+	FCMService  *fcm.FCMService
+	ZegoClient  *zegocloud.ZegoClient
 }

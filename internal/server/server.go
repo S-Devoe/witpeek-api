@@ -11,6 +11,7 @@ import (
 	"github.com/witpeek/infra/cloudinary"
 	redisx "github.com/witpeek/infra/redis"
 	twiliosender "github.com/witpeek/infra/twilio"
+	"github.com/witpeek/infra/zegocloud"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
@@ -84,7 +85,8 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		RedisClient: redisClient,
 		Ctx:         ctx,
 		Cancel:      cancel,
-		FCMService:  fcmService, // Add FCM service to dependencies
+		FCMService:  fcmService,                                                         // Add FCM service to dependencies
+		ZegoClient:  zegocloud.NewZegoClient(config.ZegoAppID, config.ZegoServerSecret), // Initialize ZegoCloud client
 	}
 
 	// Initialize multi-worker manager for background processing

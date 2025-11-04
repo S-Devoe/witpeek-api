@@ -67,6 +67,22 @@ func (ne *NotificationEnqueuer) EnqueuePostNotification(ctx context.Context, pos
 	return ne.enqueueJob(ctx, job)
 }
 
+// EnqueueLiveStreamNotification enqueues a live stream notification job
+func (ne *NotificationEnqueuer) EnqueueLiveStreamNotification(ctx context.Context, streamID, hostID, hostName, title string, latitude, longitude float64) error {
+	job := &NotificationJob{
+		Type: "livestream_notification",
+		Payload: map[string]interface{}{
+			"stream_id": streamID,
+			"host_id":   hostID,
+			"host_name": hostName,
+			"title":     title,
+			"latitude":  latitude,
+			"longitude": longitude,
+		},
+	}
+	return ne.enqueueJob(ctx, job)
+}
+
 // EnqueueGenericNotification enqueues a generic notification job
 func (ne *NotificationEnqueuer) EnqueueGenericNotification(ctx context.Context, userIDs []string, title, body, notificationType, referenceID string, data map[string]string, customData map[string]interface{}) error {
 	job := &NotificationJob{
