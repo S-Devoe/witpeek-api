@@ -42,7 +42,6 @@ func (p *NotificationProcessor) Info() ProcessorInfo {
 }
 
 func (p *NotificationProcessor) Process(ctx context.Context, job *Job) error {
-
 	notificationType, ok := job.Payload["notification_type"].(string)
 
 	if !ok {
