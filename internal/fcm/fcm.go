@@ -251,6 +251,14 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 	if err != nil {
 		return nil, fmt.Errorf("failed to send multicast message: %w", err)
 	}
+	for i, r := range response.Responses {
+		token := tokens[i]
+		if r.Success {
+			log.Printf("✅ Sent to %s, message ID: %s", token, r.MessageID)
+		} else {
+			log.Printf("❌ Failed for %s, error: %v", token, r.Error)
+		}
+	}
 
 	results := make(map[string]*SendResult)
 	for i, result := range response.Responses {
