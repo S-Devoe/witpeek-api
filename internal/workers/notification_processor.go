@@ -3,6 +3,7 @@ package workers
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	db "github.com/witpeek/internal/db/sqlc"
@@ -41,8 +42,11 @@ func (p *NotificationProcessor) Info() ProcessorInfo {
 }
 
 func (p *NotificationProcessor) Process(ctx context.Context, job *Job) error {
-
+	log.Printf("Processing notification job: %+v", job.Payload)
 	notificationType, ok := job.Payload["notification_type"].(string)
+
+	log.Printf("Notification type: %s", notificationType)
+	log.Printf("job ok value: %v", ok)
 	if !ok {
 		return fmt.Errorf("invalid notification_type in job payload")
 	}
