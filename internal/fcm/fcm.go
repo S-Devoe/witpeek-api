@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/messaging"
@@ -52,11 +53,13 @@ func NewFCMService(cfg config.Config) (*FCMService, error) {
 		}, opt)
 	} else if cfg.FCMPrivateKey != "" {
 		// Use individual environment variables to create service account
+		privateKey := strings.ReplaceAll(cfg.FCMPrivateKey, `\n`, "\n")
+
 		serviceAccountKey := map[string]interface{}{
 			"type":                        "service_account",
 			"project_id":                  cfg.FCMProjectID,
 			"private_key_id":              cfg.FCMPrivateKeyID,
-			"private_key":                 cfg.FCMPrivateKey,
+			"private_key":                 privateKey,
 			"client_email":                cfg.FCMClientEmail,
 			"client_id":                   cfg.FCMClientID,
 			"auth_uri":                    cfg.FCMAuthUri,
@@ -74,6 +77,7 @@ func NewFCMService(cfg config.Config) (*FCMService, error) {
 		app, err = firebase.NewApp(ctx, &firebase.Config{
 			ProjectID: cfg.FCMProjectID,
 		}, opt)
+		log.Printf("FCM initialized with individual environment variables %+v", app)
 	} else {
 		return nil, fmt.Errorf("FCM configuration is incomplete. Either set FCM_SERVICE_ACCOUNT_KEY file path or individual FCM environment variables")
 	}
