@@ -3,7 +3,7 @@ package workers
 import (
 	"context"
 	"fmt"
-	"log"
+	"strconv"
 	"time"
 
 	db "github.com/witpeek/internal/db/sqlc"
@@ -43,13 +43,8 @@ func (p *NotificationProcessor) Info() ProcessorInfo {
 
 func (p *NotificationProcessor) Process(ctx context.Context, job *Job) error {
 
-	log.Printf("Processing job type: %v", job)
-	log.Printf("Processing notification job : %+v", job.Payload)
-
 	notificationType, ok := job.Payload["notification_type"].(string)
 
-	log.Printf("Notification type: %s", notificationType)
-	log.Printf("job ok value: %v", ok)
 	if !ok {
 		return fmt.Errorf("invalid notification_type in job payload")
 	}
@@ -106,14 +101,22 @@ func (p *NotificationProcessor) processPostNotification(ctx context.Context, job
 		return fmt.Errorf("invalid author_name in post notification job payload")
 	}
 
-	latitude, ok := job.Payload["latitude"].(float64)
+	latitudeStr, ok := job.Payload["latitude"].(string)
 	if !ok {
-		return fmt.Errorf("invalid latitude in post notification job payload")
+		return fmt.Errorf("invalid latitude in post notification job payload (not string)")
+	}
+	latitude, err := strconv.ParseFloat(latitudeStr, 64)
+	if err != nil {
+		return fmt.Errorf("invalid latitude value: %w", err)
 	}
 
-	longitude, ok := job.Payload["longitude"].(float64)
+	longitudeStr, ok := job.Payload["longitude"].(string)
 	if !ok {
-		return fmt.Errorf("invalid longitude in post notification job payload")
+		return fmt.Errorf("invalid longitude in post notification job payload (not string)")
+	}
+	longitude, err := strconv.ParseFloat(longitudeStr, 64)
+	if err != nil {
+		return fmt.Errorf("invalid longitude value: %w", err)
 	}
 
 	return p.notificationHandler.SendPostNotification(ctx, postID, authorID, authorName, latitude, longitude)
