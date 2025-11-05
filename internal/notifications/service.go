@@ -436,8 +436,8 @@ func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, 
 	if len(uniqueUserIDs) > MaxNotificationBatchSize {
 		return h.sendNotificationInBatches(ctx, NotificationRequest{
 			UserIDs:          uniqueUserIDs,
-			Title:            fmt.Sprintf("%s posted something new", authorName),
-			Body:             "Check out the latest post near you!",
+			Title:            fmt.Sprintf("%s created a post alert", authorName),
+			Body:             "Check out this alert near you!",
 			NotificationType: "post",
 			ReferenceID:      postID,
 			Data: map[string]string{
@@ -451,8 +451,8 @@ func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, 
 	log.Printf("Sending post notification to %d users for postID: %s", len(uniqueUserIDs), postID)
 	return h.SendNotification(ctx, NotificationRequest{
 		UserIDs:          uniqueUserIDs,
-		Title:            fmt.Sprintf("%s posted something new", authorName),
-		Body:             "Check out the latest post near you!",
+		Title:            fmt.Sprintf("%s created a post alert", authorName),
+		Body:             "Check out this alert near you!",
 		NotificationType: "post",
 		ReferenceID:      postID,
 		Data: map[string]string{
