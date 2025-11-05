@@ -120,8 +120,7 @@ func (p *NotificationProcessor) processPostNotification(ctx context.Context, job
 	}
 
 	log.Println("Processing post notification for postID:", postID)
-	p.notificationHandler.SendPostNotification(ctx, postID, authorID, authorName, latitude, longitude)
-	return nil
+	return p.notificationHandler.SendPostNotification(ctx, postID, authorID, authorName, latitude, longitude)
 }
 
 // processGenericNotification handles generic notifications
