@@ -338,7 +338,6 @@ func (w *JobWorker) processJob(ctx context.Context, job *Job) {
 			// Retry with exponential backoff
 			job.ProcessAt = time.Now().Add(time.Duration(job.Retries) * time.Second)
 			log.Printf("Job %s failed, retrying (%d/%d): %v", job.ID, job.Retries, job.MaxRetries, err)
-			log.Printf("failed job payload: %+v", job.Payload)
 		} else {
 			log.Printf("Job %s failed permanently after %d retries: %v", job.ID, job.Retries, err)
 		}

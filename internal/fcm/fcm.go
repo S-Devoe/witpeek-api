@@ -78,7 +78,7 @@ func NewFCMService(cfg config.Config) (*FCMService, error) {
 		app, err = firebase.NewApp(ctx, &firebase.Config{
 			ProjectID: cfg.FCMProjectID,
 		}, opt)
-		log.Printf("FCM initialized with individual environment variables %+v", app)
+
 	} else {
 		return nil, fmt.Errorf("FCM configuration is incomplete. Either set FCM_SERVICE_ACCOUNT_KEY file path or individual FCM environment variables")
 	}
