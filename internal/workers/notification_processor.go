@@ -3,6 +3,7 @@ package workers
 import (
 	"context"
 	"fmt"
+	"log"
 	"strconv"
 	"time"
 
@@ -118,7 +119,9 @@ func (p *NotificationProcessor) processPostNotification(ctx context.Context, job
 		return fmt.Errorf("invalid longitude value: %w", err)
 	}
 
-	return p.notificationHandler.SendPostNotification(ctx, postID, authorID, authorName, latitude, longitude)
+	log.Println("Processing post notification for postID:", postID)
+	p.notificationHandler.SendPostNotification(ctx, postID, authorID, authorName, latitude, longitude)
+	return nil
 }
 
 // processGenericNotification handles generic notifications
