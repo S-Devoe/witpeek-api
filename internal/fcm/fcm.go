@@ -66,6 +66,7 @@ func NewFCMService(cfg config.Config) (*FCMService, error) {
 			"token_uri":                   cfg.FCMTokenURI,
 			"auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
 			"client_x509_cert_url":        fmt.Sprintf("https://www.googleapis.com/robot/v1/metadata/x509/%s", cfg.FCMClientEmail),
+			"universe_domain":             "googleapis.com",
 		}
 
 		jsonKey, err := json.Marshal(serviceAccountKey)
@@ -246,7 +247,7 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 		},
 	}
 
-	response, err := f.client.SendMulticast(ctx, message)
+	response, err := f.client.SendEachForMulticast(ctx, message)
 	if err != nil {
 		return nil, fmt.Errorf("failed to send multicast message: %w", err)
 	}
