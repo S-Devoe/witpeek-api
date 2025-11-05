@@ -42,7 +42,10 @@ func (p *NotificationProcessor) Info() ProcessorInfo {
 }
 
 func (p *NotificationProcessor) Process(ctx context.Context, job *Job) error {
-	log.Printf("Processing notification job: %+v", job.Payload)
+
+	log.Printf("Processing job type: %v", job)
+	log.Printf("Processing notification job : %+v", job.Payload)
+
 	notificationType, ok := job.Payload["notification_type"].(string)
 
 	log.Printf("Notification type: %s", notificationType)
