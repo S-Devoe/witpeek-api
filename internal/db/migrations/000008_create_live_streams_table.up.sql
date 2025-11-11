@@ -9,14 +9,8 @@ CREATE TABLE IF NOT EXISTS live_streams (
     id TEXT PRIMARY KEY,
     host_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     
-    -- ZegoCloud integration
-    stream_id TEXT NOT NULL UNIQUE, -- ZegoCloud stream identifier
-    room_id TEXT NOT NULL, -- ZegoCloud room identifier
-    
-    -- Stream metadata
-    title TEXT NOT NULL,
-    description TEXT,
-    thumbnail_url TEXT,
+    stream_id TEXT NOT NULL UNIQUE, 
+    room_id TEXT NOT NULL,
     
     -- Status and lifecycle
     status live_stream_status NOT NULL DEFAULT 'scheduled',
@@ -25,24 +19,22 @@ CREATE TABLE IF NOT EXISTS live_streams (
     end_time TIMESTAMP,
     
     -- Location data for proximity notifications
-    location_code TEXT NOT NULL, -- e.g., "NG-LA" for Lagos, Nigeria
-    location GEOGRAPHY(POINT, 4326) NOT NULL, -- PostGIS geography column (contains lat/lon)
+    location_code TEXT NOT NULL,
+    location GEOGRAPHY(POINT, 4326) NOT NULL,
     
     -- Stream metrics (denormalized for performance)
     viewer_count INTEGER NOT NULL DEFAULT 0,
     peak_viewer_count INTEGER NOT NULL DEFAULT 0,
     total_views INTEGER NOT NULL DEFAULT 0,
-    like_count INTEGER NOT NULL DEFAULT 0,
     comment_count INTEGER NOT NULL DEFAULT 0,
-    share_count INTEGER NOT NULL DEFAULT 0,
     
     -- Stream settings
     is_public BOOLEAN NOT NULL DEFAULT true,
     allow_comments BOOLEAN NOT NULL DEFAULT true,
     allow_screen_share BOOLEAN NOT NULL DEFAULT false,
-    max_viewers INTEGER, -- NULL means unlimited
-    
-    -- Monetization (for future use)
+    max_viewers INTEGER DEFAULT NULL, -- NULL means unlimited
+
+    -- Monetization (for future use, not yet implemented)
     is_premium BOOLEAN NOT NULL DEFAULT false,
     ticket_price DECIMAL(10, 2),
     
@@ -67,8 +59,7 @@ CREATE INDEX idx_live_streams_location ON live_streams USING GIST(location) WHER
 -- Composite index for active stream queries
 CREATE INDEX idx_live_streams_active ON live_streams(host_id, status, created_at DESC) WHERE deleted_at IS NULL;
 
--- Create live stream viewers table (lightweight - for analytics and paid streams only)
--- Note: Real-time viewer tracking is handled by ZegoCloud
+-- Create live stream viewers table (lightweight - for analytics)
 -- This table stores historical data for analytics and engagement tracking
 CREATE TABLE IF NOT EXISTS live_stream_viewers (
     id TEXT PRIMARY KEY,
@@ -100,7 +91,7 @@ CREATE INDEX idx_live_stream_viewers_stream_user ON live_stream_viewers(stream_i
 -- 1. Replay viewing
 -- 2. Moderation and compliance
 -- 3. Engagement analytics
--- Note: Real-time chat transmission is handled by ZegoCloud
+-- Note: Real-time chat transmission is handled by GetStream or a similar service
 CREATE TABLE IF NOT EXISTS live_stream_comments (
     id TEXT PRIMARY KEY,
     stream_id TEXT NOT NULL REFERENCES live_streams(id) ON DELETE CASCADE,
@@ -119,18 +110,6 @@ CREATE TABLE IF NOT EXISTS live_stream_comments (
 CREATE INDEX idx_live_stream_comments_stream_id ON live_stream_comments(stream_id, created_at DESC) WHERE is_deleted = false;
 CREATE INDEX idx_live_stream_comments_user_id ON live_stream_comments(user_id);
 
--- Create live stream likes table
--- Likes are application-level social features (similar to post likes)
--- These are not part of ZegoCloud's core streaming functionality
-CREATE TABLE IF NOT EXISTS live_stream_likes (
-    stream_id TEXT NOT NULL REFERENCES live_streams(id) ON DELETE CASCADE,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    
-    PRIMARY KEY (stream_id, user_id)
-);
-
-CREATE INDEX idx_live_stream_likes_user_id ON live_stream_likes(user_id);
 
 -- Create trigger to update updated_at timestamp
 CREATE OR REPLACE FUNCTION update_live_streams_updated_at()

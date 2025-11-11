@@ -17,6 +17,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 	livestreamRouter.Patch("/:streamId", h.UpdateLiveStreamHandler)
 	livestreamRouter.Patch("/:streamId/status", h.UpdateStreamStatusHandler)
 	livestreamRouter.Delete("/:streamId", h.DeleteLiveStreamHandler)
+	livestreamRouter.Post("/:streamId/end", h.EndLiveStreamHandler)
 
 	// Discovery
 	livestreamRouter.Get("/status/:status", h.GetLiveStreamsByStatusHandler)
@@ -43,7 +44,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 	// Stats
 	livestreamRouter.Get("/:streamId/stats", h.GetStreamStatsHandler)
 
-	// Webhooks (ZegoCloud callbacks)
+	// Webhooks (GetStream callbacks - no auth required)
 	webhookRouter := router.Group("/livestreams/webhooks")
 	webhookRouter.Post("/stream-started", h.HandleStreamStartedWebhook)
 	webhookRouter.Post("/stream-ended", h.HandleStreamEndedWebhook)

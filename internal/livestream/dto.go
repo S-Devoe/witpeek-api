@@ -64,15 +64,17 @@ type LiveStreamResponse struct {
 	IsPremium          bool                `json:"is_premium"`
 	TicketPrice        *string             `json:"ticket_price"`
 	Host               *LiveStreamHostInfo `json:"host,omitempty"`
-	ZegoCredentials    *ZegoCredentials    `json:"zego_credentials,omitempty"` // ZegoCloud authentication
+	StreamCredentials  *StreamCredentials  `json:"stream_credentials,omitempty"` // GetStream authentication
 	CreatedAt          time.Time           `json:"created_at"`
 	UpdatedAt          time.Time           `json:"updated_at"`
 }
 
-type ZegoCredentials struct {
-	AppID     uint32 `json:"app_id"`
-	Token     string `json:"token"`
-	ExpiresIn int64  `json:"expires_in"` // seconds
+type StreamCredentials struct {
+	APIKey    string `json:"api_key"`
+	UserToken string `json:"user_token"`
+	UserID    string `json:"user_id"`
+	CallID    string `json:"call_id"`
+	CallType  string `json:"call_type"` // "livestream" or "default"
 }
 
 type LiveStreamHostInfo struct {
@@ -133,4 +135,13 @@ type LiveStreamStatsResponse struct {
 	LikeCount       int32 `json:"like_count"`
 	CommentCount    int32 `json:"comment_count"`
 	ShareCount      int32 `json:"share_count"`
+}
+
+type JoinLiveStreamResponse struct {
+	ViewerID          string              `json:"viewer_id"`
+	StreamID          string              `json:"stream_id"`
+	CallID            string              `json:"call_id"`
+	StreamCredentials *StreamCredentials  `json:"stream_credentials"` // Viewer credentials for GetStream
+	Stream            *LiveStreamResponse `json:"stream,omitempty"`   // Full stream details
+	Message           string              `json:"message"`
 }

@@ -39,14 +39,6 @@ func (h *Handler) GetMyLiveStreamHistoryHandler(ctx *fiber.Ctx) error {
 	return responses.NotFound(ctx, "endpoint not yet implemented")
 }
 
-func (h *Handler) JoinLiveStreamHandler(ctx *fiber.Ctx) error {
-	return responses.NotFound(ctx, "endpoint not yet implemented")
-}
-
-func (h *Handler) LeaveLiveStreamHandler(ctx *fiber.Ctx) error {
-	return responses.NotFound(ctx, "endpoint not yet implemented")
-}
-
 func (h *Handler) GetStreamViewersHandler(ctx *fiber.Ctx) error {
 	return responses.NotFound(ctx, "endpoint not yet implemented")
 }
@@ -80,23 +72,5 @@ func (h *Handler) HasLikedStreamHandler(ctx *fiber.Ctx) error {
 }
 
 func (h *Handler) GetStreamStatsHandler(ctx *fiber.Ctx) error {
-	return responses.NotFound(ctx, "endpoint not yet implemented")
-}
-
-// Webhook handlers for ZegoCloud callbacks
-
-func (h *Handler) HandleStreamStartedWebhook(ctx *fiber.Ctx) error {
-	return responses.NotFound(ctx, "endpoint not yet implemented")
-}
-
-func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
-	return responses.NotFound(ctx, "endpoint not yet implemented")
-}
-
-func (h *Handler) HandleViewerJoinedWebhook(ctx *fiber.Ctx) error {
-	return responses.NotFound(ctx, "endpoint not yet implemented")
-}
-
-func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
 	return responses.NotFound(ctx, "endpoint not yet implemented")
 }

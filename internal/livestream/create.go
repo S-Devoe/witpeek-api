@@ -143,26 +143,28 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		}
 	}
 
-	// Generate ZegoCloud credentials for the host
-	var zegoCredentials *ZegoCredentials
-	if h.Deps.ZegoClient != nil && h.Deps.ZegoClient.AppID != 0 {
-		zegoToken, err := h.Deps.ZegoClient.GenerateStreamCredentials(hostID, roomID, streamID)
+	// Generate GetStream credentials for the host
+	var streamCredentials *StreamCredentials
+	if h.Deps.GetStreamClient != nil {
+		credentials, err := h.Deps.GetStreamClient.GenerateLiveStreamCredentials(hostID, streamID)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),
-				"message": "failed to generate ZegoCloud token",
+				"message": "failed to generate GetStream credentials",
 			})
 		} else {
-			zegoCredentials = &ZegoCredentials{
-				AppID:     zegoToken.AppID,
-				Token:     zegoToken.Token,
-				ExpiresIn: zegoToken.ExpiresIn,
+			streamCredentials = &StreamCredentials{
+				APIKey:    credentials.APIKey,
+				UserToken: credentials.UserToken,
+				UserID:    credentials.UserID,
+				CallID:    credentials.CallID,
+				CallType:  credentials.CallType,
 			}
 		}
 	} else {
-		h.Deps.Logger.PrintWarn("ZegoCloud not configured - stream created without credentials", map[string]string{
+		h.Deps.Logger.PrintWarn("GetStream not configured - stream created without credentials", map[string]string{
 			"stream_id": stream.ID,
-			"warning":   "Set ZEGO_APP_ID and ZEGO_SERVER_SECRET in environment",
+			"warning":   "Set GET_STREAM_API_KEY and GET_STREAM_API_SECRET in environment",
 		})
 	}
 
@@ -194,7 +196,7 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		MaxViewers:         int4ToInt32Ptr(stream.MaxViewers),
 		IsPremium:          stream.IsPremium,
 		TicketPrice:        numericToStringPtr(stream.TicketPrice),
-		ZegoCredentials:    zegoCredentials,
+		StreamCredentials:  streamCredentials,
 		CreatedAt:          stream.CreatedAt.Time,
 		UpdatedAt:          stream.UpdatedAt.Time,
 	}
