@@ -14,8 +14,8 @@ CREATE TABLE IF NOT EXISTS live_streams (
     
     -- Status and lifecycle
     status live_stream_status NOT NULL DEFAULT 'scheduled',
-    actual_start_time TIMESTAMP,
-    end_time TIMESTAMP,
+    actual_start_time TIMESTAMPTZ,
+    end_time TIMESTAMPTZ,
     
     -- Location data for proximity notifications
     location_code TEXT NOT NULL,
@@ -29,18 +29,18 @@ CREATE TABLE IF NOT EXISTS live_streams (
     
     -- Stream settings
     is_public BOOLEAN NOT NULL DEFAULT true,
-    allow_comments BOOLEAN NOT NULL DEFAULT true,
+    -- allow_comments BOOLEAN NOT NULL DEFAULT true,
     -- allow_screen_share BOOLEAN NOT NULL DEFAULT false,
-    max_viewers INTEGER DEFAULT NULL, -- NULL means unlimited
+    -- max_viewers INTEGER DEFAULT NULL, -- NULL means unlimited
 
     -- Monetization (for future use, not yet implemented)
     -- is_premium BOOLEAN NOT NULL DEFAULT false,
     -- ticket_price DECIMAL(10, 2),
     
     -- Metadata
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    deleted_at TIMESTAMP
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
 );
 
 -- Create indexes for performance
@@ -67,8 +67,8 @@ CREATE TABLE IF NOT EXISTS live_stream_viewers (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     
     -- Session tracking (synced periodically from ZegoCloud or on user action)
-    joined_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    left_at TIMESTAMP,
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    left_at TIMESTAMPTZ,
     watch_duration_seconds INTEGER DEFAULT 0, -- Updated periodically or on leave
     
     -- Engagement metrics
@@ -76,8 +76,8 @@ CREATE TABLE IF NOT EXISTS live_stream_viewers (
     has_commented BOOLEAN NOT NULL DEFAULT false,
     comment_count INTEGER NOT NULL DEFAULT 0,
     
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     
     UNIQUE(stream_id, user_id)
 );
@@ -102,9 +102,9 @@ CREATE TABLE IF NOT EXISTS live_stream_comments (
     -- Moderation
     is_pinned BOOLEAN NOT NULL DEFAULT false,
     is_deleted BOOLEAN NOT NULL DEFAULT false,
-    deleted_at TIMESTAMP,
+    deleted_at TIMESTAMPTZ,
     
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_live_stream_comments_stream_id ON live_stream_comments(stream_id, created_at DESC) WHERE is_deleted = false;

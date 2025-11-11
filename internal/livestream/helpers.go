@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/witpeek/helpers"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 )
@@ -22,13 +23,6 @@ func textToStringPtr(t pgtype.Text) *string {
 		return nil
 	}
 	return &t.String
-}
-
-func timeToTimestamp(t *time.Time) pgtype.Timestamp {
-	if t == nil {
-		return pgtype.Timestamp{Valid: false}
-	}
-	return pgtype.Timestamp{Time: *t, Valid: true}
 }
 
 func timestampToTimePtr(t pgtype.Timestamp) *time.Time {
@@ -91,20 +85,18 @@ func mapLiveStreamToResponse(stream db.GetLiveStreamByIDRow) LiveStreamResponse 
 		StreamID:        stream.StreamID,
 		RoomID:          stream.RoomID,
 		Status:          stream.Status,
-		ActualStartTime: timestampToTimePtr(stream.ActualStartTime),
-		EndTime:         timestampToTimePtr(stream.EndTime),
+		ActualStartTime: helpers.PGTimestamptzToTimeOrNil(stream.ActualStartTime),
+		EndTime:         helpers.PGTimestamptzToTimeOrNil(stream.EndTime),
 		LocationCode:    stream.LocationCode,
-		Latitude:        stream.Latitude.(float64),
-		Longitude:       stream.Longitude.(float64),
+		Latitude:        stream.Latitude,
+		Longitude:       stream.Longitude,
 		ViewerCount:     stream.ViewerCount,
 		TotalViews:      stream.TotalViews,
 		PeakViewerCount: stream.PeakViewerCount,
 		CommentCount:    stream.CommentCount,
-		IsPublic:        stream.IsPublic,
-		AllowComments:   stream.AllowComments,
-		MaxViewers:      int4ToInt32Ptr(stream.MaxViewers),
-		CreatedAt:       stream.CreatedAt.Time,
-		UpdatedAt:       stream.UpdatedAt.Time,
+
+		CreatedAt: stream.CreatedAt,
+		UpdatedAt: stream.UpdatedAt,
 	}
 
 	// Add host info if available

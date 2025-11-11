@@ -47,12 +47,6 @@ type LiveStreamResponse struct {
 	LikeCount          int32               `json:"like_count"`
 	CommentCount       int32               `json:"comment_count"`
 	ShareCount         int32               `json:"share_count"`
-	IsPublic           bool                `json:"is_public"`
-	AllowComments      bool                `json:"allow_comments"`
-	AllowScreenShare   bool                `json:"allow_screen_share"`
-	MaxViewers         *int32              `json:"max_viewers"`
-	IsPremium          bool                `json:"is_premium"`
-	TicketPrice        *string             `json:"ticket_price"`
 	Host               *LiveStreamHostInfo `json:"host,omitempty"`
 	StreamCredentials  *StreamCredentials  `json:"stream_credentials,omitempty"` // GetStream authentication
 	CreatedAt          time.Time           `json:"created_at"`

@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -108,7 +109,23 @@ INSERT INTO live_streams (
     $6,
     ST_SetSRID(ST_MakePoint($7::float8, $8::float8), 4326)::geography
 )
-RETURNING id, host_id, stream_id, room_id, status, actual_start_time, end_time, location_code, location, viewer_count, peak_viewer_count, total_views, comment_count, is_public, allow_comments, max_viewers, created_at, updated_at, deleted_at
+RETURNING 
+    id, 
+    host_id, 
+    stream_id, 
+    room_id, 
+    status, 
+    location_code,
+    ST_Y(location::geometry)::float8 as latitude,
+    ST_X(location::geometry)::float8 as longitude,
+    viewer_count,
+    peak_viewer_count,
+    total_views,
+    is_public,
+    comment_count,
+    created_at,
+    updated_at,
+    deleted_at
 `
 
 type CreateLiveStreamParams struct {
@@ -122,7 +139,26 @@ type CreateLiveStreamParams struct {
 	Latitude     float64          `json:"latitude"`
 }
 
-func (q *Queries) CreateLiveStream(ctx context.Context, arg CreateLiveStreamParams) (LiveStream, error) {
+type CreateLiveStreamRow struct {
+	ID              string             `json:"id"`
+	HostID          string             `json:"hostId"`
+	StreamID        string             `json:"streamId"`
+	RoomID          string             `json:"roomId"`
+	Status          LiveStreamStatus   `json:"status"`
+	LocationCode    string             `json:"locationCode"`
+	Latitude        float64            `json:"latitude"`
+	Longitude       float64            `json:"longitude"`
+	ViewerCount     int32              `json:"viewerCount"`
+	PeakViewerCount int32              `json:"peakViewerCount"`
+	TotalViews      int32              `json:"totalViews"`
+	IsPublic        bool               `json:"isPublic"`
+	CommentCount    int32              `json:"commentCount"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+}
+
+func (q *Queries) CreateLiveStream(ctx context.Context, arg CreateLiveStreamParams) (CreateLiveStreamRow, error) {
 	row := q.db.QueryRow(ctx, createLiveStream,
 		arg.ID,
 		arg.HostID,
@@ -133,24 +169,21 @@ func (q *Queries) CreateLiveStream(ctx context.Context, arg CreateLiveStreamPara
 		arg.Longitude,
 		arg.Latitude,
 	)
-	var i LiveStream
+	var i CreateLiveStreamRow
 	err := row.Scan(
 		&i.ID,
 		&i.HostID,
 		&i.StreamID,
 		&i.RoomID,
 		&i.Status,
-		&i.ActualStartTime,
-		&i.EndTime,
 		&i.LocationCode,
-		&i.Location,
+		&i.Latitude,
+		&i.Longitude,
 		&i.ViewerCount,
 		&i.PeakViewerCount,
 		&i.TotalViews,
-		&i.CommentCount,
 		&i.IsPublic,
-		&i.AllowComments,
-		&i.MaxViewers,
+		&i.CommentCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -181,7 +214,23 @@ func (q *Queries) DeleteLiveStream(ctx context.Context, id string) error {
 }
 
 const getActiveLiveStreamByHostID = `-- name: GetActiveLiveStreamByHostID :one
-SELECT id, host_id, stream_id, room_id, status, actual_start_time, end_time, location_code, location, viewer_count, peak_viewer_count, total_views, comment_count, is_public, allow_comments, max_viewers, created_at, updated_at, deleted_at
+SELECT id,
+    host_id,
+    stream_id,
+    room_id,
+    status,
+    actual_start_time,
+    end_time,
+    location_code,
+    ST_Y(location::geometry) as latitude,
+    ST_X(location::geometry) as longitude,
+    viewer_count,
+    peak_viewer_count,
+    total_views,
+    comment_count,
+    created_at,
+    updated_at,
+    deleted_at
 FROM live_streams
 WHERE host_id = $1 
   AND status IN ('scheduled', 'live')
@@ -190,9 +239,29 @@ ORDER BY created_at DESC
 LIMIT 1
 `
 
-func (q *Queries) GetActiveLiveStreamByHostID(ctx context.Context, hostID string) (LiveStream, error) {
+type GetActiveLiveStreamByHostIDRow struct {
+	ID              string             `json:"id"`
+	HostID          string             `json:"hostId"`
+	StreamID        string             `json:"streamId"`
+	RoomID          string             `json:"roomId"`
+	Status          LiveStreamStatus   `json:"status"`
+	ActualStartTime pgtype.Timestamptz `json:"actualStartTime"`
+	EndTime         pgtype.Timestamptz `json:"endTime"`
+	LocationCode    string             `json:"locationCode"`
+	Latitude        interface{}        `json:"latitude"`
+	Longitude       interface{}        `json:"longitude"`
+	ViewerCount     int32              `json:"viewerCount"`
+	PeakViewerCount int32              `json:"peakViewerCount"`
+	TotalViews      int32              `json:"totalViews"`
+	CommentCount    int32              `json:"commentCount"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+}
+
+func (q *Queries) GetActiveLiveStreamByHostID(ctx context.Context, hostID string) (GetActiveLiveStreamByHostIDRow, error) {
 	row := q.db.QueryRow(ctx, getActiveLiveStreamByHostID, hostID)
-	var i LiveStream
+	var i GetActiveLiveStreamByHostIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.HostID,
@@ -202,14 +271,12 @@ func (q *Queries) GetActiveLiveStreamByHostID(ctx context.Context, hostID string
 		&i.ActualStartTime,
 		&i.EndTime,
 		&i.LocationCode,
-		&i.Location,
+		&i.Latitude,
+		&i.Longitude,
 		&i.ViewerCount,
 		&i.PeakViewerCount,
 		&i.TotalViews,
 		&i.CommentCount,
-		&i.IsPublic,
-		&i.AllowComments,
-		&i.MaxViewers,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -252,9 +319,23 @@ func (q *Queries) GetFollowerIDsForLiveStreamNotification(ctx context.Context, a
 
 const getLiveStreamByID = `-- name: GetLiveStreamByID :one
 SELECT 
-    ls.id, ls.host_id, ls.stream_id, ls.room_id, ls.status, ls.actual_start_time, ls.end_time, ls.location_code, ls.location, ls.viewer_count, ls.peak_viewer_count, ls.total_views, ls.comment_count, ls.is_public, ls.allow_comments, ls.max_viewers, ls.created_at, ls.updated_at, ls.deleted_at,
-    ST_Y(ls.location::geometry) as latitude,
-    ST_X(ls.location::geometry) as longitude,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
+    ST_Y(ls.location::geometry)::float8 as latitude,
+    ST_X(ls.location::geometry)::float8 as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url
@@ -264,30 +345,26 @@ WHERE ls.id = $1 AND ls.deleted_at IS NULL
 `
 
 type GetLiveStreamByIDRow struct {
-	ID              string           `json:"id"`
-	HostID          string           `json:"hostId"`
-	StreamID        string           `json:"streamId"`
-	RoomID          string           `json:"roomId"`
-	Status          LiveStreamStatus `json:"status"`
-	ActualStartTime pgtype.Timestamp `json:"actualStartTime"`
-	EndTime         pgtype.Timestamp `json:"endTime"`
-	LocationCode    string           `json:"locationCode"`
-	Location        interface{}      `json:"location"`
-	ViewerCount     int32            `json:"viewerCount"`
-	PeakViewerCount int32            `json:"peakViewerCount"`
-	TotalViews      int32            `json:"totalViews"`
-	CommentCount    int32            `json:"commentCount"`
-	IsPublic        bool             `json:"isPublic"`
-	AllowComments   bool             `json:"allowComments"`
-	MaxViewers      pgtype.Int4      `json:"maxViewers"`
-	CreatedAt       pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt       pgtype.Timestamp `json:"updatedAt"`
-	DeletedAt       pgtype.Timestamp `json:"deletedAt"`
-	Latitude        interface{}      `json:"latitude"`
-	Longitude       interface{}      `json:"longitude"`
-	HostName        pgtype.Text      `json:"hostName"`
-	HostUsername    pgtype.Text      `json:"hostUsername"`
-	HostImageUrl    pgtype.Text      `json:"hostImageUrl"`
+	ID              string             `json:"id"`
+	HostID          string             `json:"hostId"`
+	StreamID        string             `json:"streamId"`
+	RoomID          string             `json:"roomId"`
+	Status          LiveStreamStatus   `json:"status"`
+	ActualStartTime pgtype.Timestamptz `json:"actualStartTime"`
+	EndTime         pgtype.Timestamptz `json:"endTime"`
+	LocationCode    string             `json:"locationCode"`
+	Latitude        float64            `json:"latitude"`
+	Longitude       float64            `json:"longitude"`
+	ViewerCount     int32              `json:"viewerCount"`
+	PeakViewerCount int32              `json:"peakViewerCount"`
+	TotalViews      int32              `json:"totalViews"`
+	CommentCount    int32              `json:"commentCount"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+	HostName        pgtype.Text        `json:"hostName"`
+	HostUsername    pgtype.Text        `json:"hostUsername"`
+	HostImageUrl    pgtype.Text        `json:"hostImageUrl"`
 }
 
 func (q *Queries) GetLiveStreamByID(ctx context.Context, id string) (GetLiveStreamByIDRow, error) {
@@ -302,19 +379,15 @@ func (q *Queries) GetLiveStreamByID(ctx context.Context, id string) (GetLiveStre
 		&i.ActualStartTime,
 		&i.EndTime,
 		&i.LocationCode,
-		&i.Location,
+		&i.Latitude,
+		&i.Longitude,
 		&i.ViewerCount,
 		&i.PeakViewerCount,
 		&i.TotalViews,
 		&i.CommentCount,
-		&i.IsPublic,
-		&i.AllowComments,
-		&i.MaxViewers,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
-		&i.Latitude,
-		&i.Longitude,
 		&i.HostName,
 		&i.HostUsername,
 		&i.HostImageUrl,
@@ -324,9 +397,23 @@ func (q *Queries) GetLiveStreamByID(ctx context.Context, id string) (GetLiveStre
 
 const getLiveStreamByStreamID = `-- name: GetLiveStreamByStreamID :one
 SELECT 
-    ls.id, ls.host_id, ls.stream_id, ls.room_id, ls.status, ls.actual_start_time, ls.end_time, ls.location_code, ls.location, ls.viewer_count, ls.peak_viewer_count, ls.total_views, ls.comment_count, ls.is_public, ls.allow_comments, ls.max_viewers, ls.created_at, ls.updated_at, ls.deleted_at,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
     ST_Y(ls.location::geometry) as latitude,
     ST_X(ls.location::geometry) as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url
@@ -336,30 +423,26 @@ WHERE ls.stream_id = $1 AND ls.deleted_at IS NULL
 `
 
 type GetLiveStreamByStreamIDRow struct {
-	ID              string           `json:"id"`
-	HostID          string           `json:"hostId"`
-	StreamID        string           `json:"streamId"`
-	RoomID          string           `json:"roomId"`
-	Status          LiveStreamStatus `json:"status"`
-	ActualStartTime pgtype.Timestamp `json:"actualStartTime"`
-	EndTime         pgtype.Timestamp `json:"endTime"`
-	LocationCode    string           `json:"locationCode"`
-	Location        interface{}      `json:"location"`
-	ViewerCount     int32            `json:"viewerCount"`
-	PeakViewerCount int32            `json:"peakViewerCount"`
-	TotalViews      int32            `json:"totalViews"`
-	CommentCount    int32            `json:"commentCount"`
-	IsPublic        bool             `json:"isPublic"`
-	AllowComments   bool             `json:"allowComments"`
-	MaxViewers      pgtype.Int4      `json:"maxViewers"`
-	CreatedAt       pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt       pgtype.Timestamp `json:"updatedAt"`
-	DeletedAt       pgtype.Timestamp `json:"deletedAt"`
-	Latitude        interface{}      `json:"latitude"`
-	Longitude       interface{}      `json:"longitude"`
-	HostName        pgtype.Text      `json:"hostName"`
-	HostUsername    pgtype.Text      `json:"hostUsername"`
-	HostImageUrl    pgtype.Text      `json:"hostImageUrl"`
+	ID              string             `json:"id"`
+	HostID          string             `json:"hostId"`
+	StreamID        string             `json:"streamId"`
+	RoomID          string             `json:"roomId"`
+	Status          LiveStreamStatus   `json:"status"`
+	ActualStartTime pgtype.Timestamptz `json:"actualStartTime"`
+	EndTime         pgtype.Timestamptz `json:"endTime"`
+	LocationCode    string             `json:"locationCode"`
+	Latitude        interface{}        `json:"latitude"`
+	Longitude       interface{}        `json:"longitude"`
+	ViewerCount     int32              `json:"viewerCount"`
+	PeakViewerCount int32              `json:"peakViewerCount"`
+	TotalViews      int32              `json:"totalViews"`
+	CommentCount    int32              `json:"commentCount"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+	HostName        pgtype.Text        `json:"hostName"`
+	HostUsername    pgtype.Text        `json:"hostUsername"`
+	HostImageUrl    pgtype.Text        `json:"hostImageUrl"`
 }
 
 func (q *Queries) GetLiveStreamByStreamID(ctx context.Context, streamID string) (GetLiveStreamByStreamIDRow, error) {
@@ -374,19 +457,15 @@ func (q *Queries) GetLiveStreamByStreamID(ctx context.Context, streamID string) 
 		&i.ActualStartTime,
 		&i.EndTime,
 		&i.LocationCode,
-		&i.Location,
+		&i.Latitude,
+		&i.Longitude,
 		&i.ViewerCount,
 		&i.PeakViewerCount,
 		&i.TotalViews,
 		&i.CommentCount,
-		&i.IsPublic,
-		&i.AllowComments,
-		&i.MaxViewers,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
-		&i.Latitude,
-		&i.Longitude,
 		&i.HostName,
 		&i.HostUsername,
 		&i.HostImageUrl,
@@ -415,17 +494,17 @@ type GetLiveStreamCommentsParams struct {
 }
 
 type GetLiveStreamCommentsRow struct {
-	ID           string           `json:"id"`
-	StreamID     string           `json:"streamId"`
-	UserID       string           `json:"userId"`
-	Content      string           `json:"content"`
-	IsPinned     bool             `json:"isPinned"`
-	IsDeleted    bool             `json:"isDeleted"`
-	DeletedAt    pgtype.Timestamp `json:"deletedAt"`
-	CreatedAt    pgtype.Timestamp `json:"createdAt"`
-	UserName     pgtype.Text      `json:"userName"`
-	Username     pgtype.Text      `json:"username"`
-	UserImageUrl pgtype.Text      `json:"userImageUrl"`
+	ID           string             `json:"id"`
+	StreamID     string             `json:"streamId"`
+	UserID       string             `json:"userId"`
+	Content      string             `json:"content"`
+	IsPinned     bool               `json:"isPinned"`
+	IsDeleted    bool               `json:"isDeleted"`
+	DeletedAt    pgtype.Timestamptz `json:"deletedAt"`
+	CreatedAt    time.Time          `json:"createdAt"`
+	UserName     pgtype.Text        `json:"userName"`
+	Username     pgtype.Text        `json:"username"`
+	UserImageUrl pgtype.Text        `json:"userImageUrl"`
 }
 
 func (q *Queries) GetLiveStreamComments(ctx context.Context, arg GetLiveStreamCommentsParams) ([]GetLiveStreamCommentsRow, error) {
@@ -462,9 +541,23 @@ func (q *Queries) GetLiveStreamComments(ctx context.Context, arg GetLiveStreamCo
 
 const getLiveStreamsByLocationCode = `-- name: GetLiveStreamsByLocationCode :many
 SELECT 
-    ls.id, ls.host_id, ls.stream_id, ls.room_id, ls.status, ls.actual_start_time, ls.end_time, ls.location_code, ls.location, ls.viewer_count, ls.peak_viewer_count, ls.total_views, ls.comment_count, ls.is_public, ls.allow_comments, ls.max_viewers, ls.created_at, ls.updated_at, ls.deleted_at,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
     ST_Y(ls.location::geometry) as latitude,
     ST_X(ls.location::geometry) as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url
@@ -484,30 +577,26 @@ type GetLiveStreamsByLocationCodeParams struct {
 }
 
 type GetLiveStreamsByLocationCodeRow struct {
-	ID              string           `json:"id"`
-	HostID          string           `json:"hostId"`
-	StreamID        string           `json:"streamId"`
-	RoomID          string           `json:"roomId"`
-	Status          LiveStreamStatus `json:"status"`
-	ActualStartTime pgtype.Timestamp `json:"actualStartTime"`
-	EndTime         pgtype.Timestamp `json:"endTime"`
-	LocationCode    string           `json:"locationCode"`
-	Location        interface{}      `json:"location"`
-	ViewerCount     int32            `json:"viewerCount"`
-	PeakViewerCount int32            `json:"peakViewerCount"`
-	TotalViews      int32            `json:"totalViews"`
-	CommentCount    int32            `json:"commentCount"`
-	IsPublic        bool             `json:"isPublic"`
-	AllowComments   bool             `json:"allowComments"`
-	MaxViewers      pgtype.Int4      `json:"maxViewers"`
-	CreatedAt       pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt       pgtype.Timestamp `json:"updatedAt"`
-	DeletedAt       pgtype.Timestamp `json:"deletedAt"`
-	Latitude        interface{}      `json:"latitude"`
-	Longitude       interface{}      `json:"longitude"`
-	HostName        pgtype.Text      `json:"hostName"`
-	HostUsername    pgtype.Text      `json:"hostUsername"`
-	HostImageUrl    pgtype.Text      `json:"hostImageUrl"`
+	ID              string             `json:"id"`
+	HostID          string             `json:"hostId"`
+	StreamID        string             `json:"streamId"`
+	RoomID          string             `json:"roomId"`
+	Status          LiveStreamStatus   `json:"status"`
+	ActualStartTime pgtype.Timestamptz `json:"actualStartTime"`
+	EndTime         pgtype.Timestamptz `json:"endTime"`
+	LocationCode    string             `json:"locationCode"`
+	Latitude        interface{}        `json:"latitude"`
+	Longitude       interface{}        `json:"longitude"`
+	ViewerCount     int32              `json:"viewerCount"`
+	PeakViewerCount int32              `json:"peakViewerCount"`
+	TotalViews      int32              `json:"totalViews"`
+	CommentCount    int32              `json:"commentCount"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+	HostName        pgtype.Text        `json:"hostName"`
+	HostUsername    pgtype.Text        `json:"hostUsername"`
+	HostImageUrl    pgtype.Text        `json:"hostImageUrl"`
 }
 
 func (q *Queries) GetLiveStreamsByLocationCode(ctx context.Context, arg GetLiveStreamsByLocationCodeParams) ([]GetLiveStreamsByLocationCodeRow, error) {
@@ -528,19 +617,15 @@ func (q *Queries) GetLiveStreamsByLocationCode(ctx context.Context, arg GetLiveS
 			&i.ActualStartTime,
 			&i.EndTime,
 			&i.LocationCode,
-			&i.Location,
+			&i.Latitude,
+			&i.Longitude,
 			&i.ViewerCount,
 			&i.PeakViewerCount,
 			&i.TotalViews,
 			&i.CommentCount,
-			&i.IsPublic,
-			&i.AllowComments,
-			&i.MaxViewers,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
-			&i.Latitude,
-			&i.Longitude,
 			&i.HostName,
 			&i.HostUsername,
 			&i.HostImageUrl,
@@ -557,9 +642,23 @@ func (q *Queries) GetLiveStreamsByLocationCode(ctx context.Context, arg GetLiveS
 
 const getLiveStreamsByStatus = `-- name: GetLiveStreamsByStatus :many
 SELECT 
-    ls.id, ls.host_id, ls.stream_id, ls.room_id, ls.status, ls.actual_start_time, ls.end_time, ls.location_code, ls.location, ls.viewer_count, ls.peak_viewer_count, ls.total_views, ls.comment_count, ls.is_public, ls.allow_comments, ls.max_viewers, ls.created_at, ls.updated_at, ls.deleted_at,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
     ST_Y(ls.location::geometry) as latitude,
     ST_X(ls.location::geometry) as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url
@@ -578,30 +677,26 @@ type GetLiveStreamsByStatusParams struct {
 }
 
 type GetLiveStreamsByStatusRow struct {
-	ID              string           `json:"id"`
-	HostID          string           `json:"hostId"`
-	StreamID        string           `json:"streamId"`
-	RoomID          string           `json:"roomId"`
-	Status          LiveStreamStatus `json:"status"`
-	ActualStartTime pgtype.Timestamp `json:"actualStartTime"`
-	EndTime         pgtype.Timestamp `json:"endTime"`
-	LocationCode    string           `json:"locationCode"`
-	Location        interface{}      `json:"location"`
-	ViewerCount     int32            `json:"viewerCount"`
-	PeakViewerCount int32            `json:"peakViewerCount"`
-	TotalViews      int32            `json:"totalViews"`
-	CommentCount    int32            `json:"commentCount"`
-	IsPublic        bool             `json:"isPublic"`
-	AllowComments   bool             `json:"allowComments"`
-	MaxViewers      pgtype.Int4      `json:"maxViewers"`
-	CreatedAt       pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt       pgtype.Timestamp `json:"updatedAt"`
-	DeletedAt       pgtype.Timestamp `json:"deletedAt"`
-	Latitude        interface{}      `json:"latitude"`
-	Longitude       interface{}      `json:"longitude"`
-	HostName        pgtype.Text      `json:"hostName"`
-	HostUsername    pgtype.Text      `json:"hostUsername"`
-	HostImageUrl    pgtype.Text      `json:"hostImageUrl"`
+	ID              string             `json:"id"`
+	HostID          string             `json:"hostId"`
+	StreamID        string             `json:"streamId"`
+	RoomID          string             `json:"roomId"`
+	Status          LiveStreamStatus   `json:"status"`
+	ActualStartTime pgtype.Timestamptz `json:"actualStartTime"`
+	EndTime         pgtype.Timestamptz `json:"endTime"`
+	LocationCode    string             `json:"locationCode"`
+	Latitude        interface{}        `json:"latitude"`
+	Longitude       interface{}        `json:"longitude"`
+	ViewerCount     int32              `json:"viewerCount"`
+	PeakViewerCount int32              `json:"peakViewerCount"`
+	TotalViews      int32              `json:"totalViews"`
+	CommentCount    int32              `json:"commentCount"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+	HostName        pgtype.Text        `json:"hostName"`
+	HostUsername    pgtype.Text        `json:"hostUsername"`
+	HostImageUrl    pgtype.Text        `json:"hostImageUrl"`
 }
 
 func (q *Queries) GetLiveStreamsByStatus(ctx context.Context, arg GetLiveStreamsByStatusParams) ([]GetLiveStreamsByStatusRow, error) {
@@ -622,19 +717,15 @@ func (q *Queries) GetLiveStreamsByStatus(ctx context.Context, arg GetLiveStreams
 			&i.ActualStartTime,
 			&i.EndTime,
 			&i.LocationCode,
-			&i.Location,
+			&i.Latitude,
+			&i.Longitude,
 			&i.ViewerCount,
 			&i.PeakViewerCount,
 			&i.TotalViews,
 			&i.CommentCount,
-			&i.IsPublic,
-			&i.AllowComments,
-			&i.MaxViewers,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
-			&i.Latitude,
-			&i.Longitude,
 			&i.HostName,
 			&i.HostUsername,
 			&i.HostImageUrl,
@@ -651,9 +742,23 @@ func (q *Queries) GetLiveStreamsByStatus(ctx context.Context, arg GetLiveStreams
 
 const getNearbyLiveStreams = `-- name: GetNearbyLiveStreams :many
 SELECT 
-    ls.id, ls.host_id, ls.stream_id, ls.room_id, ls.status, ls.actual_start_time, ls.end_time, ls.location_code, ls.location, ls.viewer_count, ls.peak_viewer_count, ls.total_views, ls.comment_count, ls.is_public, ls.allow_comments, ls.max_viewers, ls.created_at, ls.updated_at, ls.deleted_at,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
     ST_Y(ls.location::geometry) as latitude,
     ST_X(ls.location::geometry) as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url,
@@ -683,31 +788,27 @@ type GetNearbyLiveStreamsParams struct {
 }
 
 type GetNearbyLiveStreamsRow struct {
-	ID              string           `json:"id"`
-	HostID          string           `json:"hostId"`
-	StreamID        string           `json:"streamId"`
-	RoomID          string           `json:"roomId"`
-	Status          LiveStreamStatus `json:"status"`
-	ActualStartTime pgtype.Timestamp `json:"actualStartTime"`
-	EndTime         pgtype.Timestamp `json:"endTime"`
-	LocationCode    string           `json:"locationCode"`
-	Location        interface{}      `json:"location"`
-	ViewerCount     int32            `json:"viewerCount"`
-	PeakViewerCount int32            `json:"peakViewerCount"`
-	TotalViews      int32            `json:"totalViews"`
-	CommentCount    int32            `json:"commentCount"`
-	IsPublic        bool             `json:"isPublic"`
-	AllowComments   bool             `json:"allowComments"`
-	MaxViewers      pgtype.Int4      `json:"maxViewers"`
-	CreatedAt       pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt       pgtype.Timestamp `json:"updatedAt"`
-	DeletedAt       pgtype.Timestamp `json:"deletedAt"`
-	Latitude        interface{}      `json:"latitude"`
-	Longitude       interface{}      `json:"longitude"`
-	HostName        pgtype.Text      `json:"hostName"`
-	HostUsername    pgtype.Text      `json:"hostUsername"`
-	HostImageUrl    pgtype.Text      `json:"hostImageUrl"`
-	DistanceMeters  interface{}      `json:"distanceMeters"`
+	ID              string             `json:"id"`
+	HostID          string             `json:"hostId"`
+	StreamID        string             `json:"streamId"`
+	RoomID          string             `json:"roomId"`
+	Status          LiveStreamStatus   `json:"status"`
+	ActualStartTime pgtype.Timestamptz `json:"actualStartTime"`
+	EndTime         pgtype.Timestamptz `json:"endTime"`
+	LocationCode    string             `json:"locationCode"`
+	Latitude        interface{}        `json:"latitude"`
+	Longitude       interface{}        `json:"longitude"`
+	ViewerCount     int32              `json:"viewerCount"`
+	PeakViewerCount int32              `json:"peakViewerCount"`
+	TotalViews      int32              `json:"totalViews"`
+	CommentCount    int32              `json:"commentCount"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+	HostName        pgtype.Text        `json:"hostName"`
+	HostUsername    pgtype.Text        `json:"hostUsername"`
+	HostImageUrl    pgtype.Text        `json:"hostImageUrl"`
+	DistanceMeters  interface{}        `json:"distanceMeters"`
 }
 
 func (q *Queries) GetNearbyLiveStreams(ctx context.Context, arg GetNearbyLiveStreamsParams) ([]GetNearbyLiveStreamsRow, error) {
@@ -734,19 +835,15 @@ func (q *Queries) GetNearbyLiveStreams(ctx context.Context, arg GetNearbyLiveStr
 			&i.ActualStartTime,
 			&i.EndTime,
 			&i.LocationCode,
-			&i.Location,
+			&i.Latitude,
+			&i.Longitude,
 			&i.ViewerCount,
 			&i.PeakViewerCount,
 			&i.TotalViews,
 			&i.CommentCount,
-			&i.IsPublic,
-			&i.AllowComments,
-			&i.MaxViewers,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
-			&i.Latitude,
-			&i.Longitude,
 			&i.HostName,
 			&i.HostUsername,
 			&i.HostImageUrl,
@@ -830,20 +927,20 @@ type GetStreamViewersParams struct {
 }
 
 type GetStreamViewersRow struct {
-	ID                   string           `json:"id"`
-	StreamID             string           `json:"streamId"`
-	UserID               string           `json:"userId"`
-	JoinedAt             pgtype.Timestamp `json:"joinedAt"`
-	LeftAt               pgtype.Timestamp `json:"leftAt"`
-	WatchDurationSeconds pgtype.Int4      `json:"watchDurationSeconds"`
-	HasLiked             bool             `json:"hasLiked"`
-	HasCommented         bool             `json:"hasCommented"`
-	CommentCount         int32            `json:"commentCount"`
-	CreatedAt            pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt            pgtype.Timestamp `json:"updatedAt"`
-	UserName             pgtype.Text      `json:"userName"`
-	Username             pgtype.Text      `json:"username"`
-	UserImageUrl         pgtype.Text      `json:"userImageUrl"`
+	ID                   string             `json:"id"`
+	StreamID             string             `json:"streamId"`
+	UserID               string             `json:"userId"`
+	JoinedAt             time.Time          `json:"joinedAt"`
+	LeftAt               pgtype.Timestamptz `json:"leftAt"`
+	WatchDurationSeconds pgtype.Int4        `json:"watchDurationSeconds"`
+	HasLiked             bool               `json:"hasLiked"`
+	HasCommented         bool               `json:"hasCommented"`
+	CommentCount         int32              `json:"commentCount"`
+	CreatedAt            time.Time          `json:"createdAt"`
+	UpdatedAt            time.Time          `json:"updatedAt"`
+	UserName             pgtype.Text        `json:"userName"`
+	Username             pgtype.Text        `json:"username"`
+	UserImageUrl         pgtype.Text        `json:"userImageUrl"`
 }
 
 func (q *Queries) GetStreamViewers(ctx context.Context, arg GetStreamViewersParams) ([]GetStreamViewersRow, error) {
@@ -896,9 +993,23 @@ func (q *Queries) GetStreamViewersCount(ctx context.Context, streamID string) (i
 
 const getUserLiveStreamHistory = `-- name: GetUserLiveStreamHistory :many
 SELECT 
-    ls.id, ls.host_id, ls.stream_id, ls.room_id, ls.status, ls.actual_start_time, ls.end_time, ls.location_code, ls.location, ls.viewer_count, ls.peak_viewer_count, ls.total_views, ls.comment_count, ls.is_public, ls.allow_comments, ls.max_viewers, ls.created_at, ls.updated_at, ls.deleted_at,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
     ST_Y(ls.location::geometry) as latitude,
     ST_X(ls.location::geometry) as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url
@@ -917,30 +1028,26 @@ type GetUserLiveStreamHistoryParams struct {
 }
 
 type GetUserLiveStreamHistoryRow struct {
-	ID              string           `json:"id"`
-	HostID          string           `json:"hostId"`
-	StreamID        string           `json:"streamId"`
-	RoomID          string           `json:"roomId"`
-	Status          LiveStreamStatus `json:"status"`
-	ActualStartTime pgtype.Timestamp `json:"actualStartTime"`
-	EndTime         pgtype.Timestamp `json:"endTime"`
-	LocationCode    string           `json:"locationCode"`
-	Location        interface{}      `json:"location"`
-	ViewerCount     int32            `json:"viewerCount"`
-	PeakViewerCount int32            `json:"peakViewerCount"`
-	TotalViews      int32            `json:"totalViews"`
-	CommentCount    int32            `json:"commentCount"`
-	IsPublic        bool             `json:"isPublic"`
-	AllowComments   bool             `json:"allowComments"`
-	MaxViewers      pgtype.Int4      `json:"maxViewers"`
-	CreatedAt       pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt       pgtype.Timestamp `json:"updatedAt"`
-	DeletedAt       pgtype.Timestamp `json:"deletedAt"`
-	Latitude        interface{}      `json:"latitude"`
-	Longitude       interface{}      `json:"longitude"`
-	HostName        pgtype.Text      `json:"hostName"`
-	HostUsername    pgtype.Text      `json:"hostUsername"`
-	HostImageUrl    pgtype.Text      `json:"hostImageUrl"`
+	ID              string             `json:"id"`
+	HostID          string             `json:"hostId"`
+	StreamID        string             `json:"streamId"`
+	RoomID          string             `json:"roomId"`
+	Status          LiveStreamStatus   `json:"status"`
+	ActualStartTime pgtype.Timestamptz `json:"actualStartTime"`
+	EndTime         pgtype.Timestamptz `json:"endTime"`
+	LocationCode    string             `json:"locationCode"`
+	Latitude        interface{}        `json:"latitude"`
+	Longitude       interface{}        `json:"longitude"`
+	ViewerCount     int32              `json:"viewerCount"`
+	PeakViewerCount int32              `json:"peakViewerCount"`
+	TotalViews      int32              `json:"totalViews"`
+	CommentCount    int32              `json:"commentCount"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+	HostName        pgtype.Text        `json:"hostName"`
+	HostUsername    pgtype.Text        `json:"hostUsername"`
+	HostImageUrl    pgtype.Text        `json:"hostImageUrl"`
 }
 
 func (q *Queries) GetUserLiveStreamHistory(ctx context.Context, arg GetUserLiveStreamHistoryParams) ([]GetUserLiveStreamHistoryRow, error) {
@@ -961,19 +1068,15 @@ func (q *Queries) GetUserLiveStreamHistory(ctx context.Context, arg GetUserLiveS
 			&i.ActualStartTime,
 			&i.EndTime,
 			&i.LocationCode,
-			&i.Location,
+			&i.Latitude,
+			&i.Longitude,
 			&i.ViewerCount,
 			&i.PeakViewerCount,
 			&i.TotalViews,
 			&i.CommentCount,
-			&i.IsPublic,
-			&i.AllowComments,
-			&i.MaxViewers,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
-			&i.Latitude,
-			&i.Longitude,
 			&i.HostName,
 			&i.HostUsername,
 			&i.HostImageUrl,
@@ -1009,20 +1112,20 @@ type GetUserViewHistoryParams struct {
 }
 
 type GetUserViewHistoryRow struct {
-	ID                   string           `json:"id"`
-	StreamID             string           `json:"streamId"`
-	UserID               string           `json:"userId"`
-	JoinedAt             pgtype.Timestamp `json:"joinedAt"`
-	LeftAt               pgtype.Timestamp `json:"leftAt"`
-	WatchDurationSeconds pgtype.Int4      `json:"watchDurationSeconds"`
-	HasLiked             bool             `json:"hasLiked"`
-	HasCommented         bool             `json:"hasCommented"`
-	CommentCount         int32            `json:"commentCount"`
-	CreatedAt            pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt            pgtype.Timestamp `json:"updatedAt"`
-	HostID               string           `json:"hostId"`
-	HostName             pgtype.Text      `json:"hostName"`
-	HostUsername         pgtype.Text      `json:"hostUsername"`
+	ID                   string             `json:"id"`
+	StreamID             string             `json:"streamId"`
+	UserID               string             `json:"userId"`
+	JoinedAt             time.Time          `json:"joinedAt"`
+	LeftAt               pgtype.Timestamptz `json:"leftAt"`
+	WatchDurationSeconds pgtype.Int4        `json:"watchDurationSeconds"`
+	HasLiked             bool               `json:"hasLiked"`
+	HasCommented         bool               `json:"hasCommented"`
+	CommentCount         int32              `json:"commentCount"`
+	CreatedAt            time.Time          `json:"createdAt"`
+	UpdatedAt            time.Time          `json:"updatedAt"`
+	HostID               string             `json:"hostId"`
+	HostName             pgtype.Text        `json:"hostName"`
+	HostUsername         pgtype.Text        `json:"hostUsername"`
 }
 
 func (q *Queries) GetUserViewHistory(ctx context.Context, arg GetUserViewHistoryParams) ([]GetUserViewHistoryRow, error) {
@@ -1104,11 +1207,11 @@ UPDATE live_streams
 SET 
     status = $2,
     actual_start_time = CASE 
-        WHEN $2 = 'live' AND actual_start_time IS NULL THEN NOW()
+        WHEN $2 = 'live'::live_stream_status AND actual_start_time IS NULL THEN NOW()
         ELSE actual_start_time
     END,
     end_time = CASE 
-        WHEN $2 IN ('ended', 'cancelled') AND end_time IS NULL THEN NOW()
+        WHEN $2 IN ('ended'::live_stream_status, 'cancelled'::live_stream_status) AND end_time IS NULL THEN NOW()
         ELSE end_time
     END,
     updated_at = NOW()

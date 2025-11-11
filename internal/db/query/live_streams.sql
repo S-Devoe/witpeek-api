@@ -16,13 +16,43 @@ INSERT INTO live_streams (
     sqlc.arg(location_code),
     ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography
 )
-RETURNING *;
+RETURNING 
+    id, 
+    host_id, 
+    stream_id, 
+    room_id, 
+    status, 
+    location_code,
+    ST_Y(location::geometry)::float8 as latitude,
+    ST_X(location::geometry)::float8 as longitude,
+    viewer_count,
+    peak_viewer_count,
+    total_views,
+    is_public,
+    comment_count,
+    created_at,
+    updated_at,
+    deleted_at;
 
 -- name: GetLiveStreamByID :one
 SELECT 
-    ls.*,
-    ST_Y(ls.location::geometry) as latitude,
-    ST_X(ls.location::geometry) as longitude,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
+    ST_Y(ls.location::geometry)::float8 as latitude,
+    ST_X(ls.location::geometry)::float8 as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url
@@ -32,9 +62,23 @@ WHERE ls.id = $1 AND ls.deleted_at IS NULL;
 
 -- name: GetLiveStreamByStreamID :one
 SELECT 
-    ls.*,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
     ST_Y(ls.location::geometry) as latitude,
     ST_X(ls.location::geometry) as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url
@@ -43,7 +87,23 @@ JOIN users u ON ls.host_id = u.id
 WHERE ls.stream_id = $1 AND ls.deleted_at IS NULL;
 
 -- name: GetActiveLiveStreamByHostID :one
-SELECT *
+SELECT id,
+    host_id,
+    stream_id,
+    room_id,
+    status,
+    actual_start_time,
+    end_time,
+    location_code,
+    ST_Y(location::geometry) as latitude,
+    ST_X(location::geometry) as longitude,
+    viewer_count,
+    peak_viewer_count,
+    total_views,
+    comment_count,
+    created_at,
+    updated_at,
+    deleted_at
 FROM live_streams
 WHERE host_id = $1 
   AND status IN ('scheduled', 'live')
@@ -56,11 +116,11 @@ UPDATE live_streams
 SET 
     status = $2,
     actual_start_time = CASE 
-        WHEN $2 = 'live' AND actual_start_time IS NULL THEN NOW()
+        WHEN $2 = 'live'::live_stream_status AND actual_start_time IS NULL THEN NOW()
         ELSE actual_start_time
     END,
     end_time = CASE 
-        WHEN $2 IN ('ended', 'cancelled') AND end_time IS NULL THEN NOW()
+        WHEN $2 IN ('ended'::live_stream_status, 'cancelled'::live_stream_status) AND end_time IS NULL THEN NOW()
         ELSE end_time
     END,
     updated_at = NOW()
@@ -94,9 +154,23 @@ WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetLiveStreamsByStatus :many
 SELECT 
-    ls.*,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
     ST_Y(ls.location::geometry) as latitude,
     ST_X(ls.location::geometry) as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url
@@ -109,9 +183,23 @@ LIMIT $2 OFFSET $3;
 
 -- name: GetLiveStreamsByLocationCode :many
 SELECT 
-    ls.*,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
     ST_Y(ls.location::geometry) as latitude,
     ST_X(ls.location::geometry) as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url
@@ -125,9 +213,23 @@ LIMIT $2 OFFSET $3;
 
 -- name: GetNearbyLiveStreams :many
 SELECT 
-    ls.*,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
     ST_Y(ls.location::geometry) as latitude,
     ST_X(ls.location::geometry) as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url,
@@ -149,9 +251,23 @@ LIMIT sqlc.arg('limit_count') OFFSET sqlc.arg('offset_count');
 
 -- name: GetUserLiveStreamHistory :many
 SELECT 
-    ls.*,
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.room_id,
+    ls.status,
+    ls.actual_start_time,
+    ls.end_time,
+    ls.location_code,
     ST_Y(ls.location::geometry) as latitude,
     ST_X(ls.location::geometry) as longitude,
+    ls.viewer_count,
+    ls.peak_viewer_count,
+    ls.total_views,
+    ls.comment_count,
+    ls.created_at,
+    ls.updated_at,
+    ls.deleted_at,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url

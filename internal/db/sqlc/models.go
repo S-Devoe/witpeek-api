@@ -498,50 +498,48 @@ type Follow struct {
 }
 
 type LiveStream struct {
-	ID              string           `json:"id"`
-	HostID          string           `json:"hostId"`
-	StreamID        string           `json:"streamId"`
-	RoomID          string           `json:"roomId"`
-	Status          LiveStreamStatus `json:"status"`
-	ActualStartTime pgtype.Timestamp `json:"actualStartTime"`
-	EndTime         pgtype.Timestamp `json:"endTime"`
-	LocationCode    string           `json:"locationCode"`
-	Location        interface{}      `json:"location"`
-	ViewerCount     int32            `json:"viewerCount"`
-	PeakViewerCount int32            `json:"peakViewerCount"`
-	TotalViews      int32            `json:"totalViews"`
-	CommentCount    int32            `json:"commentCount"`
-	IsPublic        bool             `json:"isPublic"`
-	AllowComments   bool             `json:"allowComments"`
-	MaxViewers      pgtype.Int4      `json:"maxViewers"`
-	CreatedAt       pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt       pgtype.Timestamp `json:"updatedAt"`
-	DeletedAt       pgtype.Timestamp `json:"deletedAt"`
+	ID              string             `json:"id"`
+	HostID          string             `json:"hostId"`
+	StreamID        string             `json:"streamId"`
+	RoomID          string             `json:"roomId"`
+	Status          LiveStreamStatus   `json:"status"`
+	ActualStartTime pgtype.Timestamptz `json:"actualStartTime"`
+	EndTime         pgtype.Timestamptz `json:"endTime"`
+	LocationCode    string             `json:"locationCode"`
+	Location        interface{}        `json:"location"`
+	ViewerCount     int32              `json:"viewerCount"`
+	PeakViewerCount int32              `json:"peakViewerCount"`
+	TotalViews      int32              `json:"totalViews"`
+	CommentCount    int32              `json:"commentCount"`
+	IsPublic        bool               `json:"isPublic"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
 }
 
 type LiveStreamComment struct {
-	ID        string           `json:"id"`
-	StreamID  string           `json:"streamId"`
-	UserID    string           `json:"userId"`
-	Content   string           `json:"content"`
-	IsPinned  bool             `json:"isPinned"`
-	IsDeleted bool             `json:"isDeleted"`
-	DeletedAt pgtype.Timestamp `json:"deletedAt"`
-	CreatedAt pgtype.Timestamp `json:"createdAt"`
+	ID        string             `json:"id"`
+	StreamID  string             `json:"streamId"`
+	UserID    string             `json:"userId"`
+	Content   string             `json:"content"`
+	IsPinned  bool               `json:"isPinned"`
+	IsDeleted bool               `json:"isDeleted"`
+	DeletedAt pgtype.Timestamptz `json:"deletedAt"`
+	CreatedAt time.Time          `json:"createdAt"`
 }
 
 type LiveStreamViewer struct {
-	ID                   string           `json:"id"`
-	StreamID             string           `json:"streamId"`
-	UserID               string           `json:"userId"`
-	JoinedAt             pgtype.Timestamp `json:"joinedAt"`
-	LeftAt               pgtype.Timestamp `json:"leftAt"`
-	WatchDurationSeconds pgtype.Int4      `json:"watchDurationSeconds"`
-	HasLiked             bool             `json:"hasLiked"`
-	HasCommented         bool             `json:"hasCommented"`
-	CommentCount         int32            `json:"commentCount"`
-	CreatedAt            pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt            pgtype.Timestamp `json:"updatedAt"`
+	ID                   string             `json:"id"`
+	StreamID             string             `json:"streamId"`
+	UserID               string             `json:"userId"`
+	JoinedAt             time.Time          `json:"joinedAt"`
+	LeftAt               pgtype.Timestamptz `json:"leftAt"`
+	WatchDurationSeconds pgtype.Int4        `json:"watchDurationSeconds"`
+	HasLiked             bool               `json:"hasLiked"`
+	HasCommented         bool               `json:"hasCommented"`
+	CommentCount         int32              `json:"commentCount"`
+	CreatedAt            time.Time          `json:"createdAt"`
+	UpdatedAt            time.Time          `json:"updatedAt"`
 }
 
 type Message struct {

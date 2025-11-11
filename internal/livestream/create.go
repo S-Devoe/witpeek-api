@@ -3,6 +3,7 @@ package livestream
 import (
 	"context"
 	"fmt"
+	"log"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers"
@@ -72,6 +73,7 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		LocationCode: req.LocationCode,
 		Latitude:     req.Latitude,
 		Longitude:    req.Longitude,
+		Status:       db.LiveStreamStatusLive,
 	}
 
 	stream, err := h.Deps.Store.CreateLiveStream(goCtx, arg)
@@ -125,6 +127,8 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 	var streamCredentials *StreamCredentials
 	if h.Deps.GetStreamClient != nil {
 		credentials, err := h.Deps.GetStreamClient.GenerateLiveStreamCredentials(hostID, streamID)
+		log.Printf("DEBUG: Generating GetStream credentials for live stream %+v", credentials)
+		log.Printf("DEBUG: Error generating GetStream credentials: %v", err)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),
@@ -152,8 +156,6 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		StreamID:          stream.StreamID,
 		RoomID:            stream.RoomID,
 		Status:            stream.Status,
-		ActualStartTime:   timestampToTimePtr(stream.ActualStartTime),
-		EndTime:           timestampToTimePtr(stream.EndTime),
 		LocationCode:      stream.LocationCode,
 		Latitude:          req.Latitude,
 		Longitude:         req.Longitude,
@@ -161,11 +163,9 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		TotalViews:        stream.TotalViews,
 		PeakViewerCount:   stream.PeakViewerCount,
 		CommentCount:      stream.CommentCount,
-		IsPublic:          stream.IsPublic,
-		AllowComments:     stream.AllowComments,
 		StreamCredentials: streamCredentials,
-		CreatedAt:         stream.CreatedAt.Time,
-		UpdatedAt:         stream.UpdatedAt.Time,
+		CreatedAt:         stream.CreatedAt,
+		UpdatedAt:         stream.UpdatedAt,
 	}
 
 	return responses.OKResponse(ctx, response, "live stream created successfully")

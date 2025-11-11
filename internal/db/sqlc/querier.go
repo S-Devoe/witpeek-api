@@ -35,7 +35,7 @@ type Querier interface {
 	CreateChat(ctx context.Context, arg CreateChatParams) (Chat, error)
 	CreateComment(ctx context.Context, arg CreateCommentParams) (Comment, error)
 	CreateDeliveryLog(ctx context.Context, arg CreateDeliveryLogParams) (NotificationDeliveryLog, error)
-	CreateLiveStream(ctx context.Context, arg CreateLiveStreamParams) (LiveStream, error)
+	CreateLiveStream(ctx context.Context, arg CreateLiveStreamParams) (CreateLiveStreamRow, error)
 	// Message Management Queries
 	CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error)
 	// Message Status Queries
@@ -62,7 +62,7 @@ type Querier interface {
 	FollowUser(ctx context.Context, arg FollowUserParams) error
 	GetActiveDevicesByUserID(ctx context.Context, userID string) ([]UserDevice, error)
 	GetActiveDevicesByUserIDs(ctx context.Context, dollar_1 []string) ([]UserDevice, error)
-	GetActiveLiveStreamByHostID(ctx context.Context, hostID string) (LiveStream, error)
+	GetActiveLiveStreamByHostID(ctx context.Context, hostID string) (GetActiveLiveStreamByHostIDRow, error)
 	GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]GetAllPostsRow, error)
 	GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error)
 	GetChatByID(ctx context.Context, id string) (Chat, error)

@@ -8,7 +8,7 @@ import (
 func ValidateCreateLiveStream(v *validator.Validator, req *CreateLiveStreamRequest) {
 
 	v.Check(req.LocationCode != "", "location code is required")
-	v.Check(len(req.LocationCode) == 2, "location code must be 2 characters")
+
 	v.Check(req.Latitude >= -90 && req.Latitude <= 90, "latitude must be between -90 and 90")
 	v.Check(req.Longitude >= -180 && req.Longitude <= 180, "longitude must be between -180 and 180")
 
