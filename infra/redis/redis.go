@@ -93,7 +93,7 @@ func (r *RedisClient) ensureStreamGroup(ctx context.Context) error {
 
 // AddToStream adds an event to the specified Redis Stream.
 func (r *RedisClient) AddToStream(ctx context.Context, streamName, eventType, entityID, userID string, data map[string]interface{}) error {
-	values := map[string]interface{}{
+	values := map[string]any{
 		"type":      eventType,
 		"entity_id": entityID,
 		"user_id":   userID,
@@ -132,7 +132,6 @@ func (r *RedisClient) ReadStream(ctx context.Context, streamName, consumerGroup,
 	return []redis.XMessage{}, nil
 }
 
-// AckMessage acknowledges successful processing of a message.
 func (r *RedisClient) AckMessage(ctx context.Context, streamName, consumerGroup, messageID string) error {
 	return r.Client.XAck(ctx, streamName, consumerGroup, messageID).Err()
 }

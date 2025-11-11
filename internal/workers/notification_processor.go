@@ -3,7 +3,6 @@ package workers
 import (
 	"context"
 	"fmt"
-	"log"
 	"strconv"
 	"time"
 
@@ -119,7 +118,6 @@ func (p *NotificationProcessor) processPostNotification(ctx context.Context, job
 		return fmt.Errorf("invalid longitude value: %w", err)
 	}
 
-	log.Println("Processing post notification for postID:", postID)
 	return p.notificationHandler.SendPostNotification(ctx, postID, authorID, authorName, latitude, longitude)
 }
 

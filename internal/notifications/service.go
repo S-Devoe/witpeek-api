@@ -358,7 +358,7 @@ func (h *NotificationHandler) SendChatNotification(ctx context.Context, recipien
 
 // SendPostNotification sends post notifications to followers and nearby users
 func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, authorID, authorName string, latitude, longitude float64) error {
-	log.Println("SendPostNotification called for postID:", postID)
+
 	// Get follower count first
 	followerCount, err := h.Deps.Store.GetFollowerCountByUserID(ctx, authorID)
 	if err != nil {
