@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/messaging"
@@ -52,17 +53,20 @@ func NewFCMService(cfg config.Config) (*FCMService, error) {
 		}, opt)
 	} else if cfg.FCMPrivateKey != "" {
 		// Use individual environment variables to create service account
+		privateKey := strings.ReplaceAll(cfg.FCMPrivateKey, `\n`, "\n")
+
 		serviceAccountKey := map[string]interface{}{
 			"type":                        "service_account",
 			"project_id":                  cfg.FCMProjectID,
 			"private_key_id":              cfg.FCMPrivateKeyID,
-			"private_key":                 cfg.FCMPrivateKey,
+			"private_key":                 privateKey,
 			"client_email":                cfg.FCMClientEmail,
 			"client_id":                   cfg.FCMClientID,
 			"auth_uri":                    cfg.FCMAuthUri,
 			"token_uri":                   cfg.FCMTokenURI,
 			"auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
 			"client_x509_cert_url":        fmt.Sprintf("https://www.googleapis.com/robot/v1/metadata/x509/%s", cfg.FCMClientEmail),
+			"universe_domain":             "googleapis.com",
 		}
 
 		jsonKey, err := json.Marshal(serviceAccountKey)
@@ -74,6 +78,7 @@ func NewFCMService(cfg config.Config) (*FCMService, error) {
 		app, err = firebase.NewApp(ctx, &firebase.Config{
 			ProjectID: cfg.FCMProjectID,
 		}, opt)
+
 	} else {
 		return nil, fmt.Errorf("FCM configuration is incomplete. Either set FCM_SERVICE_ACCOUNT_KEY file path or individual FCM environment variables")
 	}
@@ -242,9 +247,20 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 		},
 	}
 
-	response, err := f.client.SendMulticast(ctx, message)
+	response, err := f.client.SendEachForMulticast(ctx, message)
 	if err != nil {
 		return nil, fmt.Errorf("failed to send multicast message: %w", err)
+	}
+	log.Printf("Multicast message sent: %d successful, %d failed", response.SuccessCount, response.FailureCount)
+	log.Printf("Responses: %+v", response)
+
+	for i, r := range response.Responses {
+		token := tokens[i]
+		if r.Success {
+			log.Printf("✅ Sent to %s, message ID: %s", token, r.MessageID)
+		} else {
+			log.Printf("❌ Failed for %s, error: %v", token, r.Error)
+		}
 	}
 
 	results := make(map[string]*SendResult)

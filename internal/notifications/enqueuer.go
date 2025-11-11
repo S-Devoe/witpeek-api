@@ -119,23 +119,30 @@ func (ne *NotificationEnqueuer) EnqueueSingleUserNotification(ctx context.Contex
 
 // enqueueJob enqueues a job to the notification stream
 func (ne *NotificationEnqueuer) enqueueJob(ctx context.Context, job *NotificationJob) error {
-	// Generate job ID
+
 	jobID, err := helpers.GenerateULID()
 	if err != nil {
 		return fmt.Errorf("failed to generate job ID: %w", err)
 	}
 
-	// Serialize job payload
 	payloadJSON, err := json.Marshal(job.Payload)
 	if err != nil {
 		return fmt.Errorf("failed to serialize job payload: %w", err)
 	}
 
-	// Prepare Redis stream fields
-	fields := map[string]interface{}{
-		"id":      jobID.String(),
-		"type":    job.Type,
-		"payload": string(payloadJSON),
+	fields := map[string]any{
+		"id":   jobID.String(),
+		"type": job.Type,
+		// "payload": string(payloadJSON),
+	}
+
+	var payloadMap map[string]any
+	if err := json.Unmarshal(payloadJSON, &payloadMap); err != nil {
+		return fmt.Errorf("failed to unmarshal payload for merge: %w", err)
+	}
+
+	for k, v := range payloadMap {
+		fields[k] = v
 	}
 
 	// Add to Redis stream

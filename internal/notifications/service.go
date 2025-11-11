@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strconv"
 	"time"
 
@@ -225,10 +226,13 @@ func (h *NotificationHandler) SendNotification(ctx context.Context, req Notifica
 		return nil
 	}
 
+	log.Printf("Sending FCM notifications to %d users", len(req.UserIDs))
+
 	results, err := h.Deps.FCMService.SendToTokens(ctx, allTokens, fcmPayload)
 	if err != nil {
 		return fmt.Errorf("failed to send FCM notifications: %w", err)
 	}
+	log.Printf("FCM send results: %+v", results)
 
 	// Process results and update delivery logs
 	for token, result := range results {
@@ -354,6 +358,7 @@ func (h *NotificationHandler) SendChatNotification(ctx context.Context, recipien
 
 // SendPostNotification sends post notifications to followers and nearby users
 func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, authorID, authorName string, latitude, longitude float64) error {
+
 	// Get follower count first
 	followerCount, err := h.Deps.Store.GetFollowerCountByUserID(ctx, authorID)
 	if err != nil {
@@ -422,6 +427,7 @@ func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, 
 	allUserIDs := append(followerIDs, nearbyUserIDs...)
 	uniqueUserIDs := removeDuplicates(allUserIDs)
 
+	log.Println("Total unique users to notify for postID", postID, ":", len(uniqueUserIDs))
 	if len(uniqueUserIDs) == 0 {
 		return nil
 	}
@@ -430,8 +436,8 @@ func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, 
 	if len(uniqueUserIDs) > MaxNotificationBatchSize {
 		return h.sendNotificationInBatches(ctx, NotificationRequest{
 			UserIDs:          uniqueUserIDs,
-			Title:            fmt.Sprintf("%s posted something new", authorName),
-			Body:             "Check out the latest post near you!",
+			Title:            fmt.Sprintf("%s created a post alert", authorName),
+			Body:             "Check out this alert near you!",
 			NotificationType: "post",
 			ReferenceID:      postID,
 			Data: map[string]string{
@@ -442,10 +448,11 @@ func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, 
 		}, MaxNotificationBatchSize)
 	}
 
+	log.Printf("Sending post notification to %d users for postID: %s", len(uniqueUserIDs), postID)
 	return h.SendNotification(ctx, NotificationRequest{
 		UserIDs:          uniqueUserIDs,
-		Title:            fmt.Sprintf("%s posted something new", authorName),
-		Body:             "Check out the latest post near you!",
+		Title:            fmt.Sprintf("%s created a post alert", authorName),
+		Body:             "Check out this alert near you!",
 		NotificationType: "post",
 		ReferenceID:      postID,
 		Data: map[string]string{
