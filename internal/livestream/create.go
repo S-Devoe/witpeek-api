@@ -3,7 +3,6 @@ package livestream
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers"
@@ -64,32 +63,15 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 	roomULID, _ := helpers.GenerateULID()
 	roomID := fmt.Sprintf("room_%s", roomULID.String())
 
-	// Determine initial status
-	status := db.LiveStreamStatusScheduled
-	if req.ScheduledStartTime == nil || req.ScheduledStartTime.Before(time.Now()) {
-		status = db.LiveStreamStatusLive
-	}
-
 	// Create live stream
 	arg := db.CreateLiveStreamParams{
-		ID:                 streamULID.String(),
-		HostID:             hostID,
-		StreamID:           streamID,
-		RoomID:             roomID,
-		Title:              req.Title,
-		Description:        stringToText(req.Description),
-		ThumbnailUrl:       stringToText(req.ThumbnailURL),
-		Status:             status,
-		ScheduledStartTime: timeToTimestamp(req.ScheduledStartTime),
-		LocationCode:       req.LocationCode,
-		StMakepoint:        req.Longitude,
-		StMakepoint_2:      req.Latitude,
-		IsPublic:           req.IsPublic,
-		AllowComments:      req.AllowComments,
-		AllowScreenShare:   req.AllowScreenShare,
-		MaxViewers:         int32ToInt4(req.MaxViewers),
-		IsPremium:          req.IsPremium,
-		TicketPrice:        stringToNumeric(req.TicketPrice),
+		ID:           streamULID.String(),
+		HostID:       hostID,
+		StreamID:     streamID,
+		RoomID:       roomID,
+		LocationCode: req.LocationCode,
+		Latitude:     req.Latitude,
+		Longitude:    req.Longitude,
 	}
 
 	stream, err := h.Deps.Store.CreateLiveStream(goCtx, arg)
@@ -101,45 +83,41 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	// If stream is live, enqueue notification job to worker
-	if status == db.LiveStreamStatusLive {
-		// Get host info for notification
-		host, err := h.Deps.Store.GetUserByID(goCtx, hostID)
+	// Get host info for notification
+	host, err := h.Deps.Store.GetUserByID(goCtx, hostID)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "failed to get host info for notification",
+		})
+	} else {
+		hostName := fmt.Sprintf("%s %s", host.FirstName.String, host.LastName.String)
+		if hostName == " " {
+			hostName = host.Username.String
+		}
+
+		err = h.NotificationEnqueuer.EnqueueLiveStreamNotification(
+			goCtx,
+			stream.ID,
+			hostID,
+			hostName,
+			fmt.Sprintf("%s started a livestream alert now!", hostName),
+			req.Latitude,
+			req.Longitude,
+		)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
-				"error":   err.Error(),
-				"message": "failed to get host info for notification",
+				"error":     err.Error(),
+				"stream_id": stream.ID,
+				"host_id":   hostID,
+				"action":    "enqueue_livestream_notification",
 			})
 		} else {
-			hostName := fmt.Sprintf("%s %s", host.FirstName.String, host.LastName.String)
-			if hostName == " " {
-				hostName = host.Username.String
-			}
-
-			// Enqueue notification job to worker (efficient, non-blocking, with retries)
-			err = h.NotificationEnqueuer.EnqueueLiveStreamNotification(
-				goCtx,
-				stream.ID,
-				hostID,
-				hostName,
-				req.Title,
-				req.Latitude,
-				req.Longitude,
-			)
-			if err != nil {
-				h.Deps.Logger.PrintError(err, map[string]string{
-					"error":     err.Error(),
-					"stream_id": stream.ID,
-					"host_id":   hostID,
-					"action":    "enqueue_livestream_notification",
-				})
-			} else {
-				h.Deps.Logger.PrintInfo("Live stream notification job enqueued successfully", map[string]string{
-					"stream_id": stream.ID,
-					"host_id":   hostID,
-					"host_name": hostName,
-				})
-			}
+			h.Deps.Logger.PrintInfo("Live stream notification job enqueued successfully", map[string]string{
+				"stream_id": stream.ID,
+				"host_id":   hostID,
+				"host_name": hostName,
+			})
 		}
 	}
 
@@ -168,37 +146,26 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		})
 	}
 
-	// Build response - manually since we don't have the joined data
 	response := LiveStreamResponse{
-		ID:                 stream.ID,
-		HostID:             stream.HostID,
-		StreamID:           stream.StreamID,
-		RoomID:             stream.RoomID,
-		Title:              stream.Title,
-		Description:        textToStringPtr(stream.Description),
-		ThumbnailURL:       textToStringPtr(stream.ThumbnailUrl),
-		Status:             stream.Status,
-		ScheduledStartTime: timestampToTimePtr(stream.ScheduledStartTime),
-		ActualStartTime:    timestampToTimePtr(stream.ActualStartTime),
-		EndTime:            timestampToTimePtr(stream.EndTime),
-		LocationCode:       stream.LocationCode,
-		Latitude:           req.Latitude,
-		Longitude:          req.Longitude,
-		ViewerCount:        stream.ViewerCount,
-		TotalViews:         stream.TotalViews,
-		PeakViewerCount:    stream.PeakViewerCount,
-		LikeCount:          stream.LikeCount,
-		CommentCount:       stream.CommentCount,
-		ShareCount:         stream.ShareCount,
-		IsPublic:           stream.IsPublic,
-		AllowComments:      stream.AllowComments,
-		AllowScreenShare:   stream.AllowScreenShare,
-		MaxViewers:         int4ToInt32Ptr(stream.MaxViewers),
-		IsPremium:          stream.IsPremium,
-		TicketPrice:        numericToStringPtr(stream.TicketPrice),
-		StreamCredentials:  streamCredentials,
-		CreatedAt:          stream.CreatedAt.Time,
-		UpdatedAt:          stream.UpdatedAt.Time,
+		ID:                stream.ID,
+		HostID:            stream.HostID,
+		StreamID:          stream.StreamID,
+		RoomID:            stream.RoomID,
+		Status:            stream.Status,
+		ActualStartTime:   timestampToTimePtr(stream.ActualStartTime),
+		EndTime:           timestampToTimePtr(stream.EndTime),
+		LocationCode:      stream.LocationCode,
+		Latitude:          req.Latitude,
+		Longitude:         req.Longitude,
+		ViewerCount:       stream.ViewerCount,
+		TotalViews:        stream.TotalViews,
+		PeakViewerCount:   stream.PeakViewerCount,
+		CommentCount:      stream.CommentCount,
+		IsPublic:          stream.IsPublic,
+		AllowComments:     stream.AllowComments,
+		StreamCredentials: streamCredentials,
+		CreatedAt:         stream.CreatedAt.Time,
+		UpdatedAt:         stream.UpdatedAt.Time,
 	}
 
 	return responses.OKResponse(ctx, response, "live stream created successfully")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"strings"
 
 	firebase "firebase.google.com/go/v4"
@@ -188,9 +189,7 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 	// Convert custom data to string map for FCM
 	dataMap := make(map[string]string)
 	if payload.Data != nil {
-		for k, v := range payload.Data {
-			dataMap[k] = v
-		}
+		maps.Copy(dataMap, payload.Data)
 	}
 
 	// Add metadata

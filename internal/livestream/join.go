@@ -55,8 +55,8 @@ func (h *Handler) JoinLiveStreamHandler(ctx *fiber.Ctx) error {
 	if stream.Status != db.LiveStreamStatusLive {
 		if stream.Status == db.LiveStreamStatusScheduled {
 			// Allow joining 5 minutes before scheduled start
-			if stream.ScheduledStartTime.Valid {
-				scheduledTime := stream.ScheduledStartTime.Time
+			if stream.ActualStartTime.Valid {
+				scheduledTime := stream.ActualStartTime.Time
 				if time.Until(scheduledTime) > 5*time.Minute {
 					return responses.BadRequest(ctx, fmt.Errorf("stream hasn't started yet"))
 				}
@@ -65,16 +65,6 @@ func (h *Handler) JoinLiveStreamHandler(ctx *fiber.Ctx) error {
 			}
 		} else {
 			return responses.BadRequest(ctx, fmt.Errorf("stream is not available (status: %s)", stream.Status))
-		}
-	}
-
-	// Check if stream is public or if user has access
-	if !stream.IsPublic {
-		// If premium, check if user has purchased ticket
-		if stream.IsPremium {
-			// TODO: Check if user has purchased ticket
-			// For now, return error
-			return responses.BadRequest(ctx, fmt.Errorf("this is a premium stream, ticket required"))
 		}
 	}
 

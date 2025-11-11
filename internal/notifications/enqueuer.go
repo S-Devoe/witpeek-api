@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	NotificationJobTypePush = "notification_push"
+	NotificationJobTypePush       = "notification_push"
+	NotificationJobTypeLiveStream = "livestream_notification"
 )
 
 // NotificationEnqueuer handles enqueuing notification jobs to Redis streams
@@ -70,8 +71,8 @@ func (ne *NotificationEnqueuer) EnqueuePostNotification(ctx context.Context, pos
 // EnqueueLiveStreamNotification enqueues a live stream notification job
 func (ne *NotificationEnqueuer) EnqueueLiveStreamNotification(ctx context.Context, streamID, hostID, hostName, title string, latitude, longitude float64) error {
 	job := &NotificationJob{
-		Type: "livestream_notification",
-		Payload: map[string]interface{}{
+		Type: NotificationJobTypeLiveStream,
+		Payload: map[string]any{
 			"stream_id": streamID,
 			"host_id":   hostID,
 			"host_name": hostName,

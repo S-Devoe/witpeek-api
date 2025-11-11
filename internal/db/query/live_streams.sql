@@ -4,23 +4,17 @@ INSERT INTO live_streams (
     host_id,
     stream_id,
     room_id,
-    title,
-    description,
-    thumbnail_url,
     status,
-    scheduled_start_time,
     location_code,
-    location,
-    is_public,
-    allow_comments,
-    allow_screen_share,
-    max_viewers,
-    is_premium,
-    ticket_price
+    location
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 
-    ST_SetSRID(ST_MakePoint($11, $12), 4326)::geography,
-    $13, $14, $15, $16, $17, $18
+    sqlc.arg(id),
+    sqlc.arg(host_id),
+    sqlc.arg(stream_id),
+    sqlc.arg(room_id),
+    sqlc.arg(status),
+    sqlc.arg(location_code),
+    ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography
 )
 RETURNING *;
 
@@ -77,9 +71,7 @@ UPDATE live_streams
 SET 
     viewer_count = $2,
     total_views = $3,
-    like_count = $4,
-    comment_count = $5,
-    share_count = $6,
+    comment_count = $4,
     updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL;
 
@@ -94,16 +86,6 @@ UPDATE live_streams
 SET viewer_count = GREATEST(0, viewer_count - 1)
 WHERE id = $1 AND deleted_at IS NULL;
 
--- name: UpdateLiveStreamDetails :exec
-UPDATE live_streams
-SET 
-    title = COALESCE(sqlc.narg('title'), title),
-    description = COALESCE(sqlc.narg('description'), description),
-    thumbnail_url = COALESCE(sqlc.narg('thumbnail_url'), thumbnail_url),
-    allow_comments = COALESCE(sqlc.narg('allow_comments'), allow_comments),
-    allow_screen_share = COALESCE(sqlc.narg('allow_screen_share'), allow_screen_share),
-    updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: DeleteLiveStream :exec
 UPDATE live_streams
@@ -180,7 +162,6 @@ WHERE ls.host_id = $1
 ORDER BY ls.created_at DESC
 LIMIT $2 OFFSET $3;
 
--- Viewer Management (simplified for analytics)
 
 -- name: UpsertLiveStreamViewer :one
 INSERT INTO live_stream_viewers (
@@ -230,7 +211,6 @@ LIMIT $2 OFFSET $3;
 -- name: GetUserViewHistory :many
 SELECT 
     lsv.*,
-    ls.title as stream_title,
     ls.host_id as host_id,
     u.name as host_name,
     u.username as host_username
@@ -241,7 +221,6 @@ WHERE lsv.user_id = $1
 ORDER BY lsv.joined_at DESC
 LIMIT $2 OFFSET $3;
 
--- Comments
 
 -- name: AddLiveStreamComment :one
 INSERT INTO live_stream_comments (
@@ -267,39 +246,6 @@ WHERE lsc.stream_id = $1
 ORDER BY lsc.created_at DESC
 LIMIT $2 OFFSET $3;
 
--- name: DeleteLiveStreamComment :exec
-UPDATE live_stream_comments
-SET is_deleted = true, deleted_at = NOW()
-WHERE id = $1;
-
--- name: PinLiveStreamComment :exec
-UPDATE live_stream_comments
-SET is_pinned = $2
-WHERE id = $1;
-
--- Likes
-
--- name: LikeLiveStream :exec
-INSERT INTO live_stream_likes (stream_id, user_id)
-VALUES ($1, $2)
-ON CONFLICT (stream_id, user_id) DO NOTHING;
-
--- name: UnlikeLiveStream :exec
-DELETE FROM live_stream_likes
-WHERE stream_id = $1 AND user_id = $2;
-
--- name: HasUserLikedStream :one
-SELECT EXISTS(
-    SELECT 1 FROM live_stream_likes
-    WHERE stream_id = $1 AND user_id = $2
-) as liked;
-
--- name: GetStreamLikesCount :one
-SELECT COUNT(*) as count
-FROM live_stream_likes
-WHERE stream_id = $1;
-
--- Notification Queries
 
 -- name: GetFollowerIDsForLiveStreamNotification :many
 SELECT follower_id

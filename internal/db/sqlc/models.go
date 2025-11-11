@@ -498,34 +498,25 @@ type Follow struct {
 }
 
 type LiveStream struct {
-	ID                 string           `json:"id"`
-	HostID             string           `json:"hostId"`
-	StreamID           string           `json:"streamId"`
-	RoomID             string           `json:"roomId"`
-	Title              string           `json:"title"`
-	Description        pgtype.Text      `json:"description"`
-	ThumbnailUrl       pgtype.Text      `json:"thumbnailUrl"`
-	Status             LiveStreamStatus `json:"status"`
-	ScheduledStartTime pgtype.Timestamp `json:"scheduledStartTime"`
-	ActualStartTime    pgtype.Timestamp `json:"actualStartTime"`
-	EndTime            pgtype.Timestamp `json:"endTime"`
-	LocationCode       string           `json:"locationCode"`
-	Location           interface{}      `json:"location"`
-	ViewerCount        int32            `json:"viewerCount"`
-	PeakViewerCount    int32            `json:"peakViewerCount"`
-	TotalViews         int32            `json:"totalViews"`
-	LikeCount          int32            `json:"likeCount"`
-	CommentCount       int32            `json:"commentCount"`
-	ShareCount         int32            `json:"shareCount"`
-	IsPublic           bool             `json:"isPublic"`
-	AllowComments      bool             `json:"allowComments"`
-	AllowScreenShare   bool             `json:"allowScreenShare"`
-	MaxViewers         pgtype.Int4      `json:"maxViewers"`
-	IsPremium          bool             `json:"isPremium"`
-	TicketPrice        pgtype.Numeric   `json:"ticketPrice"`
-	CreatedAt          pgtype.Timestamp `json:"createdAt"`
-	UpdatedAt          pgtype.Timestamp `json:"updatedAt"`
-	DeletedAt          pgtype.Timestamp `json:"deletedAt"`
+	ID              string           `json:"id"`
+	HostID          string           `json:"hostId"`
+	StreamID        string           `json:"streamId"`
+	RoomID          string           `json:"roomId"`
+	Status          LiveStreamStatus `json:"status"`
+	ActualStartTime pgtype.Timestamp `json:"actualStartTime"`
+	EndTime         pgtype.Timestamp `json:"endTime"`
+	LocationCode    string           `json:"locationCode"`
+	Location        interface{}      `json:"location"`
+	ViewerCount     int32            `json:"viewerCount"`
+	PeakViewerCount int32            `json:"peakViewerCount"`
+	TotalViews      int32            `json:"totalViews"`
+	CommentCount    int32            `json:"commentCount"`
+	IsPublic        bool             `json:"isPublic"`
+	AllowComments   bool             `json:"allowComments"`
+	MaxViewers      pgtype.Int4      `json:"maxViewers"`
+	CreatedAt       pgtype.Timestamp `json:"createdAt"`
+	UpdatedAt       pgtype.Timestamp `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamp `json:"deletedAt"`
 }
 
 type LiveStreamComment struct {
@@ -536,12 +527,6 @@ type LiveStreamComment struct {
 	IsPinned  bool             `json:"isPinned"`
 	IsDeleted bool             `json:"isDeleted"`
 	DeletedAt pgtype.Timestamp `json:"deletedAt"`
-	CreatedAt pgtype.Timestamp `json:"createdAt"`
-}
-
-type LiveStreamLike struct {
-	StreamID  string           `json:"streamId"`
-	UserID    string           `json:"userId"`
 	CreatedAt pgtype.Timestamp `json:"createdAt"`
 }
 

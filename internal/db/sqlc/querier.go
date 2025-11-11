@@ -14,7 +14,6 @@ import (
 type Querier interface {
 	// Chat Participants Management
 	AddChatParticipant(ctx context.Context, arg AddChatParticipantParams) (ChatParticipant, error)
-	// Comments
 	AddLiveStreamComment(ctx context.Context, arg AddLiveStreamCommentParams) (LiveStreamComment, error)
 	BatchMarkMessagesAsRead(ctx context.Context, arg BatchMarkMessagesAsReadParams) error
 	BulkCreateMessageStatus(ctx context.Context, arg BulkCreateMessageStatusParams) error
@@ -56,7 +55,6 @@ type Querier interface {
 	DecrementPostLikeCount(ctx context.Context, id string) error
 	DeleteChat(ctx context.Context, id string) error
 	DeleteLiveStream(ctx context.Context, id string) error
-	DeleteLiveStreamComment(ctx context.Context, id string) error
 	DeleteMessage(ctx context.Context, arg DeleteMessageParams) error
 	DeletePost(ctx context.Context, id string) error
 	DeleteTokenByUserId(ctx context.Context, userID string) error
@@ -87,7 +85,6 @@ type Querier interface {
 	GetFollowerCountByUserID(ctx context.Context, followedID string) (int64, error)
 	GetFollowerIDsByUserID(ctx context.Context, followedID string) ([]string, error)
 	GetFollowerIDsByUserIDWithLimit(ctx context.Context, arg GetFollowerIDsByUserIDWithLimitParams) ([]string, error)
-	// Notification Queries
 	GetFollowerIDsForLiveStreamNotification(ctx context.Context, arg GetFollowerIDsForLiveStreamNotificationParams) ([]string, error)
 	GetLastMessage(ctx context.Context, chatID string) (GetLastMessageRow, error)
 	GetLatestTokenByUserID(ctx context.Context, arg GetLatestTokenByUserIDParams) (Token, error)
@@ -117,7 +114,6 @@ type Querier interface {
 	GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPostByIDRow, error)
 	GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorIDParams) ([]GetPostsByAuthorIDRow, error)
 	GetRecentChatsForUser(ctx context.Context, arg GetRecentChatsForUserParams) ([]GetRecentChatsForUserRow, error)
-	GetStreamLikesCount(ctx context.Context, streamID string) (int64, error)
 	GetStreamViewers(ctx context.Context, arg GetStreamViewersParams) ([]GetStreamViewersRow, error)
 	GetStreamViewersCount(ctx context.Context, streamID string) (int64, error)
 	// Offline Message Delivery Queries
@@ -138,7 +134,6 @@ type Querier interface {
 	GetUserNotifications(ctx context.Context, arg GetUserNotificationsParams) ([]Notification, error)
 	GetUserViewHistory(ctx context.Context, arg GetUserViewHistoryParams) ([]GetUserViewHistoryRow, error)
 	GetUsersWithinRadius(ctx context.Context, arg GetUsersWithinRadiusParams) ([]GetUsersWithinRadiusRow, error)
-	HasUserLikedStream(ctx context.Context, arg HasUserLikedStreamParams) (bool, error)
 	IncrementCommentLikeCount(ctx context.Context, id string) error
 	IncrementLiveStreamViewerCount(ctx context.Context, id string) error
 	IncrementPostCommentCount(ctx context.Context, id string) error
@@ -146,8 +141,6 @@ type Querier interface {
 	IncrementPostViewCount(ctx context.Context, id string) error
 	IsUserInChat(ctx context.Context, arg IsUserInChatParams) (bool, error)
 	LikeComment(ctx context.Context, arg LikeCommentParams) error
-	// Likes
-	LikeLiveStream(ctx context.Context, arg LikeLiveStreamParams) error
 	LikePost(ctx context.Context, arg LikePostParams) error
 	// Mark messages as delivered for a specific user in a chat
 	MarkMessagesAsDelivered(ctx context.Context, arg MarkMessagesAsDeliveredParams) error
@@ -159,7 +152,6 @@ type Querier interface {
 	MarkNotificationRead(ctx context.Context, id string) error
 	MarkNotificationSent(ctx context.Context, id string) error
 	MarkSpecificMessageAsRead(ctx context.Context, arg MarkSpecificMessageAsReadParams) (MessageStatus, error)
-	PinLiveStreamComment(ctx context.Context, arg PinLiveStreamCommentParams) error
 	PostExists(ctx context.Context, id string) (bool, error)
 	RegisterDeviceToken(ctx context.Context, arg RegisterDeviceTokenParams) (UserDevice, error)
 	RemoveChatParticipant(ctx context.Context, arg RemoveChatParticipantParams) (ChatParticipant, error)
@@ -168,12 +160,10 @@ type Querier interface {
 	ToggleUserLocationEnabled(ctx context.Context, id string) error
 	UnfollowUser(ctx context.Context, arg UnfollowUserParams) error
 	UnlikeComment(ctx context.Context, arg UnlikeCommentParams) error
-	UnlikeLiveStream(ctx context.Context, arg UnlikeLiveStreamParams) error
 	UnlikePost(ctx context.Context, arg UnlikePostParams) error
 	UpdateChat(ctx context.Context, arg UpdateChatParams) (Chat, error)
 	UpdateDeliveryStatus(ctx context.Context, arg UpdateDeliveryStatusParams) error
 	UpdateDeviceLastUsed(ctx context.Context, deviceToken string) error
-	UpdateLiveStreamDetails(ctx context.Context, arg UpdateLiveStreamDetailsParams) error
 	UpdateLiveStreamMetrics(ctx context.Context, arg UpdateLiveStreamMetricsParams) error
 	UpdateLiveStreamStatus(ctx context.Context, arg UpdateLiveStreamStatusParams) error
 	UpdateMessage(ctx context.Context, arg UpdateMessageParams) (Message, error)
@@ -182,7 +172,6 @@ type Querier interface {
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error)
 	UpdateViewerEngagement(ctx context.Context, arg UpdateViewerEngagementParams) error
 	UpdateViewerWatchDuration(ctx context.Context, arg UpdateViewerWatchDurationParams) error
-	// Viewer Management (simplified for analytics)
 	UpsertLiveStreamViewer(ctx context.Context, arg UpsertLiveStreamViewerParams) (LiveStreamViewer, error)
 	UserNameTaken(ctx context.Context, username pgtype.Text) (bool, error)
 	VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (VerifyUserByPhoneNumberRow, error)

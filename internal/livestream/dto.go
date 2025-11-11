@@ -9,19 +9,9 @@ import (
 // DTOs for API requests/responses
 
 type CreateLiveStreamRequest struct {
-	Title              string     `json:"title" validate:"required,min=1,max=255"`
-	Description        string     `json:"description" validate:"max=2000"`
-	ThumbnailURL       string     `json:"thumbnail_url" validate:"omitempty,url"`
-	ScheduledStartTime *time.Time `json:"scheduled_start_time"`
-	LocationCode       string     `json:"location_code" validate:"required,len=2"`
-	Latitude           float64    `json:"latitude" validate:"required,latitude"`
-	Longitude          float64    `json:"longitude" validate:"required,longitude"`
-	IsPublic           bool       `json:"is_public"`
-	AllowComments      bool       `json:"allow_comments"`
-	AllowScreenShare   bool       `json:"allow_screen_share"`
-	MaxViewers         *int32     `json:"max_viewers" validate:"omitempty,min=1"`
-	IsPremium          bool       `json:"is_premium"`
-	TicketPrice        *string    `json:"ticket_price" validate:"omitempty,numeric"`
+	LocationCode string  `json:"location_code" validate:"required,len=2"`
+	Latitude     float64 `json:"latitude" validate:"required,latitude"`
+	Longitude    float64 `json:"longitude" validate:"required,longitude"`
 }
 
 type UpdateLiveStreamRequest struct {

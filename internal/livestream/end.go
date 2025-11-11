@@ -94,7 +94,6 @@ func (h *Handler) EndLiveStreamHandler(ctx *fiber.Ctx) error {
 		"total_views":   stream.TotalViews,
 		"peak_viewers":  stream.PeakViewerCount,
 		"viewer_count":  stream.ViewerCount,
-		"like_count":    stream.LikeCount,
 		"comment_count": stream.CommentCount,
 	})
 }

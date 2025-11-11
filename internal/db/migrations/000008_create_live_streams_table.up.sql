@@ -14,7 +14,6 @@ CREATE TABLE IF NOT EXISTS live_streams (
     
     -- Status and lifecycle
     status live_stream_status NOT NULL DEFAULT 'scheduled',
-    scheduled_start_time TIMESTAMP,
     actual_start_time TIMESTAMP,
     end_time TIMESTAMP,
     
@@ -31,12 +30,12 @@ CREATE TABLE IF NOT EXISTS live_streams (
     -- Stream settings
     is_public BOOLEAN NOT NULL DEFAULT true,
     allow_comments BOOLEAN NOT NULL DEFAULT true,
-    allow_screen_share BOOLEAN NOT NULL DEFAULT false,
+    -- allow_screen_share BOOLEAN NOT NULL DEFAULT false,
     max_viewers INTEGER DEFAULT NULL, -- NULL means unlimited
 
     -- Monetization (for future use, not yet implemented)
-    is_premium BOOLEAN NOT NULL DEFAULT false,
-    ticket_price DECIMAL(10, 2),
+    -- is_premium BOOLEAN NOT NULL DEFAULT false,
+    -- ticket_price DECIMAL(10, 2),
     
     -- Metadata
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
@@ -50,7 +49,8 @@ CREATE INDEX idx_live_streams_status ON live_streams(status) WHERE deleted_at IS
 CREATE INDEX idx_live_streams_stream_id ON live_streams(stream_id);
 CREATE INDEX idx_live_streams_room_id ON live_streams(room_id);
 CREATE INDEX idx_live_streams_created_at ON live_streams(created_at DESC) WHERE deleted_at IS NULL;
-CREATE INDEX idx_live_streams_scheduled_start ON live_streams(scheduled_start_time) WHERE status = 'scheduled' AND deleted_at IS NULL;
+CREATE INDEX idx_live_streams_actual_start_time ON live_streams(actual_start_time) WHERE deleted_at IS NULL;
+CREATE INDEX idx_live_streams_end_time ON live_streams(end_time) WHERE deleted_at IS NULL;
 CREATE INDEX idx_live_streams_location_code ON live_streams(location_code) WHERE deleted_at IS NULL;
 
 -- Spatial index for proximity queries (10km radius notifications)

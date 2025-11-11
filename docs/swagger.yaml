@@ -283,6 +283,18 @@ definitions:
     - DeviceTypeIos
     - DeviceTypeAndroid
     - DeviceTypeWeb
+  db.LiveStreamStatus:
+    enum:
+    - scheduled
+    - live
+    - ended
+    - cancelled
+    type: string
+    x-enum-varnames:
+    - LiveStreamStatusScheduled
+    - LiveStreamStatusLive
+    - LiveStreamStatusEnded
+    - LiveStreamStatusCancelled
   db.MType:
     enum:
     - text
@@ -318,6 +330,184 @@ definitions:
   follow.FollowUserResponse:
     properties:
       message:
+        type: string
+    type: object
+  livestream.CreateLiveStreamRequest:
+    properties:
+      latitude:
+        type: number
+      location_code:
+        type: string
+      longitude:
+        type: number
+    required:
+    - latitude
+    - location_code
+    - longitude
+    type: object
+  livestream.GetStreamWebhookPayload:
+    properties:
+      call:
+        $ref: '#/definitions/livestream.WebhookCall'
+      call_cid:
+        type: string
+      created_at:
+        type: string
+      custom:
+        additionalProperties: true
+        type: object
+      members:
+        items:
+          $ref: '#/definitions/livestream.WebhookMember'
+        type: array
+      received_at:
+        type: string
+      type:
+        type: string
+      user:
+        $ref: '#/definitions/livestream.WebhookUser'
+    type: object
+  livestream.JoinLiveStreamResponse:
+    properties:
+      call_id:
+        type: string
+      message:
+        type: string
+      stream:
+        allOf:
+        - $ref: '#/definitions/livestream.LiveStreamResponse'
+        description: Full stream details
+      stream_credentials:
+        allOf:
+        - $ref: '#/definitions/livestream.StreamCredentials'
+        description: Viewer credentials for GetStream
+      stream_id:
+        type: string
+      viewer_id:
+        type: string
+    type: object
+  livestream.LiveStreamHostInfo:
+    properties:
+      id:
+        type: string
+      image_url:
+        type: string
+      name:
+        type: string
+      username:
+        type: string
+    type: object
+  livestream.LiveStreamResponse:
+    properties:
+      actual_start_time:
+        type: string
+      allow_comments:
+        type: boolean
+      allow_screen_share:
+        type: boolean
+      comment_count:
+        type: integer
+      created_at:
+        type: string
+      description:
+        type: string
+      end_time:
+        type: string
+      host:
+        $ref: '#/definitions/livestream.LiveStreamHostInfo'
+      host_id:
+        type: string
+      id:
+        type: string
+      is_premium:
+        type: boolean
+      is_public:
+        type: boolean
+      latitude:
+        type: number
+      like_count:
+        type: integer
+      location_code:
+        type: string
+      longitude:
+        type: number
+      max_viewers:
+        type: integer
+      peak_viewer_count:
+        type: integer
+      room_id:
+        type: string
+      scheduled_start_time:
+        type: string
+      share_count:
+        type: integer
+      status:
+        $ref: '#/definitions/db.LiveStreamStatus'
+      stream_credentials:
+        allOf:
+        - $ref: '#/definitions/livestream.StreamCredentials'
+        description: GetStream authentication
+      stream_id:
+        type: string
+      thumbnail_url:
+        type: string
+      ticket_price:
+        type: string
+      title:
+        type: string
+      total_views:
+        type: integer
+      updated_at:
+        type: string
+      viewer_count:
+        type: integer
+    type: object
+  livestream.StreamCredentials:
+    properties:
+      api_key:
+        type: string
+      call_id:
+        type: string
+      call_type:
+        description: '"livestream" or "default"'
+        type: string
+      user_id:
+        type: string
+      user_token:
+        type: string
+    type: object
+  livestream.WebhookCall:
+    properties:
+      created_at:
+        type: string
+      custom:
+        additionalProperties: true
+        type: object
+      id:
+        type: string
+      type:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  livestream.WebhookMember:
+    properties:
+      created_at:
+        type: string
+      role:
+        type: string
+      updated_at:
+        type: string
+      user_id:
+        type: string
+    type: object
+  livestream.WebhookUser:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      role:
         type: string
     type: object
   notifications.DeleteDeviceTokenResponse:
@@ -990,6 +1180,220 @@ paths:
       summary: Unfollow a user
       tags:
       - follow
+  /livestreams:
+    post:
+      consumes:
+      - application/json
+      description: Creates a new live stream and sends notifications to followers
+        and nearby users
+      parameters:
+      - description: Live stream details
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/livestream.CreateLiveStreamRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/livestream.LiveStreamResponse'
+      security:
+      - BearerAuth: []
+      summary: Create Live Stream
+      tags:
+      - livestreams
+  /livestreams/{streamId}/end:
+    post:
+      consumes:
+      - application/json
+      description: Ends a live stream and updates all viewer metrics
+      parameters:
+      - description: Stream ID
+        in: path
+        name: streamId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: End Live Stream
+      tags:
+      - livestreams
+  /livestreams/{streamId}/join:
+    post:
+      consumes:
+      - application/json
+      description: Join a live stream and receive viewer credentials for watching
+        and chatting
+      parameters:
+      - description: Stream ID
+        in: path
+        name: streamId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/livestream.JoinLiveStreamResponse'
+      security:
+      - BearerAuth: []
+      summary: Join Live Stream
+      tags:
+      - livestreams
+  /livestreams/{streamId}/leave:
+    post:
+      consumes:
+      - application/json
+      description: Leave a live stream and update viewer metrics
+      parameters:
+      - description: Stream ID
+        in: path
+        name: streamId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Leave Live Stream
+      tags:
+      - livestreams
+  /livestreams/webhooks/stream-ended:
+    post:
+      consumes:
+      - application/json
+      description: Webhook called by GetStream when a livestream ends
+      parameters:
+      - description: GetStream signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Webhook payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/livestream.GetStreamWebhookPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: GetStream Webhook - Stream Ended
+      tags:
+      - livestreams-webhooks
+  /livestreams/webhooks/stream-started:
+    post:
+      consumes:
+      - application/json
+      description: Webhook called by GetStream when a livestream starts
+      parameters:
+      - description: GetStream signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Webhook payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/livestream.GetStreamWebhookPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: GetStream Webhook - Stream Started
+      tags:
+      - livestreams-webhooks
+  /livestreams/webhooks/viewer-joined:
+    post:
+      consumes:
+      - application/json
+      description: Webhook called by GetStream when a viewer joins
+      parameters:
+      - description: GetStream signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Webhook payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/livestream.GetStreamWebhookPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: GetStream Webhook - Viewer Joined
+      tags:
+      - livestreams-webhooks
+  /livestreams/webhooks/viewer-left:
+    post:
+      consumes:
+      - application/json
+      description: Webhook called by GetStream when a viewer leaves
+      parameters:
+      - description: GetStream signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Webhook payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/livestream.GetStreamWebhookPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: GetStream Webhook - Viewer Left
+      tags:
+      - livestreams-webhooks
   /news:
     get:
       description: Fetches news articles related to theft or robbery
