@@ -58,6 +58,10 @@ type Config struct {
 	// ZegoCloud Live Streaming
 	ZegoAppID        uint32 `env:"ZEGO_APP_ID"`
 	ZegoServerSecret string `env:"ZEGO_SERVER_SECRET"`
+
+	// GetStream
+	GetStreamAPIKey    string `env:"GET_STREAM_API_KEY"`
+	GetStreamAPISecret string `env:"GET_STREAM_API_SECRET"`
 }
 
 func LoadConfig() Config {
@@ -110,6 +114,9 @@ func LoadConfig() Config {
 		// ZegoCloud configs
 		ZegoAppID:        uint32(getEnvInt("ZEGO_APP_ID", 0)),
 		ZegoServerSecret: getEnv("ZEGO_SERVER_SECRET", ""),
+		// GetStream configs
+		GetStreamAPIKey:    getEnv("GET_STREAM_API_KEY", ""),
+		GetStreamAPISecret: getEnv("GET_STREAM_API_SECRET", ""),
 	}
 
 }
