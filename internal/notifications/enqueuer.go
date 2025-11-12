@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	NotificationJobTypePush       = "notification_push"
-	NotificationJobTypeLiveStream = "livestream_notification"
+	// job type
+	NotificationJobTypePush = "notification_push"
+	// notif type
+	NotificationTypeLiveStream = "livestream"
 )
 
 // NotificationEnqueuer handles enqueuing notification jobs to Redis streams
@@ -71,14 +73,15 @@ func (ne *NotificationEnqueuer) EnqueuePostNotification(ctx context.Context, pos
 // EnqueueLiveStreamNotification enqueues a live stream notification job
 func (ne *NotificationEnqueuer) EnqueueLiveStreamNotification(ctx context.Context, streamID, hostID, hostName, title string, latitude, longitude float64) error {
 	job := &NotificationJob{
-		Type: NotificationJobTypeLiveStream,
+		Type: NotificationJobTypePush,
 		Payload: map[string]any{
-			"stream_id": streamID,
-			"host_id":   hostID,
-			"host_name": hostName,
-			"title":     title,
-			"latitude":  latitude,
-			"longitude": longitude,
+			"stream_id":         streamID,
+			"host_id":           hostID,
+			"host_name":         hostName,
+			"title":             title,
+			"latitude":          latitude,
+			"longitude":         longitude,
+			"notification_type": NotificationTypeLiveStream,
 		},
 	}
 	return ne.enqueueJob(ctx, job)
@@ -88,7 +91,7 @@ func (ne *NotificationEnqueuer) EnqueueLiveStreamNotification(ctx context.Contex
 func (ne *NotificationEnqueuer) EnqueueGenericNotification(ctx context.Context, userIDs []string, title, body, notificationType, referenceID string, data map[string]string, customData map[string]interface{}) error {
 	job := &NotificationJob{
 		Type: NotificationJobTypePush,
-		Payload: map[string]interface{}{
+		Payload: map[string]any{
 			"notification_type": notificationType,
 			"user_ids":          userIDs,
 			"title":             title,

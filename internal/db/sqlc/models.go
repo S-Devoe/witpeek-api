@@ -492,6 +492,7 @@ type CommentLike struct {
 }
 
 type Follow struct {
+	ID         string    `json:"id"`
 	FollowerID string    `json:"followerId"`
 	FollowedID string    `json:"followedId"`
 	CreatedAt  time.Time `json:"createdAt"`

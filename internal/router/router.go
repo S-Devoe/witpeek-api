@@ -47,6 +47,7 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	// Public routes
 	auth.NewHandler(appDeps).RegisterRoutes(api)
 	notifications.NewNotificationHandler(appDeps).RegisterRoutes(api)
+	livestream.NewHandler(appDeps).RegisterUnguaredRoutes(api)
 
 	// Auth. Guarded routes
 	guardedRoutes := api.Group("", middleware.AuthMiddleware(appDeps.TokenMaker))

@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	NotificationTypeChat = "chat"
-	NotificationTypePost = "post"
+	NotificationTypeChat       = "chat"
+	NotificationTypePost       = "post"
+	NotificationTypeLivestream = "livestream"
 )
 
 type NotificationProcessor struct {
@@ -53,6 +54,8 @@ func (p *NotificationProcessor) Process(ctx context.Context, job *Job) error {
 		return p.processChatNotification(ctx, job)
 	case NotificationTypePost:
 		return p.processPostNotification(ctx, job)
+	case NotificationTypeLivestream:
+		return p.processLivestreamNotification(ctx, job)
 	default:
 		return p.processGenericNotification(ctx, job)
 	}

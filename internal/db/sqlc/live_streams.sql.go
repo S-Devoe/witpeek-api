@@ -52,45 +52,6 @@ func (q *Queries) AddLiveStreamComment(ctx context.Context, arg AddLiveStreamCom
 	return i, err
 }
 
-const countFollowersForLiveStream = `-- name: CountFollowersForLiveStream :one
-SELECT COUNT(*) as count
-FROM follows
-WHERE followed_id = $1
-`
-
-func (q *Queries) CountFollowersForLiveStream(ctx context.Context, followedID string) (int64, error) {
-	row := q.db.QueryRow(ctx, countFollowersForLiveStream, followedID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countNearbyUsersForLiveStream = `-- name: CountNearbyUsersForLiveStream :one
-SELECT COUNT(DISTINCT u.id) as count
-FROM users u
-WHERE u.id != $1
-  AND u.deleted_at IS NULL
-  AND u.location IS NOT NULL
-  AND ST_DWithin(
-      u.location,
-      ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography,
-      10000  -- 10km radius
-  )
-`
-
-type CountNearbyUsersForLiveStreamParams struct {
-	ID            string      `json:"id"`
-	StMakepoint   interface{} `json:"stMakepoint"`
-	StMakepoint_2 interface{} `json:"stMakepoint2"`
-}
-
-func (q *Queries) CountNearbyUsersForLiveStream(ctx context.Context, arg CountNearbyUsersForLiveStreamParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countNearbyUsersForLiveStream, arg.ID, arg.StMakepoint, arg.StMakepoint_2)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createLiveStream = `-- name: CreateLiveStream :one
 INSERT INTO live_streams (
     id,
@@ -282,39 +243,6 @@ func (q *Queries) GetActiveLiveStreamByHostID(ctx context.Context, hostID string
 		&i.DeletedAt,
 	)
 	return i, err
-}
-
-const getFollowerIDsForLiveStreamNotification = `-- name: GetFollowerIDsForLiveStreamNotification :many
-SELECT follower_id
-FROM follows
-WHERE followed_id = $1
-LIMIT $2 OFFSET $3
-`
-
-type GetFollowerIDsForLiveStreamNotificationParams struct {
-	FollowedID string `json:"followedId"`
-	Limit      int32  `json:"limit"`
-	Offset     int32  `json:"offset"`
-}
-
-func (q *Queries) GetFollowerIDsForLiveStreamNotification(ctx context.Context, arg GetFollowerIDsForLiveStreamNotificationParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, getFollowerIDsForLiveStreamNotification, arg.FollowedID, arg.Limit, arg.Offset)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var follower_id string
-		if err := rows.Scan(&follower_id); err != nil {
-			return nil, err
-		}
-		items = append(items, follower_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const getLiveStreamByID = `-- name: GetLiveStreamByID :one
@@ -852,54 +780,6 @@ func (q *Queries) GetNearbyLiveStreams(ctx context.Context, arg GetNearbyLiveStr
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getNearbyUserIDsForLiveStreamNotification = `-- name: GetNearbyUserIDsForLiveStreamNotification :many
-SELECT DISTINCT u.id
-FROM users u
-WHERE u.id != $1
-  AND u.deleted_at IS NULL
-  AND u.location IS NOT NULL
-  AND ST_DWithin(
-      u.location,
-      ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography,
-      10000  -- 10km radius
-  )
-LIMIT $5 OFFSET $4
-`
-
-type GetNearbyUserIDsForLiveStreamNotificationParams struct {
-	HostID      string      `json:"hostId"`
-	Longitude   interface{} `json:"longitude"`
-	Latitude    interface{} `json:"latitude"`
-	OffsetCount int32       `json:"offsetCount"`
-	LimitCount  int32       `json:"limitCount"`
-}
-
-func (q *Queries) GetNearbyUserIDsForLiveStreamNotification(ctx context.Context, arg GetNearbyUserIDsForLiveStreamNotificationParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, getNearbyUserIDsForLiveStreamNotification,
-		arg.HostID,
-		arg.Longitude,
-		arg.Latitude,
-		arg.OffsetCount,
-		arg.LimitCount,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

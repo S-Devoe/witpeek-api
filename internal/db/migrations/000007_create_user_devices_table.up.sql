@@ -1,4 +1,3 @@
-
 CREATE TYPE device_type AS ENUM ('ios', 'android', 'web');
 
 CREATE TABLE IF NOT EXISTS user_devices (
@@ -20,7 +19,6 @@ CREATE INDEX IF NOT EXISTS idx_user_devices_user_id ON user_devices(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_devices_device_token ON user_devices(device_token);
 CREATE INDEX IF NOT EXISTS idx_user_devices_active ON user_devices(is_active) WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_user_devices_last_used ON user_devices(last_used_at);
-
 
 CREATE TYPE notification_type AS ENUM ('chat', 'post', 'follow', 'like', 'comment', 'system');
 

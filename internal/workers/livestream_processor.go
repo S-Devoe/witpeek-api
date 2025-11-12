@@ -4,10 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"time"
 
 	db "github.com/witpeek/internal/db/sqlc"
-	"github.com/witpeek/internal/deps"
 	"github.com/witpeek/internal/fcm"
 )
 
@@ -16,35 +14,8 @@ const (
 	LiveStreamRadius                = 10000 // 10km in meters
 )
 
-// LiveStreamProcessor handles live stream notification jobs
-type LiveStreamProcessor struct {
-	deps *deps.Dependencies
-}
-
-// NewLiveStreamProcessor creates a new live stream processor
-func NewLiveStreamProcessor(deps *deps.Dependencies) *LiveStreamProcessor {
-	return &LiveStreamProcessor{
-		deps: deps,
-	}
-}
-
-// JobType returns the job type this processor handles
-func (p *LiveStreamProcessor) JobType() JobType {
-	return JobTypeLiveStreamNotification
-}
-
-// Info returns processor metadata
-func (p *LiveStreamProcessor) Info() ProcessorInfo {
-	return ProcessorInfo{
-		Category:    CategoryNotifications,
-		Description: "Sends live stream notifications to followers and nearby users",
-		MaxRetries:  3,
-		Timeout:     5 * time.Minute,
-	}
-}
-
 // Process processes live stream notification jobs
-func (p *LiveStreamProcessor) Process(ctx context.Context, job *Job) error {
+func (p *NotificationProcessor) processLivestreamNotification(ctx context.Context, job *Job) error {
 	// Extract job payload
 	streamID, ok := job.Payload["stream_id"].(string)
 	if !ok {
@@ -89,7 +60,7 @@ func (p *LiveStreamProcessor) Process(ctx context.Context, job *Job) error {
 }
 
 // sendLiveStreamNotifications sends notifications to followers and nearby users in efficient batches
-func (p *LiveStreamProcessor) sendLiveStreamNotifications(ctx context.Context, streamID, hostID, hostName, title string, latitude, longitude float64) error {
+func (p *NotificationProcessor) sendLiveStreamNotifications(ctx context.Context, streamID, hostID, hostName, title string, latitude, longitude float64) error {
 	notificationTitle := fmt.Sprintf("%s started an alert!", hostName)
 	notificationBody := title
 	notificationData := map[string]string{
@@ -166,60 +137,64 @@ func (p *LiveStreamProcessor) sendLiveStreamNotifications(ctx context.Context, s
 	return p.sendNotificationBatches(ctx, streamID, uniqueUserIDs, notificationTitle, notificationBody, notificationData)
 }
 
-// fetchAllFollowers fetches all followers in batches (followers are typically < 10k)
-func (p *LiveStreamProcessor) fetchAllFollowers(ctx context.Context, hostID string) ([]string, error) {
+// fetchAllFollowers fetches all followers in batches using cursor pagination (followers are typically < 10k)
+func (p *NotificationProcessor) fetchAllFollowers(ctx context.Context, hostID string) ([]string, error) {
 	allFollowers := make([]string, 0)
-	offset := int32(0)
 	batchSize := int32(1000)
+	var cursor string // Start with empty cursor for first page
 
 	for {
-		followers, err := p.deps.Store.GetFollowerIDsForLiveStreamNotification(ctx, db.GetFollowerIDsForLiveStreamNotificationParams{
-			FollowedID: hostID,
+		followerRows, err := p.deps.Store.GetFollowerIDsByUserID(ctx, db.GetFollowerIDsByUserIDParams{
 			Limit:      batchSize,
-			Offset:     offset,
+			FollowedID: hostID,
+			Cursor:     cursor,
 		})
 
 		if err != nil {
-			return allFollowers, fmt.Errorf("failed to fetch followers at offset %d: %w", offset, err)
+			return allFollowers, fmt.Errorf("failed to fetch followers with cursor %s: %w", cursor, err)
 		}
 
-		if len(followers) == 0 {
+		if len(followerRows) == 0 {
 			break
 		}
 
-		allFollowers = append(allFollowers, followers...)
+		for _, row := range followerRows {
+			allFollowers = append(allFollowers, row.UserID)
+		}
+
+		// Update cursor to the last follow record's cursor for next iteration
+		// Since results are ordered by f.id DESC, the last item has the smallest follow ID
+		cursor = followerRows[len(followerRows)-1].Cursor
 
 		// If we got less than batch size, we're done
-		if len(followers) < int(batchSize) {
+		if len(followerRows) < int(batchSize) {
 			break
 		}
-
-		offset += batchSize
 	}
 
 	return allFollowers, nil
 }
 
-// streamNearbyUsers streams nearby users in batches without loading all into memory at once
-func (p *LiveStreamProcessor) streamNearbyUsers(ctx context.Context, hostID string, latitude, longitude float64, userIDMap map[string]bool) (int, error) {
-	offset := int32(0)
+// streamNearbyUsers streams nearby users in batches using cursor pagination without loading all into memory at once
+func (p *NotificationProcessor) streamNearbyUsers(ctx context.Context, hostID string, latitude, longitude float64, userIDMap map[string]bool) (int, error) {
 	batchSize := int32(1000)
 	totalProcessed := 0
 	emptyBatches := 0
 	maxEmptyBatches := 3 // Stop after 3 consecutive empty batches
+	var cursor string    // Start with empty cursor for first page
 
 	for {
-		// Fetch next batch of nearby users
-		nearbyUsers, err := p.deps.Store.GetNearbyUserIDsForLiveStreamNotification(ctx, db.GetNearbyUserIDsForLiveStreamNotificationParams{
-			HostID:      hostID,
-			Longitude:   longitude,
-			Latitude:    latitude,
-			LimitCount:  batchSize,
-			OffsetCount: offset,
+		// Fetch next batch of nearby users using cursor pagination
+		nearbyUsers, err := p.deps.Store.GetNearbyUserIDsNotification(ctx, db.GetNearbyUserIDsNotificationParams{
+			Limit:     batchSize,
+			HostID:    hostID,
+			Longitude: longitude,
+			Latitude:  latitude,
+			Cursor:    cursor, // Use cursor instead of offset
 		})
 
 		if err != nil {
-			return totalProcessed, fmt.Errorf("failed to fetch nearby users at offset %d: %w", offset, err)
+			return totalProcessed, fmt.Errorf("failed to fetch nearby users with cursor %s: %w", cursor, err)
 		}
 
 		if len(nearbyUsers) == 0 {
@@ -227,7 +202,6 @@ func (p *LiveStreamProcessor) streamNearbyUsers(ctx context.Context, hostID stri
 			if emptyBatches >= maxEmptyBatches {
 				break
 			}
-			offset += batchSize
 			continue
 		}
 
@@ -239,12 +213,14 @@ func (p *LiveStreamProcessor) streamNearbyUsers(ctx context.Context, hostID stri
 			totalProcessed++
 		}
 
+		// Update cursor to the last user ID for next iteration
+		// Since results are ordered by ID DESC, the last item is the smallest ID
+		cursor = nearbyUsers[len(nearbyUsers)-1]
+
 		// If we got less than batch size, we're likely done
 		if len(nearbyUsers) < int(batchSize) {
 			break
 		}
-
-		offset += batchSize
 
 		// Safety limit: stop after processing 100k nearby users
 		if totalProcessed >= 100000 {
@@ -259,8 +235,7 @@ func (p *LiveStreamProcessor) streamNearbyUsers(ctx context.Context, hostID stri
 	return totalProcessed, nil
 }
 
-// sendNotificationBatches sends notifications in FCM-compatible batches
-func (p *LiveStreamProcessor) sendNotificationBatches(ctx context.Context, streamID string, userIDs []string, title, body string, data map[string]string) error {
+func (p *NotificationProcessor) sendNotificationBatches(ctx context.Context, streamID string, userIDs []string, title, body string, data map[string]string) error {
 	// Send notifications in FCM batches (500 at a time to respect FCM limits)
 	const fcmBatchSize = 500
 	totalFCMBatches := (len(userIDs) + fcmBatchSize - 1) / fcmBatchSize

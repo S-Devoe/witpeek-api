@@ -3,7 +3,6 @@ package livestream
 import (
 	"context"
 	"fmt"
-	"log"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers"
@@ -127,8 +126,6 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 	var streamCredentials *StreamCredentials
 	if h.Deps.GetStreamClient != nil {
 		credentials, err := h.Deps.GetStreamClient.GenerateLiveStreamCredentials(hostID, streamID)
-		log.Printf("DEBUG: Generating GetStream credentials for live stream %+v", credentials)
-		log.Printf("DEBUG: Error generating GetStream credentials: %v", err)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),

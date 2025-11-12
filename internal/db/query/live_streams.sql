@@ -363,38 +363,4 @@ ORDER BY lsc.created_at DESC
 LIMIT $2 OFFSET $3;
 
 
--- name: GetFollowerIDsForLiveStreamNotification :many
-SELECT follower_id
-FROM follows
-WHERE followed_id = $1
-LIMIT $2 OFFSET $3;
 
--- name: CountFollowersForLiveStream :one
-SELECT COUNT(*) as count
-FROM follows
-WHERE followed_id = $1;
-
--- name: GetNearbyUserIDsForLiveStreamNotification :many
-SELECT DISTINCT u.id
-FROM users u
-WHERE u.id != sqlc.arg('host_id')
-  AND u.deleted_at IS NULL
-  AND u.location IS NOT NULL
-  AND ST_DWithin(
-      u.location,
-      ST_SetSRID(ST_MakePoint(sqlc.arg('longitude'), sqlc.arg('latitude')), 4326)::geography,
-      10000  -- 10km radius
-  )
-LIMIT sqlc.arg('limit_count') OFFSET sqlc.arg('offset_count');
-
--- name: CountNearbyUsersForLiveStream :one
-SELECT COUNT(DISTINCT u.id) as count
-FROM users u
-WHERE u.id != $1
-  AND u.deleted_at IS NULL
-  AND u.location IS NOT NULL
-  AND ST_DWithin(
-      u.location,
-      ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography,
-      10000  -- 10km radius
-  );

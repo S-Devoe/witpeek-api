@@ -44,7 +44,10 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 	// Stats
 	livestreamRouter.Get("/:streamId/stats", h.GetStreamStatsHandler)
 
-	// Webhooks (GetStream callbacks - no auth required)
+}
+
+func (h *Handler) RegisterUnguaredRoutes(router fiber.Router) {
+
 	webhookRouter := router.Group("/livestreams/webhooks")
 	webhookRouter.Post("/stream-started", h.HandleStreamStartedWebhook)
 	webhookRouter.Post("/stream-ended", h.HandleStreamEndedWebhook)

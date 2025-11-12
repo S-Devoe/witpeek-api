@@ -27,30 +27,25 @@ type UpdateStreamStatusRequest struct {
 }
 
 type LiveStreamResponse struct {
-	ID                 string              `json:"id"`
-	HostID             string              `json:"host_id"`
-	StreamID           string              `json:"stream_id"`
-	RoomID             string              `json:"room_id"`
-	Title              string              `json:"title"`
-	Description        *string             `json:"description"`
-	ThumbnailURL       *string             `json:"thumbnail_url"`
-	Status             db.LiveStreamStatus `json:"status"`
-	ScheduledStartTime *time.Time          `json:"scheduled_start_time"`
-	ActualStartTime    *time.Time          `json:"actual_start_time"`
-	EndTime            *time.Time          `json:"end_time"`
-	LocationCode       string              `json:"location_code"`
-	Latitude           float64             `json:"latitude"`
-	Longitude          float64             `json:"longitude"`
-	ViewerCount        int32               `json:"viewer_count"`
-	TotalViews         int32               `json:"total_views"`
-	PeakViewerCount    int32               `json:"peak_viewer_count"`
-	LikeCount          int32               `json:"like_count"`
-	CommentCount       int32               `json:"comment_count"`
-	ShareCount         int32               `json:"share_count"`
-	Host               *LiveStreamHostInfo `json:"host,omitempty"`
-	StreamCredentials  *StreamCredentials  `json:"stream_credentials,omitempty"` // GetStream authentication
-	CreatedAt          time.Time           `json:"created_at"`
-	UpdatedAt          time.Time           `json:"updated_at"`
+	ID                string              `json:"id"`
+	HostID            string              `json:"host_id"`
+	StreamID          string              `json:"stream_id"`
+	RoomID            string              `json:"room_id"`
+	Status            db.LiveStreamStatus `json:"status"`
+	ActualStartTime   *time.Time          `json:"actual_start_time"`
+	EndTime           *time.Time          `json:"end_time"`
+	LocationCode      string              `json:"location_code"`
+	Latitude          float64             `json:"latitude"`
+	Longitude         float64             `json:"longitude"`
+	ViewerCount       int32               `json:"viewer_count"`
+	TotalViews        int32               `json:"total_views"`
+	PeakViewerCount   int32               `json:"peak_viewer_count"`
+	CommentCount      int32               `json:"comment_count"`
+	ShareCount        int32               `json:"share_count"`
+	Host              *LiveStreamHostInfo `json:"host,omitempty"`
+	StreamCredentials *StreamCredentials  `json:"stream_credentials,omitempty"` // GetStream authentication
+	CreatedAt         time.Time           `json:"created_at"`
+	UpdatedAt         time.Time           `json:"updated_at"`
 }
 
 type StreamCredentials struct {

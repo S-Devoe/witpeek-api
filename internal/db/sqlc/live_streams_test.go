@@ -239,13 +239,6 @@ func TestGetLiveStreamsByStatus(t *testing.T) {
 func TestGetLiveStreamsByLocationCode(t *testing.T) {
 	stream := createRandomLiveStream(t)
 
-	// Update to live status
-	err := testStore.UpdateLiveStreamStatus(context.Background(), UpdateLiveStreamStatusParams{
-		ID:     stream.ID,
-		Status: LiveStreamStatusLive,
-	})
-	require.NoError(t, err)
-
 	// Get streams by location
 	streams, err := testStore.GetLiveStreamsByLocationCode(context.Background(), GetLiveStreamsByLocationCodeParams{
 		LocationCode: "NG-LA",
@@ -255,7 +248,6 @@ func TestGetLiveStreamsByLocationCode(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, streams)
 
-	// Verify stream is in results
 	found := false
 	for _, s := range streams {
 		if s.ID == stream.ID {
@@ -398,11 +390,14 @@ func TestUpsertLiveStreamViewer(t *testing.T) {
 func TestUpdateViewerWatchDuration(t *testing.T) {
 	stream := createRandomLiveStream(t)
 	viewer := CreateRandomUserWithName(t)
+	id, err := helpers.GenerateULID()
+	require.NoError(t, err)
 
 	// Create viewer
 	viewerRecord, err := testStore.UpsertLiveStreamViewer(context.Background(), UpsertLiveStreamViewerParams{
 		StreamID: stream.ID,
 		UserID:   viewer.ID,
+		ID:       id.String(),
 	})
 	require.NoError(t, err)
 
@@ -421,12 +416,15 @@ func TestUpdateViewerWatchDuration(t *testing.T) {
 func TestAddLiveStreamComment(t *testing.T) {
 	stream := createRandomLiveStream(t)
 	user := CreateRandomUserWithName(t)
+	id, err := helpers.GenerateULID()
+	require.NoError(t, err)
 
 	// Add comment
 	comment, err := testStore.AddLiveStreamComment(context.Background(), AddLiveStreamCommentParams{
 		StreamID: stream.ID,
 		UserID:   user.ID,
 		Content:  "Great stream!",
+		ID:       id.String(),
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, comment)
@@ -440,19 +438,25 @@ func TestAddLiveStreamComment(t *testing.T) {
 func TestGetLiveStreamComments(t *testing.T) {
 	stream := createRandomLiveStream(t)
 	user := CreateRandomUserWithName(t)
+	id, err := helpers.GenerateULID()
+	require.NoError(t, err)
 
 	// Add multiple comments
 	comment1, err := testStore.AddLiveStreamComment(context.Background(), AddLiveStreamCommentParams{
 		StreamID: stream.ID,
 		UserID:   user.ID,
 		Content:  "First comment!",
+		ID:       id.String(),
 	})
 	require.NoError(t, err)
 
+	id, err = helpers.GenerateULID()
+	require.NoError(t, err)
 	comment2, err := testStore.AddLiveStreamComment(context.Background(), AddLiveStreamCommentParams{
 		StreamID: stream.ID,
 		UserID:   user.ID,
 		Content:  "Second comment!",
+		ID:       id.String(),
 	})
 	require.NoError(t, err)
 
@@ -480,20 +484,28 @@ func TestGetFollowerIDsForLiveStreamNotification(t *testing.T) {
 	follower := CreateRandomUserWithName(t)
 
 	// Create follow relationship
-	err := testStore.FollowUser(context.Background(), FollowUserParams{
+	id, err := helpers.GenerateULID()
+	require.NoError(t, err)
+
+	err = testStore.FollowUser(context.Background(), FollowUserParams{
+		ID:         id.String(),
 		FollowerID: follower.ID,
 		FollowedID: host.ID,
 	})
 	require.NoError(t, err)
 
-	// Get follower IDs
-	followerIDs, err := testStore.GetFollowerIDsForLiveStreamNotification(context.Background(), GetFollowerIDsForLiveStreamNotificationParams{
+	// Get follower IDs using the updated function
+	followerRows, err := testStore.GetFollowerIDsByUserID(context.Background(), GetFollowerIDsByUserIDParams{
 		FollowedID: host.ID,
 		Limit:      10,
-		Offset:     0,
+		Cursor:     "", // Empty cursor for first page
 	})
 	require.NoError(t, err)
-	require.NotEmpty(t, followerIDs)
+	require.NotEmpty(t, followerRows) // Extract user IDs from the rows
+	var followerIDs []string
+	for _, row := range followerRows {
+		followerIDs = append(followerIDs, row.UserID)
+	}
 	require.Contains(t, followerIDs, follower.ID)
 }
 
@@ -511,13 +523,13 @@ func TestGetNearbyUserIDsForLiveStreamNotification(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Get nearby user IDs
-	nearbyUserIDs, err := testStore.GetNearbyUserIDsForLiveStreamNotification(context.Background(), GetNearbyUserIDsForLiveStreamNotificationParams{
-		HostID:      host.ID,
-		Latitude:    6.5244,
-		Longitude:   3.3792,
-		LimitCount:  10,
-		OffsetCount: 0,
+	// Get nearby user IDs using the updated function
+	nearbyUserIDs, err := testStore.GetNearbyUserIDsNotification(context.Background(), GetNearbyUserIDsNotificationParams{
+		Limit:     10,
+		HostID:    host.ID,
+		Latitude:  6.5244,
+		Longitude: 3.3792,
+		Cursor:    "", // Empty cursor for first page
 	})
 	require.NoError(t, err)
 
@@ -535,8 +547,8 @@ func TestDeleteLiveStream(t *testing.T) {
 	err := testStore.DeleteLiveStream(context.Background(), stream.ID)
 	require.NoError(t, err)
 
-	// Verify stream is marked as deleted
 	deleted, err := testStore.GetLiveStreamByID(context.Background(), stream.ID)
-	require.NoError(t, err)
-	require.True(t, deleted.DeletedAt.Valid, "Stream should be soft deleted")
+
+	require.Error(t, err)
+	require.Empty(t, deleted)
 }

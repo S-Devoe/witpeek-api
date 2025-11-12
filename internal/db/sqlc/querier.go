@@ -26,9 +26,8 @@ type Querier interface {
 	CommentExists(ctx context.Context, id string) (bool, error)
 	CountChatMessages(ctx context.Context, chatID string) (int64, error)
 	CountChatParticipants(ctx context.Context, chatID string) (int64, error)
-	CountFollowersForLiveStream(ctx context.Context, followedID string) (int64, error)
 	CountMessagesByType(ctx context.Context, arg CountMessagesByTypeParams) (int64, error)
-	CountNearbyUsersForLiveStream(ctx context.Context, arg CountNearbyUsersForLiveStreamParams) (int64, error)
+	CountNearbyUsersForNotification(ctx context.Context, arg CountNearbyUsersForNotificationParams) (int64, error)
 	CountOldDeliveryLogs(ctx context.Context, createdAt time.Time) (int64, error)
 	CountOldNotifications(ctx context.Context, createdAt time.Time) (int64, error)
 	// Chat Management Queries
@@ -83,9 +82,7 @@ type Querier interface {
 	// Get all non-text messages (files, images, videos, audio) with cursor pagination
 	GetFileMessages(ctx context.Context, arg GetFileMessagesParams) ([]GetFileMessagesRow, error)
 	GetFollowerCountByUserID(ctx context.Context, followedID string) (int64, error)
-	GetFollowerIDsByUserID(ctx context.Context, followedID string) ([]string, error)
-	GetFollowerIDsByUserIDWithLimit(ctx context.Context, arg GetFollowerIDsByUserIDWithLimitParams) ([]string, error)
-	GetFollowerIDsForLiveStreamNotification(ctx context.Context, arg GetFollowerIDsForLiveStreamNotificationParams) ([]string, error)
+	GetFollowerIDsByUserID(ctx context.Context, arg GetFollowerIDsByUserIDParams) ([]GetFollowerIDsByUserIDRow, error)
 	GetLastMessage(ctx context.Context, chatID string) (GetLastMessageRow, error)
 	GetLatestTokenByUserID(ctx context.Context, arg GetLatestTokenByUserIDParams) (Token, error)
 	GetLiveStreamByID(ctx context.Context, id string) (GetLiveStreamByIDRow, error)
@@ -106,7 +103,7 @@ type Querier interface {
 	// Get messages with their status for a specific user
 	GetMessagesWithStatus(ctx context.Context, arg GetMessagesWithStatusParams) ([]GetMessagesWithStatusRow, error)
 	GetNearbyLiveStreams(ctx context.Context, arg GetNearbyLiveStreamsParams) ([]GetNearbyLiveStreamsRow, error)
-	GetNearbyUserIDsForLiveStreamNotification(ctx context.Context, arg GetNearbyUserIDsForLiveStreamNotificationParams) ([]string, error)
+	GetNearbyUserIDsNotification(ctx context.Context, arg GetNearbyUserIDsNotificationParams) ([]string, error)
 	GetNearbyUsers(ctx context.Context, arg GetNearbyUsersParams) ([]GetNearbyUsersRow, error)
 	GetNearbyUsersCount(ctx context.Context, arg GetNearbyUsersCountParams) (int64, error)
 	// Personal Chat Queries
@@ -133,7 +130,6 @@ type Querier interface {
 	GetUserMessageStatus(ctx context.Context, arg GetUserMessageStatusParams) (MessageState, error)
 	GetUserNotifications(ctx context.Context, arg GetUserNotificationsParams) ([]Notification, error)
 	GetUserViewHistory(ctx context.Context, arg GetUserViewHistoryParams) ([]GetUserViewHistoryRow, error)
-	GetUsersWithinRadius(ctx context.Context, arg GetUsersWithinRadiusParams) ([]GetUsersWithinRadiusRow, error)
 	IncrementCommentLikeCount(ctx context.Context, id string) error
 	IncrementLiveStreamViewerCount(ctx context.Context, id string) error
 	IncrementPostCommentCount(ctx context.Context, id string) error
