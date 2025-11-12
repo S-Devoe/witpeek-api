@@ -39,6 +39,9 @@ const (
 	JobTypeNotificationEmail JobType = "notification_email"
 	JobTypeNotificationSMS   JobType = "notification_sms"
 
+	// Live stream jobs
+	JobTypeLiveStreamNotification JobType = "livestream_notification"
+
 	// User related jobs
 	JobTypeUserUpdate    JobType = "user_update"
 	JobTypeUserAnalytics JobType = "user_analytics"

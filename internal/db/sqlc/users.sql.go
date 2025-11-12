@@ -12,6 +12,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countNearbyUsersForNotification = `-- name: CountNearbyUsersForNotification :one
+SELECT COUNT(DISTINCT u.id) as count
+FROM users u
+WHERE u.id != $1
+  AND u.deleted_at IS NULL
+  AND u.location IS NOT NULL
+  AND ST_DWithin(
+      u.location,
+      ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography,
+      10000  -- 10km radius
+  )
+`
+
+type CountNearbyUsersForNotificationParams struct {
+	ID            string      `json:"id"`
+	StMakepoint   interface{} `json:"stMakepoint"`
+	StMakepoint_2 interface{} `json:"stMakepoint2"`
+}
+
+func (q *Queries) CountNearbyUsersForNotification(ctx context.Context, arg CountNearbyUsersForNotificationParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countNearbyUsersForNotification, arg.ID, arg.StMakepoint, arg.StMakepoint_2)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createUserPartial = `-- name: CreateUserPartial :one
 INSERT INTO users (id, phone_number, country_dial_code, country)
 VALUES ($1, $2, $3, $4)
@@ -105,6 +131,59 @@ func (q *Queries) GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserP
 		&i.IsFollowing,
 	)
 	return i, err
+}
+
+const getNearbyUserIDsNotification = `-- name: GetNearbyUserIDsNotification :many
+SELECT DISTINCT u.id
+FROM users u
+WHERE u.id != $2
+  AND u.location IS NOT NULL
+  AND ST_DWithin(
+      u.location,
+      ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography,
+      10000  -- 10km radius
+  )
+  AND (
+      $5::text IS NULL 
+      OR $5::text = ''
+      OR u.id < $5::text 
+  )
+ORDER BY u.id DESC
+LIMIT $1
+`
+
+type GetNearbyUserIDsNotificationParams struct {
+	Limit     int32       `json:"limit"`
+	HostID    string      `json:"hostId"`
+	Longitude interface{} `json:"longitude"`
+	Latitude  interface{} `json:"latitude"`
+	Cursor    string      `json:"cursor"`
+}
+
+func (q *Queries) GetNearbyUserIDsNotification(ctx context.Context, arg GetNearbyUserIDsNotificationParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, getNearbyUserIDsNotification,
+		arg.Limit,
+		arg.HostID,
+		arg.Longitude,
+		arg.Latitude,
+		arg.Cursor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getNearbyUsers = `-- name: GetNearbyUsers :many

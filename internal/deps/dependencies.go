@@ -8,6 +8,7 @@ import (
 	"github.com/witpeek/config"
 	jsonlog "github.com/witpeek/helpers/logger"
 	"github.com/witpeek/infra/cloudinary"
+	getstream "github.com/witpeek/infra/get-stream"
 	redisx "github.com/witpeek/infra/redis"
 	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
@@ -16,16 +17,17 @@ import (
 )
 
 type Dependencies struct {
-	App         *fiber.App
-	Store       db.Store
-	Config      config.Config
-	Logger      *jsonlog.Logger
-	Wg          sync.WaitGroup
-	TokenMaker  tokenizer.Maker
-	Twilio      *twiliosender.Client
-	Cloudinary  *cloudinary.Cloudinary
-	RedisClient *redisx.RedisClient
-	Ctx         context.Context
-	Cancel      context.CancelFunc
-	FCMService  *fcm.FCMService // Add FCM service
+	App             *fiber.App
+	Store           db.Store
+	Config          config.Config
+	Logger          *jsonlog.Logger
+	Wg              sync.WaitGroup
+	TokenMaker      tokenizer.Maker
+	Twilio          *twiliosender.Client
+	Cloudinary      *cloudinary.Cloudinary
+	RedisClient     *redisx.RedisClient
+	Ctx             context.Context
+	Cancel          context.CancelFunc
+	FCMService      *fcm.FCMService
+	GetStreamClient *getstream.GetStreamClient
 }

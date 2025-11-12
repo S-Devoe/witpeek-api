@@ -367,7 +367,7 @@ func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, 
 
 	var followerIDs []string
 
-	// For large follower counts, process in database-level batches to avoid loading all into memory
+	// For large follower counts, process in database-level batches using cursor pagination
 	if followerCount > MaxFollowersWarningThreshold {
 		h.Deps.Logger.PrintInfo("Processing large follower list in database batches", map[string]string{
 			"author_id":      authorID,
@@ -375,41 +375,65 @@ func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, 
 			"batch_size":     fmt.Sprintf("%d", CleanupBatchSize),
 		})
 
-		// Process followers in chunks directly from database
-		for offset := int32(0); offset < int32(followerCount); offset += int32(CleanupBatchSize) {
-			batch, err := h.Deps.Store.GetFollowerIDsByUserIDWithLimit(ctx, db.GetFollowerIDsByUserIDWithLimitParams{
+		// Process followers in chunks directly from database using cursor pagination
+		var cursor string // Start with empty cursor
+		for {
+			batch, err := h.Deps.Store.GetFollowerIDsByUserID(ctx, db.GetFollowerIDsByUserIDParams{
 				FollowedID: authorID,
 				Limit:      int32(CleanupBatchSize),
-				Offset:     offset,
+				Cursor:     cursor,
 			})
 			if err != nil {
 				h.Deps.Logger.PrintError(err, map[string]string{
 					"author_id": authorID,
-					"offset":    fmt.Sprintf("%d", offset),
+					"cursor":    cursor,
 					"action":    "get_followers_batch",
 				})
-				continue
+				break
 			}
 
-			// batch is already []string, just append directly
-			followerIDs = append(followerIDs, batch...)
+			if len(batch) == 0 {
+				break // No more results
+			}
+
+			// Extract user IDs and update cursor
+			for _, row := range batch {
+				followerIDs = append(followerIDs, row.UserID)
+			}
+
+			// Update cursor to the last row's cursor for next iteration
+			cursor = batch[len(batch)-1].Cursor
+
+			// If we got less than batch size, we're done
+			if len(batch) < int(CleanupBatchSize) {
+				break
+			}
 		}
 	} else {
-		// For smaller counts, use the simple query
-		followers, err := h.Deps.Store.GetFollowerIDsByUserID(ctx, authorID)
+		// For smaller counts, use the simple query with cursor pagination
+		followers, err := h.Deps.Store.GetFollowerIDsByUserID(ctx, db.GetFollowerIDsByUserIDParams{
+			FollowedID: authorID,
+			Limit:      int32(followerCount), // Get all at once for small counts
+			Cursor:     "",                   // Empty cursor for first page
+		})
 		if err != nil {
 			return fmt.Errorf("failed to get followers: %w", err)
 		}
+
+		// Extract user IDs from the row results
 		followerIDs = make([]string, len(followers))
-		copy(followerIDs, followers)
+		for i, row := range followers {
+			followerIDs[i] = row.UserID
+		}
 	}
 
-	// Get nearby users (within 10km radius)
-	nearbyUsers, err := h.Deps.Store.GetUsersWithinRadius(ctx, db.GetUsersWithinRadiusParams{
-		ID:            authorID,
-		StMakepoint:   longitude,
-		StMakepoint_2: latitude,
-		StDwithin:     10000, // 10km in meters
+	// Get nearby users (within 10km radius) using cursor pagination
+	nearbyUsers, err := h.Deps.Store.GetNearbyUserIDsNotification(ctx, db.GetNearbyUserIDsNotificationParams{
+		Limit:     1000, // Use a reasonable limit for nearby users
+		HostID:    authorID,
+		Longitude: longitude,
+		Latitude:  latitude,
+		Cursor:    "", // Empty cursor for first page
 	})
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
@@ -418,10 +442,8 @@ func (h *NotificationHandler) SendPostNotification(ctx context.Context, postID, 
 		})
 	}
 
-	nearbyUserIDs := make([]string, len(nearbyUsers))
-	for i, user := range nearbyUsers {
-		nearbyUserIDs[i] = user.ID
-	}
+	// nearbyUsers is already []string, so we can use it directly
+	nearbyUserIDs := nearbyUsers
 
 	// Combine and deduplicate user IDs
 	allUserIDs := append(followerIDs, nearbyUserIDs...)

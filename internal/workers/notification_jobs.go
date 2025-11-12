@@ -32,6 +32,22 @@ func (njc *NotificationJobCreator) CreatePostNotificationJob(postID, authorID, a
 	}
 }
 
+// CreateLiveStreamNotificationJob creates a job for live stream notifications
+func (njc *NotificationJobCreator) CreateLiveStreamNotificationJob(streamID, hostID, hostName, title string, latitude, longitude float64) *Job {
+	return &Job{
+		Type: JobTypeLiveStreamNotification,
+		Payload: map[string]interface{}{
+			"stream_id": streamID,
+			"host_id":   hostID,
+			"host_name": hostName,
+			"title":     title,
+			"latitude":  latitude,
+			"longitude": longitude,
+		},
+		Priority: PriorityHigh, // High priority for live events
+	}
+}
+
 // CreateGenericNotificationJob creates a job for generic notifications
 func (njc *NotificationJobCreator) CreateGenericNotificationJob(userIDs []string, title, body, notificationType, referenceID string, data map[string]string, customData map[string]interface{}) *Job {
 	return &Job{

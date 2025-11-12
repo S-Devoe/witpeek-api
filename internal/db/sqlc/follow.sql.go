@@ -10,19 +10,79 @@ import (
 )
 
 const followUser = `-- name: FollowUser :exec
-INSERT INTO follows (follower_id, followed_id)
-VALUES ($1, $2)
+INSERT INTO follows (id, follower_id, followed_id)
+VALUES ($1, $2, $3)
 ON CONFLICT DO NOTHING
 `
 
 type FollowUserParams struct {
+	ID         string `json:"id"`
 	FollowerID string `json:"followerId"`
 	FollowedID string `json:"followedId"`
 }
 
 func (q *Queries) FollowUser(ctx context.Context, arg FollowUserParams) error {
-	_, err := q.db.Exec(ctx, followUser, arg.FollowerID, arg.FollowedID)
+	_, err := q.db.Exec(ctx, followUser, arg.ID, arg.FollowerID, arg.FollowedID)
 	return err
+}
+
+const getFollowerCountByUserID = `-- name: GetFollowerCountByUserID :one
+SELECT COUNT(*) as follower_count
+FROM follows f
+JOIN users u ON f.follower_id = u.id
+WHERE f.followed_id = $1 
+  AND u.is_suspended = false
+`
+
+func (q *Queries) GetFollowerCountByUserID(ctx context.Context, followedID string) (int64, error) {
+	row := q.db.QueryRow(ctx, getFollowerCountByUserID, followedID)
+	var follower_count int64
+	err := row.Scan(&follower_count)
+	return follower_count, err
+}
+
+const getFollowerIDsByUserID = `-- name: GetFollowerIDsByUserID :many
+SELECT 
+  f.follower_id AS user_id,
+  f.id AS cursor
+FROM follows f
+JOIN users u ON f.follower_id = u.id
+WHERE f.followed_id = $2::text
+  AND u.is_suspended = false
+  AND ($3::text IS NULL OR $3::text = '' OR f.id < $3)
+ORDER BY f.id DESC
+LIMIT $1
+`
+
+type GetFollowerIDsByUserIDParams struct {
+	Limit      int32  `json:"limit"`
+	FollowedID string `json:"followedId"`
+	Cursor     string `json:"cursor"`
+}
+
+type GetFollowerIDsByUserIDRow struct {
+	UserID string `json:"userId"`
+	Cursor string `json:"cursor"`
+}
+
+func (q *Queries) GetFollowerIDsByUserID(ctx context.Context, arg GetFollowerIDsByUserIDParams) ([]GetFollowerIDsByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, getFollowerIDsByUserID, arg.Limit, arg.FollowedID, arg.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetFollowerIDsByUserIDRow{}
+	for rows.Next() {
+		var i GetFollowerIDsByUserIDRow
+		if err := rows.Scan(&i.UserID, &i.Cursor); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const unfollowUser = `-- name: UnfollowUser :exec

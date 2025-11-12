@@ -66,6 +66,61 @@ func (e DeviceType) Valid() bool {
 	return false
 }
 
+type LiveStreamStatus string
+
+const (
+	LiveStreamStatusScheduled LiveStreamStatus = "scheduled"
+	LiveStreamStatusLive      LiveStreamStatus = "live"
+	LiveStreamStatusEnded     LiveStreamStatus = "ended"
+	LiveStreamStatusCancelled LiveStreamStatus = "cancelled"
+)
+
+func (e *LiveStreamStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = LiveStreamStatus(s)
+	case string:
+		*e = LiveStreamStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for LiveStreamStatus: %T", src)
+	}
+	return nil
+}
+
+type NullLiveStreamStatus struct {
+	LiveStreamStatus LiveStreamStatus `json:"liveStreamStatus"`
+	Valid            bool             `json:"valid"` // Valid is true if LiveStreamStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullLiveStreamStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.LiveStreamStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.LiveStreamStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullLiveStreamStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.LiveStreamStatus), nil
+}
+
+func (e LiveStreamStatus) Valid() bool {
+	switch e {
+	case LiveStreamStatusScheduled,
+		LiveStreamStatusLive,
+		LiveStreamStatusEnded,
+		LiveStreamStatusCancelled:
+		return true
+	}
+	return false
+}
+
 type MType string
 
 const (
@@ -437,9 +492,55 @@ type CommentLike struct {
 }
 
 type Follow struct {
+	ID         string    `json:"id"`
 	FollowerID string    `json:"followerId"`
 	FollowedID string    `json:"followedId"`
 	CreatedAt  time.Time `json:"createdAt"`
+}
+
+type LiveStream struct {
+	ID              string             `json:"id"`
+	HostID          string             `json:"hostId"`
+	StreamID        string             `json:"streamId"`
+	RoomID          string             `json:"roomId"`
+	Status          LiveStreamStatus   `json:"status"`
+	ActualStartTime pgtype.Timestamptz `json:"actualStartTime"`
+	EndTime         pgtype.Timestamptz `json:"endTime"`
+	LocationCode    string             `json:"locationCode"`
+	Location        interface{}        `json:"location"`
+	ViewerCount     int32              `json:"viewerCount"`
+	PeakViewerCount int32              `json:"peakViewerCount"`
+	TotalViews      int32              `json:"totalViews"`
+	CommentCount    int32              `json:"commentCount"`
+	IsPublic        bool               `json:"isPublic"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	UpdatedAt       time.Time          `json:"updatedAt"`
+	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+}
+
+type LiveStreamComment struct {
+	ID        string             `json:"id"`
+	StreamID  string             `json:"streamId"`
+	UserID    string             `json:"userId"`
+	Content   string             `json:"content"`
+	IsPinned  bool               `json:"isPinned"`
+	IsDeleted bool               `json:"isDeleted"`
+	DeletedAt pgtype.Timestamptz `json:"deletedAt"`
+	CreatedAt time.Time          `json:"createdAt"`
+}
+
+type LiveStreamViewer struct {
+	ID                   string             `json:"id"`
+	StreamID             string             `json:"streamId"`
+	UserID               string             `json:"userId"`
+	JoinedAt             time.Time          `json:"joinedAt"`
+	LeftAt               pgtype.Timestamptz `json:"leftAt"`
+	WatchDurationSeconds pgtype.Int4        `json:"watchDurationSeconds"`
+	HasLiked             bool               `json:"hasLiked"`
+	HasCommented         bool               `json:"hasCommented"`
+	CommentCount         int32              `json:"commentCount"`
+	CreatedAt            time.Time          `json:"createdAt"`
+	UpdatedAt            time.Time          `json:"updatedAt"`
 }
 
 type Message struct {

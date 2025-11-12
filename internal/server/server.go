@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/config"
 	"github.com/witpeek/infra/cloudinary"
+	getstream "github.com/witpeek/infra/get-stream"
 	redisx "github.com/witpeek/infra/redis"
 	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
@@ -73,18 +74,30 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		fcmService = nil
 	}
 
+	// Initialize GetStream client
+	getStreamClient, err := getstream.NewGetStreamClient(config.GetStreamAPIKey, config.GetStreamAPISecret)
+	if err != nil {
+		cancel()
+		logger.PrintError(fmt.Errorf("error initializing GetStream client: %w", err), map[string]string{
+			"config": "getstream",
+			"error":  err.Error(),
+		})
+		return nil, err
+	}
+
 	server := &deps.Dependencies{
-		Store:       store,
-		App:         app,
-		Config:      config,
-		Logger:      logger,
-		Cloudinary:  cld,
-		TokenMaker:  tokenMaker,
-		Twilio:      twilioClient,
-		RedisClient: redisClient,
-		Ctx:         ctx,
-		Cancel:      cancel,
-		FCMService:  fcmService, // Add FCM service to dependencies
+		Store:           store,
+		App:             app,
+		Config:          config,
+		Logger:          logger,
+		Cloudinary:      cld,
+		TokenMaker:      tokenMaker,
+		Twilio:          twilioClient,
+		RedisClient:     redisClient,
+		Ctx:             ctx,
+		Cancel:          cancel,
+		FCMService:      fcmService,
+		GetStreamClient: getStreamClient,
 	}
 
 	// Initialize multi-worker manager for background processing

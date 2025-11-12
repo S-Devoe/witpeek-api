@@ -1,8 +1,28 @@
 -- name: FollowUser :exec
-INSERT INTO follows (follower_id, followed_id)
-VALUES ($1, $2)
+INSERT INTO follows (id, follower_id, followed_id)
+VALUES ($1, $2, $3)
 ON CONFLICT DO NOTHING;
 
 -- name: UnfollowUser :exec
 DELETE FROM follows
 WHERE follower_id = $1 AND followed_id = $2;
+
+-- name: GetFollowerCountByUserID :one
+SELECT COUNT(*) as follower_count
+FROM follows f
+JOIN users u ON f.follower_id = u.id
+WHERE f.followed_id = $1 
+  AND u.is_suspended = false;
+
+
+-- name: GetFollowerIDsByUserID :many
+SELECT 
+  f.follower_id AS user_id,
+  f.id AS cursor
+FROM follows f
+JOIN users u ON f.follower_id = u.id
+WHERE f.followed_id = sqlc.arg(followed_id)::text
+  AND u.is_suspended = false
+  AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR f.id < sqlc.arg(cursor))
+ORDER BY f.id DESC
+LIMIT $1;

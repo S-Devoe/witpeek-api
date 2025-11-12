@@ -139,3 +139,34 @@ SELECT EXISTS (
     FROM users
     WHERE username = $1 AND $1 IS NOT NULL
 ) AS is_taken;
+
+
+-- name: GetNearbyUserIDsNotification :many
+SELECT DISTINCT u.id
+FROM users u
+WHERE u.id != sqlc.arg('host_id')
+  AND u.location IS NOT NULL
+  AND ST_DWithin(
+      u.location,
+      ST_SetSRID(ST_MakePoint(sqlc.arg('longitude'), sqlc.arg('latitude')), 4326)::geography,
+      10000  -- 10km radius
+  )
+  AND (
+      sqlc.arg('cursor')::text IS NULL 
+      OR sqlc.arg('cursor')::text = ''
+      OR u.id < sqlc.arg('cursor')::text 
+  )
+ORDER BY u.id DESC
+LIMIT $1;
+
+-- name: CountNearbyUsersForNotification :one
+SELECT COUNT(DISTINCT u.id) as count
+FROM users u
+WHERE u.id != $1
+  AND u.deleted_at IS NULL
+  AND u.location IS NOT NULL
+  AND ST_DWithin(
+      u.location,
+      ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography,
+      10000  -- 10km radius
+  );

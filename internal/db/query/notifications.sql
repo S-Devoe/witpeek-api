@@ -95,38 +95,6 @@ FROM notification_delivery_log
 WHERE status = 'invalid_token' 
 AND created_at >= $1;
 
--- name: GetUsersWithinRadius :many
-SELECT u.id, u.name, u.username, u.image_url,
-       ST_Distance(u.location, ST_SetSRID(ST_MakePoint($2, $3), 4326)) as distance
-FROM users u 
-WHERE u.location_enabled = true 
-  AND u.is_suspended = false
-  AND u.id != $1
-  AND ST_DWithin(u.location, ST_SetSRID(ST_MakePoint($2, $3), 4326), $4)
-ORDER BY distance;
-
--- name: GetFollowerIDsByUserID :many
-SELECT f.follower_id as user_id
-FROM follows f
-JOIN users u ON f.follower_id = u.id
-WHERE f.followed_id = $1 
-  AND u.is_suspended = false;
-
--- name: GetFollowerIDsByUserIDWithLimit :many
-SELECT f.follower_id as user_id
-FROM follows f
-JOIN users u ON f.follower_id = u.id
-WHERE f.followed_id = $1 
-  AND u.is_suspended = false
-LIMIT $2 OFFSET $3;
-
--- name: GetFollowerCountByUserID :one
-SELECT COUNT(*) as follower_count
-FROM follows f
-JOIN users u ON f.follower_id = u.id
-WHERE f.followed_id = $1 
-  AND u.is_suspended = false;
-
 -- name: DeactivateUserDevices :exec
 UPDATE user_devices 
 SET is_active = false, updated_at = now()

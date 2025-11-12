@@ -19,6 +19,7 @@ import (
 	"github.com/witpeek/helpers"
 	jsonlog "github.com/witpeek/helpers/logger"
 	"github.com/witpeek/infra/cloudinary"
+	getstream "github.com/witpeek/infra/get-stream"
 	redisx "github.com/witpeek/infra/redis"
 	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
@@ -80,17 +81,19 @@ func TestMain(m *testing.M) {
 
 	// Load test configuration
 	cfg := config.Config{
-		DBSource:          testDBSource,
-		AppPort:           getEnvOrDefault("APP_PORT", "4001"),
-		AccessTokenSecret: getEnvOrDefault("ACCESS_TOKEN_SECRET", "test_secret_key_32_chars_long_12345"),
-		AccessTokenTTL:    time.Hour,
-		RefreshTokenTTL:   time.Hour * 24,
-		TwilioAccountSID:  getEnvOrDefault("TWILIO_ACCOUNT_SID", "test_sid"),
-		TwilioAuthToken:   getEnvOrDefault("TWILIO_AUTH_TOKEN", "test_token"),
-		TwilioPhoneNumber: getEnvOrDefault("TWILIO_PHONE_NUMBER", "+1234567890"),
-		RedisAddress:      getEnvOrDefault("REDIS_ADDRESS", "localhost:6379"),
-		RedisPassword:     getEnvOrDefault("REDIS_PASSWORD", ""),
-		RedisUsername:     getEnvOrDefault("REDIS_USERNAME", ""),
+		DBSource:           testDBSource,
+		AppPort:            getEnvOrDefault("APP_PORT", "4001"),
+		AccessTokenSecret:  getEnvOrDefault("ACCESS_TOKEN_SECRET", "test_secret_key_32_chars_long_12345"),
+		AccessTokenTTL:     time.Hour,
+		RefreshTokenTTL:    time.Hour * 24,
+		TwilioAccountSID:   getEnvOrDefault("TWILIO_ACCOUNT_SID", "test_sid"),
+		TwilioAuthToken:    getEnvOrDefault("TWILIO_AUTH_TOKEN", "test_token"),
+		TwilioPhoneNumber:  getEnvOrDefault("TWILIO_PHONE_NUMBER", "+1234567890"),
+		RedisAddress:       getEnvOrDefault("REDIS_ADDRESS", "localhost:6379"),
+		RedisPassword:      getEnvOrDefault("REDIS_PASSWORD", ""),
+		RedisUsername:      getEnvOrDefault("REDIS_USERNAME", ""),
+		GetStreamAPIKey:    getEnvOrDefault("GET_STREAM_API_KEY", "test_get_stream_key"),
+		GetStreamAPISecret: getEnvOrDefault("GET_STREAM_API_SECRET", "test_get_stream_secret"),
 	}
 
 	// Create database connection pool
@@ -137,21 +140,30 @@ func TestMain(m *testing.M) {
 		redisClient = nil
 	}
 
+	// Initialize GetStream client for tests
+	getStreamClient, err := getstream.NewGetStreamClient(cfg.GetStreamAPIKey, cfg.GetStreamAPISecret)
+	if err != nil {
+		log.Printf("Warning: GetStream initialization failed, livestream tests may fail: %v", err)
+		// Create a nil client to prevent crashes, but livestream tests may fail
+		getStreamClient = nil
+	}
+
 	// Create context and cancel function for test lifecycle
 	ctx, cancel := context.WithCancel(context.Background())
 
 	testDeps = &deps.Dependencies{
-		App:         app,
-		Store:       store,
-		Config:      cfg,
-		Logger:      logger,
-		Wg:          sync.WaitGroup{}, // Initialize WaitGroup for goroutines
-		TokenMaker:  tokenMaker,
-		Twilio:      twilioClient,
-		Cloudinary:  cloudinaryClient,
-		RedisClient: redisClient,
-		Ctx:         ctx,
-		Cancel:      cancel,
+		App:             app,
+		Store:           store,
+		Config:          cfg,
+		Logger:          logger,
+		Wg:              sync.WaitGroup{}, // Initialize WaitGroup for goroutines
+		TokenMaker:      tokenMaker,
+		Twilio:          twilioClient,
+		Cloudinary:      cloudinaryClient,
+		RedisClient:     redisClient,
+		GetStreamClient: getStreamClient,
+		Ctx:             ctx,
+		Cancel:          cancel,
 	}
 
 	// Set up routes

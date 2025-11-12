@@ -542,6 +542,336 @@ const docTemplate = `{
                 }
             }
         },
+        "/livestreams": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates a new live stream and sends notifications to followers and nearby users",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "livestreams"
+                ],
+                "summary": "Create Live Stream",
+                "parameters": [
+                    {
+                        "description": "Live stream details",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/livestream.CreateLiveStreamRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/livestream.LiveStreamResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/livestreams/webhooks/stream-ended": {
+            "post": {
+                "description": "Webhook called by GetStream when a livestream ends",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "livestreams-webhooks"
+                ],
+                "summary": "GetStream Webhook - Stream Ended",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "GetStream signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Webhook payload",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/livestream.GetStreamWebhookPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/livestreams/webhooks/stream-started": {
+            "post": {
+                "description": "Webhook called by GetStream when a livestream starts",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "livestreams-webhooks"
+                ],
+                "summary": "GetStream Webhook - Stream Started",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "GetStream signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Webhook payload",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/livestream.GetStreamWebhookPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/livestreams/webhooks/viewer-joined": {
+            "post": {
+                "description": "Webhook called by GetStream when a viewer joins",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "livestreams-webhooks"
+                ],
+                "summary": "GetStream Webhook - Viewer Joined",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "GetStream signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Webhook payload",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/livestream.GetStreamWebhookPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/livestreams/webhooks/viewer-left": {
+            "post": {
+                "description": "Webhook called by GetStream when a viewer leaves",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "livestreams-webhooks"
+                ],
+                "summary": "GetStream Webhook - Viewer Left",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "GetStream signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Webhook payload",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/livestream.GetStreamWebhookPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/livestreams/{streamId}/end": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Ends a live stream and updates all viewer metrics",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "livestreams"
+                ],
+                "summary": "End Live Stream",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Stream ID",
+                        "name": "streamId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/livestreams/{streamId}/join": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Join a live stream and receive viewer credentials for watching and chatting",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "livestreams"
+                ],
+                "summary": "Join Live Stream",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Stream ID",
+                        "name": "streamId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/livestream.JoinLiveStreamResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/livestreams/{streamId}/leave": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Leave a live stream and update viewer metrics",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "livestreams"
+                ],
+                "summary": "Leave Live Stream",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Stream ID",
+                        "name": "streamId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/news": {
             "get": {
                 "security": [
@@ -1637,6 +1967,21 @@ const docTemplate = `{
                 "DeviceTypeWeb"
             ]
         },
+        "db.LiveStreamStatus": {
+            "type": "string",
+            "enum": [
+                "scheduled",
+                "live",
+                "ended",
+                "cancelled"
+            ],
+            "x-enum-varnames": [
+                "LiveStreamStatusScheduled",
+                "LiveStreamStatusLive",
+                "LiveStreamStatusEnded",
+                "LiveStreamStatusCancelled"
+            ]
+        },
         "db.MType": {
             "type": "string",
             "enum": [
@@ -1682,6 +2027,281 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "livestream.CreateLiveStreamRequest": {
+            "type": "object",
+            "required": [
+                "latitude",
+                "location_code",
+                "longitude"
+            ],
+            "properties": {
+                "latitude": {
+                    "type": "number"
+                },
+                "location_code": {
+                    "type": "string"
+                },
+                "longitude": {
+                    "type": "number"
+                }
+            }
+        },
+        "livestream.GetStreamWebhookPayload": {
+            "type": "object",
+            "properties": {
+                "call": {
+                    "$ref": "#/definitions/livestream.WebhookCall"
+                },
+                "call_cid": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "custom": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "members": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/livestream.WebhookMember"
+                    }
+                },
+                "received_at": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/livestream.WebhookUser"
+                }
+            }
+        },
+        "livestream.JoinLiveStreamResponse": {
+            "type": "object",
+            "properties": {
+                "call_id": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "stream": {
+                    "description": "Full stream details",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/livestream.LiveStreamResponse"
+                        }
+                    ]
+                },
+                "stream_credentials": {
+                    "description": "Viewer credentials for GetStream",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/livestream.StreamCredentials"
+                        }
+                    ]
+                },
+                "stream_id": {
+                    "type": "string"
+                },
+                "viewer_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "livestream.LiveStreamHostInfo": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "image_url": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "livestream.LiveStreamResponse": {
+            "type": "object",
+            "properties": {
+                "actual_start_time": {
+                    "type": "string"
+                },
+                "allow_comments": {
+                    "type": "boolean"
+                },
+                "allow_screen_share": {
+                    "type": "boolean"
+                },
+                "comment_count": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "end_time": {
+                    "type": "string"
+                },
+                "host": {
+                    "$ref": "#/definitions/livestream.LiveStreamHostInfo"
+                },
+                "host_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_premium": {
+                    "type": "boolean"
+                },
+                "is_public": {
+                    "type": "boolean"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "like_count": {
+                    "type": "integer"
+                },
+                "location_code": {
+                    "type": "string"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "max_viewers": {
+                    "type": "integer"
+                },
+                "peak_viewer_count": {
+                    "type": "integer"
+                },
+                "room_id": {
+                    "type": "string"
+                },
+                "scheduled_start_time": {
+                    "type": "string"
+                },
+                "share_count": {
+                    "type": "integer"
+                },
+                "status": {
+                    "$ref": "#/definitions/db.LiveStreamStatus"
+                },
+                "stream_credentials": {
+                    "description": "GetStream authentication",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/livestream.StreamCredentials"
+                        }
+                    ]
+                },
+                "stream_id": {
+                    "type": "string"
+                },
+                "thumbnail_url": {
+                    "type": "string"
+                },
+                "ticket_price": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "total_views": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "viewer_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "livestream.StreamCredentials": {
+            "type": "object",
+            "properties": {
+                "api_key": {
+                    "type": "string"
+                },
+                "call_id": {
+                    "type": "string"
+                },
+                "call_type": {
+                    "description": "\"livestream\" or \"default\"",
+                    "type": "string"
+                },
+                "user_id": {
+                    "type": "string"
+                },
+                "user_token": {
+                    "type": "string"
+                }
+            }
+        },
+        "livestream.WebhookCall": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "custom": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "id": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "livestream.WebhookMember": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "user_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "livestream.WebhookUser": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "role": {
                     "type": "string"
                 }
             }

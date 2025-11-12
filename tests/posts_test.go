@@ -699,7 +699,7 @@ func TestPostsIntegrationFlow(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 200, resp.StatusCode)
 
-	t.Log("✅ Complete posts integration flow test passed")
+	t.Log("Complete posts integration flow test passed")
 }
 
 // TestMassiveBatchLikeUnlike tests batch processing with 30 users focusing on performance
@@ -1402,5 +1402,5 @@ func TestUpdateAndDeletePostFlow(t *testing.T) {
 	resp, err = testDeps.App.Test(req, -1)
 	require.NoError(t, err)
 	require.Equal(t, 404, resp.StatusCode, "Deleted post should return 404")
-	t.Log("✅ Complete flow test passed: Create → Update → Delete")
+
 }
