@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -148,16 +147,16 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 		return responses.RateLimitExceeded(ctx, err.Error())
 	}
 
-	log.Println("Generated OTP token:", token.Plaintext)
+	// log.Println("Generated OTP token:", token.Plaintext)
 
-	// twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
-	// if twilioErr != nil {
-	// 	h.Deps.Logger.PrintError(twilioErr, map[string]string{
-	// 		"error":   twilioErr.Error(),
-	// 		"message": "error sending OTP via Twilio",
-	// 	})
-	// 	return responses.ServerError(ctx, fmt.Errorf("Twilio send OTP error: %s", twilioErr.Error()))
-	// }
+	twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
+	if twilioErr != nil {
+		h.Deps.Logger.PrintError(twilioErr, map[string]string{
+			"error":   twilioErr.Error(),
+			"message": "error sending OTP via Twilio",
+		})
+		return responses.ServerError(ctx, fmt.Errorf("Twilio send OTP error: %s", twilioErr.Error()))
+	}
 
 	return responses.OKResponse(ctx,
 		&RequestLoginOtpResponse{
