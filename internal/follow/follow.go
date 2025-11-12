@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validator"
@@ -50,9 +51,12 @@ func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, uErr)
 	}
 
+	id, _ := helpers.GenerateULID()
+
 	arg := db.FollowUserParams{
 		FollowerID: accessTokenPayload.Sub,
 		FollowedID: followedID,
+		ID:         id.String(),
 	}
 	err := h.Deps.Store.FollowUser(goCtx, arg)
 	if err != nil {
