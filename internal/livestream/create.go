@@ -59,7 +59,6 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	streamID := fmt.Sprintf("stream_%s", streamULID.String())
 	roomULID, _ := helpers.GenerateULID()
 	roomID := fmt.Sprintf("room_%s", roomULID.String())
 
@@ -67,7 +66,7 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 	arg := db.CreateLiveStreamParams{
 		ID:           streamULID.String(),
 		HostID:       hostID,
-		StreamID:     streamID,
+		StreamID:     streamULID.String(),
 		RoomID:       roomID,
 		LocationCode: req.LocationCode,
 		Latitude:     req.Latitude,
@@ -86,16 +85,18 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 
 	// Get host info for notification
 	host, err := h.Deps.Store.GetUserByID(goCtx, hostID)
+	hostName := fmt.Sprintf("%s %s", host.FirstName.String, host.LastName.String)
+	hostImage := host.ImageUrl.String
+	if hostName == " " {
+		hostName = host.Username.String
+	}
+
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":   err.Error(),
 			"message": "failed to get host info for notification",
 		})
 	} else {
-		hostName := fmt.Sprintf("%s %s", host.FirstName.String, host.LastName.String)
-		if hostName == " " {
-			hostName = host.Username.String
-		}
 
 		err = h.NotificationEnqueuer.EnqueueLiveStreamNotification(
 			goCtx,
@@ -122,18 +123,21 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		}
 	}
 
-	// Generate GetStream credentials for the host
 	var streamCredentials *StreamCredentials
 	if h.Deps.GetStreamClient != nil {
-		credentials, err := h.Deps.GetStreamClient.GenerateLiveStreamCredentials(hostID, streamID)
+		credentials, err := h.Deps.GetStreamClient.GenerateLiveStreamCredentials(goCtx, hostID, stream.ID, hostName, hostImage)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),
 				"message": "failed to generate GetStream credentials",
 			})
 		} else {
+			// _, err = h.Deps.GetStreamClient.CreateLiveStream(goCtx, hostID, stream.ID)
+			// if err != nil {
+			// 	return responses.ServerError(ctx, fmt.Errorf("failed to create getstream call: %w", err))
+			// }
+
 			streamCredentials = &StreamCredentials{
-				APIKey:    credentials.APIKey,
 				UserToken: credentials.UserToken,
 				UserID:    credentials.UserID,
 				CallID:    credentials.CallID,

@@ -30,7 +30,6 @@ func (h *Handler) JoinLiveStreamHandler(ctx *fiber.Ctx) error {
 		return responses.BadRequest(ctx, fmt.Errorf("stream ID is required"))
 	}
 
-	// Get authenticated user
 	userPayload := ctx.Locals(middleware.AuthorizationPayloadKey)
 	userID, ok := getUserIDFromContext(userPayload)
 	if !ok {
@@ -39,6 +38,16 @@ func (h *Handler) JoinLiveStreamHandler(ctx *fiber.Ctx) error {
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
+
+	userDetails, err := h.Deps.Store.GetUserByID(goCtx, userID)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"user_id": userID,
+			"action":  "get_viewer_info",
+		})
+		return responses.ServerError(ctx, fmt.Errorf("failed to get viewer info"))
+	}
 
 	// Get stream details
 	stream, err := h.Deps.Store.GetLiveStreamByID(goCtx, streamID)
@@ -90,6 +99,11 @@ func (h *Handler) JoinLiveStreamHandler(ctx *fiber.Ctx) error {
 	}
 
 	viewerID := viewer.ID
+	viewerName := fmt.Sprintf("%s %s", userDetails.FirstName.String, userDetails.LastName.String)
+	viewerImage := userDetails.ImageUrl.String
+	if viewerName == " " {
+		viewerName = userDetails.Username.String
+	}
 
 	// Increment viewer count and total views
 	err = h.Deps.Store.IncrementLiveStreamViewerCount(goCtx, streamID)
@@ -101,18 +115,20 @@ func (h *Handler) JoinLiveStreamHandler(ctx *fiber.Ctx) error {
 		})
 	}
 
-	// Generate GetStream viewer credentials
 	var streamCredentials *StreamCredentials
 	if h.Deps.GetStreamClient != nil {
-		credentials, err := h.Deps.GetStreamClient.GenerateViewerCredentials(userID, stream.StreamID)
+		credentials, err := h.Deps.GetStreamClient.GenerateViewerCredentials(goCtx, viewerID, stream.ID, viewerName, viewerImage)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),
 				"message": "failed to generate GetStream viewer credentials",
 			})
 		} else {
+			// _, err = h.Deps.GetStreamClient.JoinLiveStream(goCtx, viewerID, stream.ID)
+			// if err != nil {
+			// 	return responses.ServerError(ctx, fmt.Errorf("failed to join getstream call: %w", err))
+			// }
 			streamCredentials = &StreamCredentials{
-				APIKey:    credentials.APIKey,
 				UserToken: credentials.UserToken,
 				UserID:    credentials.UserID,
 				CallID:    credentials.CallID,
