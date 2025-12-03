@@ -55,13 +55,13 @@ type Config struct {
 	FCMServiceAccountKeyFile string `env:"FCM_SERVICE_ACCOUNT_KEY"`
 	FCMAuthUri               string `env:"FCM_AUTH_URI"`
 
-	// ZegoCloud Live Streaming
-	ZegoAppID        uint32 `env:"ZEGO_APP_ID"`
-	ZegoServerSecret string `env:"ZEGO_SERVER_SECRET"`
-
 	// GetStream
 	GetStreamAPIKey    string `env:"GET_STREAM_API_KEY"`
 	GetStreamAPISecret string `env:"GET_STREAM_API_SECRET"`
+
+	// Termii
+	TermiiApiKey  string `env:"TERMII_API_KEY"`
+	TermiiBaseUrl string `env:"TERMII_BASE_URL"`
 }
 
 func LoadConfig() Config {
@@ -111,12 +111,12 @@ func LoadConfig() Config {
 		FCMTokenURI:              getEnv("FCM_TOKEN_URI", "https://oauth2.googleapis.com/token"),
 		FCMServiceAccountKeyFile: getEnv("FCM_SERVICE_ACCOUNT_KEY", ""),
 		FCMAuthUri:               getEnv("FCM_AUTH_URI", ""),
-		// ZegoCloud configs
-		ZegoAppID:        uint32(getEnvInt("ZEGO_APP_ID", 0)),
-		ZegoServerSecret: getEnv("ZEGO_SERVER_SECRET", ""),
 		// GetStream configs
 		GetStreamAPIKey:    getEnv("GET_STREAM_API_KEY", ""),
 		GetStreamAPISecret: getEnv("GET_STREAM_API_SECRET", ""),
+		// Termii configs
+		TermiiApiKey:  getEnv("TERMII_API_KEY", ""),
+		TermiiBaseUrl: getEnv("TERMII_BASE_URL", ""),
 	}
 
 }

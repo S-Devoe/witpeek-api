@@ -10,6 +10,7 @@ import (
 	"github.com/witpeek/infra/cloudinary"
 	getstream "github.com/witpeek/infra/get-stream"
 	redisx "github.com/witpeek/infra/redis"
+	termiisender "github.com/witpeek/infra/termii"
 	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
@@ -30,4 +31,5 @@ type Dependencies struct {
 	Cancel          context.CancelFunc
 	FCMService      *fcm.FCMService
 	GetStreamClient *getstream.GetStreamClient
+	Termii          *termiisender.Client
 }

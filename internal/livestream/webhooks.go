@@ -255,6 +255,12 @@ func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
 		return responses.BadRequest(ctx, err)
 	}
 
+	h.Deps.Logger.PrintInfo("Viewer left stream via GetStream", map[string]string{
+		"call_id": payload.Call.ID,
+		"user_id": payload.User.ID,
+		"payload": fmt.Sprintf("%+v\n", payload),
+	})
+
 	h.Deps.Logger.PrintInfo("Processing viewer left webhook", map[string]string{
 		"call_id": payload.Call.ID,
 		"user_id": payload.User.ID,

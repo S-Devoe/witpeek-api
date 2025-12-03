@@ -11,6 +11,7 @@ import (
 	"github.com/witpeek/infra/cloudinary"
 	getstream "github.com/witpeek/infra/get-stream"
 	redisx "github.com/witpeek/infra/redis"
+	termiisender "github.com/witpeek/infra/termii"
 	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
@@ -85,6 +86,9 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		return nil, err
 	}
 
+	// Initialize Termii client
+	termiiClient := termiisender.NewClient(config.TermiiApiKey, config.TermiiBaseUrl)
+
 	server := &deps.Dependencies{
 		Store:           store,
 		App:             app,
@@ -97,6 +101,7 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		Ctx:             ctx,
 		Cancel:          cancel,
 		FCMService:      fcmService,
+		Termii:          termiiClient,
 		GetStreamClient: getStreamClient,
 	}
 
