@@ -28,44 +28,43 @@ type UpdateStreamStatusRequest struct {
 
 type LiveStreamResponse struct {
 	ID                string              `json:"id"`
-	HostID            string              `json:"host_id"`
-	StreamID          string              `json:"stream_id"`
-	RoomID            string              `json:"room_id"`
+	HostID            string              `json:"hostId"`
+	StreamID          string              `json:"streamId"`
+	RoomID            string              `json:"roomId"`
 	Status            db.LiveStreamStatus `json:"status"`
-	ActualStartTime   *time.Time          `json:"actual_start_time"`
-	EndTime           *time.Time          `json:"end_time"`
-	LocationCode      string              `json:"location_code"`
+	ActualStartTime   *time.Time          `json:"actualStartTime"`
+	EndTime           *time.Time          `json:"endTime"`
+	LocationCode      string              `json:"locationCode"`
 	Latitude          float64             `json:"latitude"`
 	Longitude         float64             `json:"longitude"`
-	ViewerCount       int32               `json:"viewer_count"`
-	TotalViews        int32               `json:"total_views"`
-	PeakViewerCount   int32               `json:"peak_viewer_count"`
-	CommentCount      int32               `json:"comment_count"`
-	ShareCount        int32               `json:"share_count"`
+	ViewerCount       int32               `json:"viewerCount"`
+	TotalViews        int32               `json:"totalViews"`
+	PeakViewerCount   int32               `json:"peakViewerCount"`
+	CommentCount      int32               `json:"commentCount"`
+	ShareCount        int32               `json:"shareCount"`
 	Host              *LiveStreamHostInfo `json:"host,omitempty"`
-	StreamCredentials *StreamCredentials  `json:"stream_credentials,omitempty"` // GetStream authentication
-	CreatedAt         time.Time           `json:"created_at"`
-	UpdatedAt         time.Time           `json:"updated_at"`
+	StreamCredentials *StreamCredentials  `json:"streamCredentials,omitempty"` // GetStream authentication
+	CreatedAt         time.Time           `json:"createdAt"`
+	UpdatedAt         time.Time           `json:"updatedAt"`
 }
 
 type StreamCredentials struct {
-	APIKey    string `json:"api_key"`
-	UserToken string `json:"user_token"`
-	UserID    string `json:"user_id"`
-	CallID    string `json:"call_id"`
-	CallType  string `json:"call_type"` // "livestream" or "default"
+	UserToken string `json:"userToken"`
+	UserID    string `json:"userID"`
+	CallID    string `json:"callID"`
+	CallType  string `json:"callType"` // "livestream" or "default"
 }
 
 type LiveStreamHostInfo struct {
 	ID       string  `json:"id"`
 	Name     string  `json:"name"`
 	Username string  `json:"username"`
-	ImageURL *string `json:"image_url"`
+	ImageURL *string `json:"imageUrl"`
 }
 
 type LiveStreamWithDistanceResponse struct {
 	LiveStreamResponse
-	DistanceMeters float64 `json:"distance_meters"`
+	DistanceMeters float64 `json:"distanceMeters"`
 }
 
 type CommentRequest struct {
@@ -74,46 +73,46 @@ type CommentRequest struct {
 
 type CommentResponse struct {
 	ID        string           `json:"id"`
-	StreamID  string           `json:"stream_id"`
-	UserID    string           `json:"user_id"`
+	StreamID  string           `json:"streamId"`
+	UserID    string           `json:"userId"`
 	Content   string           `json:"content"`
-	IsPinned  bool             `json:"is_pinned"`
+	IsPinned  bool             `json:"isPinned"`
 	User      *CommentUserInfo `json:"user,omitempty"`
-	CreatedAt time.Time        `json:"created_at"`
+	CreatedAt time.Time        `json:"createdAt"`
 }
 
 type CommentUserInfo struct {
 	Name     string  `json:"name"`
 	Username string  `json:"username"`
-	ImageURL *string `json:"image_url"`
+	ImageURL *string `json:"imageUrl"`
 }
 
 type ViewerResponse struct {
 	ID                   string          `json:"id"`
-	StreamID             string          `json:"stream_id"`
-	UserID               string          `json:"user_id"`
-	WatchDurationSeconds int32           `json:"watch_duration_seconds"`
-	HasLiked             bool            `json:"has_liked"`
-	HasCommented         bool            `json:"has_commented"`
-	CommentCount         int32           `json:"comment_count"`
+	StreamID             string          `json:"streamId"`
+	UserID               string          `json:"userId"`
+	WatchDurationSeconds int32           `json:"watchDurationSeconds"`
+	HasLiked             bool            `json:"hasLiked"`
+	HasCommented         bool            `json:"hasCommented"`
+	CommentCount         int32           `json:"commentCount"`
 	User                 *ViewerUserInfo `json:"user,omitempty"`
-	JoinedAt             time.Time       `json:"joined_at"`
-	UpdatedAt            time.Time       `json:"updated_at"`
+	JoinedAt             time.Time       `json:"joinedAt"`
+	UpdatedAt            time.Time       `json:"updatedAt"`
 }
 
 type ViewerUserInfo struct {
 	Name     string  `json:"name"`
 	Username string  `json:"username"`
-	ImageURL *string `json:"image_url"`
+	ImageURL *string `json:"imageUrl"`
 }
 
 type LiveStreamStatsResponse struct {
-	ViewerCount     int32 `json:"viewer_count"`
-	TotalViews      int32 `json:"total_views"`
-	PeakViewerCount int32 `json:"peak_viewer_count"`
-	LikeCount       int32 `json:"like_count"`
-	CommentCount    int32 `json:"comment_count"`
-	ShareCount      int32 `json:"share_count"`
+	ViewerCount     int32 `json:"viewerCount"`
+	TotalViews      int32 `json:"totalViews"`
+	PeakViewerCount int32 `json:"peakViewerCount"`
+	LikeCount       int32 `json:"likeCount"`
+	CommentCount    int32 `json:"commentCount"`
+	ShareCount      int32 `json:"shareCount"`
 }
 
 type JoinLiveStreamResponse struct {

@@ -28,7 +28,6 @@ func (h *Handler) EndLiveStreamHandler(ctx *fiber.Ctx) error {
 		return responses.BadRequest(ctx, fmt.Errorf("stream ID is required"))
 	}
 
-	// Get authenticated user
 	userPayload := ctx.Locals(middleware.AuthorizationPayloadKey)
 	userID, ok := getUserIDFromContext(userPayload)
 	if !ok {
@@ -38,7 +37,6 @@ func (h *Handler) EndLiveStreamHandler(ctx *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	// Get stream details
 	stream, err := h.Deps.Store.GetLiveStreamByID(goCtx, streamID)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
@@ -49,7 +47,6 @@ func (h *Handler) EndLiveStreamHandler(ctx *fiber.Ctx) error {
 		return responses.NotFound(ctx, "live stream not found")
 	}
 
-	// Verify user is the host
 	if stream.HostID != userID {
 		return responses.BadRequest(ctx, fmt.Errorf("only the host can end the stream"))
 	}

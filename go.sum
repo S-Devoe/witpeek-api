@@ -24,6 +24,8 @@ cloud.google.com/go/trace v1.11.6 h1:2O2zjPzqPYAHrn3OKl029qlqG6W8ZdYaOWRyr8NgMT4
 cloud.google.com/go/trace v1.11.6/go.mod h1:GA855OeDEBiBMzcckLPE2kDunIpC72N+Pq8WFieFjnI=
 firebase.google.com/go/v4 v4.18.0 h1:S+g0P72oDGqOaG4wlLErX3zQmU9plVdu7j+Bc3R1qFw=
 firebase.google.com/go/v4 v4.18.0/go.mod h1:P7UfBpzc8+Z3MckX79+zsWzKVfpGryr6HLbAe7gCWfs=
+github.com/GetStream/getstream-go v1.2.0 h1:ZwyeMb7l+WB9zxLrvqaPvRFdKXDiOrBM15u2IVcHlmM=
+github.com/GetStream/getstream-go v1.2.0/go.mod h1:ccorWiTFUNz+vuLOdG2JOQgL9ZIxzZ3FUsIQI4JgJ/w=
 github.com/GetStream/stream-go2/v8 v8.9.0 h1:N2U2bCReLql4FQrYWVCPWbTN/nILR1QRyf0XxvoH4+I=
 github.com/GetStream/stream-go2/v8 v8.9.0/go.mod h1:oU6hz+6bi0cN8ZilMRWSbjA3D+TEw4/KgNj7DahtOX0=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.27.0 h1:ErKg/3iS1AKcTkf3yixlZ54f9U1rljCkQyEXWUnIUxc=

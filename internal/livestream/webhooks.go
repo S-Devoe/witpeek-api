@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -32,6 +33,7 @@ type GetStreamWebhookPayload struct {
 	CreatedAt  time.Time              `json:"created_at"`
 	ReceivedAt time.Time              `json:"received_at"`
 	Custom     map[string]interface{} `json:"custom,omitempty"`
+	UserID     string                 `json:"user_id,omitempty"`
 }
 
 type WebhookCall struct {
@@ -146,7 +148,7 @@ func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
 	}
 
 	h.Deps.Logger.PrintInfo("Processing stream ended webhook", map[string]string{
-		"call_id": payload.Call.ID,
+		"call_id": payload.CallCID,
 		"user_id": payload.User.ID,
 		"payload": fmt.Sprintf("%+v\n", payload),
 	})
@@ -154,10 +156,11 @@ func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	// Extract stream ID from call ID
-	streamID := payload.Call.ID
+	// Extract stream ID from call CID
+	streamPrefixedID := payload.CallCID
+	parts := strings.Split(streamPrefixedID, ":")
+	streamID := parts[len(parts)-1]
 
-	// Get stream from database
 	stream, err := h.Deps.Store.GetLiveStreamByStreamID(goCtx, streamID)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
@@ -225,7 +228,6 @@ func (h *Handler) HandleViewerJoinedWebhook(ctx *fiber.Ctx) error {
 	})
 
 	// The join endpoint already handles viewer tracking,
-	// so we just log this for monitoring purposes
 	return responses.OKResponse(ctx, map[string]string{
 		"status": "processed",
 	})
@@ -255,14 +257,8 @@ func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
 		return responses.BadRequest(ctx, err)
 	}
 
-	h.Deps.Logger.PrintInfo("Viewer left stream via GetStream", map[string]string{
-		"call_id": payload.Call.ID,
-		"user_id": payload.User.ID,
-		"payload": fmt.Sprintf("%+v\n", payload),
-	})
-
 	h.Deps.Logger.PrintInfo("Processing viewer left webhook", map[string]string{
-		"call_id": payload.Call.ID,
+		"call_id": payload.CallCID,
 		"user_id": payload.User.ID,
 		"payload": fmt.Sprintf("%+v\n", payload),
 	})
@@ -270,9 +266,11 @@ func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	// Extract stream ID from call ID
-	streamID := payload.Call.ID
 	userID := payload.User.ID
+	// Extract stream ID from call CID
+	streamPrefixedID := payload.CallCID
+	parts := strings.Split(streamPrefixedID, ":")
+	streamID := parts[len(parts)-1]
 
 	// Get stream from database
 	stream, err := h.Deps.Store.GetLiveStreamByStreamID(goCtx, streamID)
