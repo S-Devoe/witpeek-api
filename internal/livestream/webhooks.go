@@ -148,18 +148,32 @@ func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
 	}
 
 	h.Deps.Logger.PrintInfo("Processing stream ended webhook", map[string]string{
-		"call_id": payload.CallCID,
-		"user_id": payload.User.ID,
-		"payload": fmt.Sprintf("%+v\n", payload),
+		"call_cid": payload.CallCID,
+		"user_id":  payload.User.ID,
+		"payload":  fmt.Sprintf("%+v\n", payload),
 	})
+
+	userID := payload.User.ID
+	streamPrefixedID := payload.CallCID
+
+	// Extract stream ID from CallCID
+	parts := strings.Split(streamPrefixedID, ":")
+	streamID := parts[len(parts)-1]
+
+	// Skip DB call if IDs are empty
+	if streamID == "" || userID == "" {
+		h.Deps.Logger.PrintError(fmt.Errorf("missing streamID or userID"), map[string]string{
+			"stream_id": streamID,
+			"user_id":   userID,
+			"action":    "webhook_stream_ended_validation",
+		})
+		return responses.OKResponse(ctx, map[string]string{
+			"status": "skipped_empty_ids",
+		})
+	}
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
-
-	// Extract stream ID from call CID
-	streamPrefixedID := payload.CallCID
-	parts := strings.Split(streamPrefixedID, ":")
-	streamID := parts[len(parts)-1]
 
 	stream, err := h.Deps.Store.GetLiveStreamByStreamID(goCtx, streamID)
 	if err != nil {
@@ -258,19 +272,33 @@ func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
 	}
 
 	h.Deps.Logger.PrintInfo("Processing viewer left webhook", map[string]string{
-		"call_id": payload.CallCID,
-		"user_id": payload.User.ID,
-		"payload": fmt.Sprintf("%+v\n", payload),
+		"call_cid": payload.CallCID,
+		"user_id":  payload.User.ID,
+		"payload":  fmt.Sprintf("%+v\n", payload),
 	})
+
+	userID := payload.User.ID
+	streamPrefixedID := payload.CallCID
+
+	// Extract stream ID from CallCID
+	parts := strings.Split(streamPrefixedID, ":")
+	streamID := parts[len(parts)-1]
+
+	// Check if either ID is empty
+	if streamID == "" || userID == "" {
+		h.Deps.Logger.PrintError(fmt.Errorf("missing streamID or userID"), map[string]string{
+			"stream_id": streamID,
+			"user_id":   userID,
+			"action":    "webhook_viewer_left_validation",
+		})
+		// Just return OK, we don’t want to fail the webhook
+		return responses.OKResponse(ctx, map[string]string{
+			"status": "skipped_empty_ids",
+		})
+	}
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
-
-	userID := payload.User.ID
-	// Extract stream ID from call CID
-	streamPrefixedID := payload.CallCID
-	parts := strings.Split(streamPrefixedID, ":")
-	streamID := parts[len(parts)-1]
 
 	// Get stream from database
 	stream, err := h.Deps.Store.GetLiveStreamByStreamID(goCtx, streamID)
@@ -283,7 +311,7 @@ func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
 		return responses.NotFound(ctx, "stream not found")
 	}
 
-	// Update viewer metrics (this handles abrupt disconnections)
+	// Update viewer metrics (handles abrupt disconnections)
 	err = h.Deps.Store.DecrementLiveStreamViewerCount(goCtx, stream.ID)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
