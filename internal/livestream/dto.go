@@ -9,7 +9,7 @@ import (
 // DTOs for API requests/responses
 
 type CreateLiveStreamRequest struct {
-	LocationCode string  `json:"location_code" validate:"required,len=2"`
+	LocationCode string  `json:"locationCode" validate:"required,len=2"`
 	Latitude     float64 `json:"latitude" validate:"required,latitude"`
 	Longitude    float64 `json:"longitude" validate:"required,longitude"`
 }

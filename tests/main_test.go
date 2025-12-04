@@ -140,13 +140,9 @@ func TestMain(m *testing.M) {
 		redisClient = nil
 	}
 
-	// Initialize GetStream client for tests
-	getStreamClient, err := getstream.NewGetStreamClient(cfg.GetStreamAPIKey, cfg.GetStreamAPISecret)
-	if err != nil {
-		log.Printf("Warning: GetStream initialization failed, livestream tests may fail: %v", err)
-		// Create a nil client to prevent crashes, but livestream tests may fail
-		getStreamClient = nil
-	}
+	// Disable GetStream client for tests to avoid external API dependencies
+	// This allows tests to run without requiring valid GetStream API keys
+	getStreamClient := (*getstream.GetStreamClient)(nil)
 
 	// Create context and cancel function for test lifecycle
 	ctx, cancel := context.WithCancel(context.Background())
