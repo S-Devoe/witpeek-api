@@ -610,6 +610,10 @@ func TestStreamStartedWebhook(t *testing.T) {
 			"created_at": time.Now().Format(time.RFC3339),
 			"updated_at": time.Now().Format(time.RFC3339),
 		},
+		"call_cid": stream.StreamID, // This is what the handler uses
+		"user": map[string]interface{}{
+			"id": host.ID, // Host user ID
+		},
 		"created_at":  time.Now().Format(time.RFC3339),
 		"received_at": time.Now().Format(time.RFC3339),
 	}
@@ -651,6 +655,10 @@ func TestStreamEndedWebhook(t *testing.T) {
 			"type":       "livestream",
 			"created_at": time.Now().Format(time.RFC3339),
 			"updated_at": time.Now().Format(time.RFC3339),
+		},
+		"call_cid": stream.StreamID, // This is what the handler uses
+		"user": map[string]interface{}{
+			"id": host.ID, // Host user ID
 		},
 		"created_at":  time.Now().Format(time.RFC3339),
 		"received_at": time.Now().Format(time.RFC3339),
