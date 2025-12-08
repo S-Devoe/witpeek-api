@@ -97,30 +97,43 @@ func (h *CommentHandler) CreateCommentHandler(ctx *fiber.Ctx) error {
 				"post_id": req.PostID,
 				"action":  "get_post_for_comment_notification",
 			})
-		} else if post.AuthorID != userID { // Don't notify if commenting on own post
-			commenterName := commenter.Name.String
-			if !commenter.Name.Valid {
-				commenterName = "Unknown User"
+		} else {
+			// Invalidate the post author's cached posts (comment count changed)
+			if h.PostCacheInvalidator != nil {
+				if err := h.PostCacheInvalidator.InvalidateAuthorPosts(goCtx, post.AuthorID); err != nil {
+					h.Deps.Logger.PrintError(err, map[string]string{
+						"author_id": post.AuthorID,
+						"post_id":   req.PostID,
+						"action":    "invalidate_cache_on_comment",
+					})
+				}
 			}
 
-			commentContent := ""
-			if req.Content != nil {
-				commentContent = *req.Content
-			}
+			if post.AuthorID != userID { // Don't notify if commenting on own post
+				commenterName := commenter.Name.String
+				if !commenter.Name.Valid {
+					commenterName = "Unknown User"
+				}
 
-			err = h.NotificationEnqueuer.EnqueueCommentNotification(
-				goCtx,
-				post.AuthorID,
-				commenterName,
-				commentContent,
-				req.PostID,
-			)
-			if err != nil {
-				h.Deps.Logger.PrintError(err, map[string]string{
-					"post_id":    req.PostID,
-					"comment_id": commentID.String(),
-					"action":     "enqueue_comment_notification",
-				})
+				commentContent := ""
+				if req.Content != nil {
+					commentContent = *req.Content
+				}
+
+				err = h.NotificationEnqueuer.EnqueueCommentNotification(
+					goCtx,
+					post.AuthorID,
+					commenterName,
+					commentContent,
+					req.PostID,
+				)
+				if err != nil {
+					h.Deps.Logger.PrintError(err, map[string]string{
+						"post_id":    req.PostID,
+						"comment_id": commentID.String(),
+						"action":     "enqueue_comment_notification",
+					})
+				}
 			}
 		}
 	}

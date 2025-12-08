@@ -92,20 +92,25 @@ WHERE id = $1;
 
 -- name: GetNearbyUsers :many
 SELECT 
-  id,
-  first_name,
-  last_name,
-  username,
-  name,
-  profile_type,
-  image_url,
-  country
-FROM users
-WHERE location IS NOT NULL
-AND location_enabled = true
-AND ST_DWithin(location, ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8)::geography, sqlc.arg(radius)::float8)
-AND id != sqlc.arg(current_user_id)
-ORDER BY ST_Distance(location, ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8)::geography)
+  u.id,
+  u.first_name,
+  u.last_name,
+  u.username,
+  u.name,
+  u.profile_type,
+  u.image_url,
+  u.country,
+  EXISTS (
+    SELECT 1 FROM follows f
+    WHERE f.follower_id = sqlc.arg(current_user_id)
+    AND f.followed_id = u.id
+  ) AS is_following
+FROM users u
+WHERE u.location IS NOT NULL
+AND u.location_enabled = true
+AND ST_DWithin(u.location, ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8)::geography, sqlc.arg(radius)::float8)
+AND u.id != sqlc.arg(current_user_id)
+ORDER BY ST_Distance(u.location, ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8)::geography)
 LIMIT $1 OFFSET $2;
 
 -- name: GetNearbyUsersCount :one

@@ -58,6 +58,23 @@ func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
 		return responses.BadRequest(c, fmt.Errorf("post already liked"))
 	}
 
+	// Invalidate cached posts for this viewer (since IsLiked status changed)
+	if err := h.InvalidateViewerPostsCache(c.Context(), userID); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"action":  "invalidate_viewer_cache_on_like",
+			"user_id": userID,
+			"post_id": postID,
+		})
+	}
+
+	// Invalidate single post cache (since LikesCount changed)
+	if err := h.InvalidateSinglePostCache(c.Context(), postID); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"action":  "invalidate_single_post_cache_on_like",
+			"post_id": postID,
+		})
+	}
+
 	return responses.OKResponse(c, &LikedPostResponse{
 		Message: "Post liked successfully",
 		PostID:  postID,
@@ -110,6 +127,23 @@ func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
 
 	if !unliked {
 		return responses.BadRequest(c, fmt.Errorf("post was not liked"))
+	}
+
+	// Invalidate cached posts for this viewer (since IsLiked status changed)
+	if err := h.InvalidateViewerPostsCache(c.Context(), userID); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"action":  "invalidate_viewer_cache_on_unlike",
+			"user_id": userID,
+			"post_id": postID,
+		})
+	}
+
+	// Invalidate single post cache (since LikesCount changed)
+	if err := h.InvalidateSinglePostCache(c.Context(), postID); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"action":  "invalidate_single_post_cache_on_unlike",
+			"post_id": postID,
+		})
 	}
 
 	// Return immediate success - worker will sync to database

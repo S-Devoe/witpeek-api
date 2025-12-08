@@ -67,6 +67,22 @@ func (h *PostHandler) DeletePostHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
+	// Invalidate author's posts cache (post deleted)
+	if err := h.InvalidateAuthorPostsCache(goCtx, found_post.AuthorID); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"author_id": found_post.AuthorID,
+			"action":    "invalidate_author_cache_on_delete",
+		})
+	}
+
+	// Invalidate single post cache (post deleted)
+	if err := h.InvalidateSinglePostCache(goCtx, postID); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"post_id": postID,
+			"action":  "invalidate_single_post_cache_on_delete",
+		})
+	}
+
 	return responses.NoContent(ctx)
 
 }

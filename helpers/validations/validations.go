@@ -1,6 +1,11 @@
 package validations
 
-import "net/url"
+import (
+	"net/url"
+
+	"github.com/oklog/ulid"
+	"github.com/witpeek/helpers/validator"
+)
 
 func IsValidURL(s string) bool {
 	parsedURL, err := url.ParseRequestURI(s)
@@ -16,4 +21,15 @@ func IsValidURL(s string) bool {
 		return false
 	}
 	return true
+}
+
+func ValidateIdParam(v *validator.Validator, Id string, message ...string) {
+	defaultMessage := "id must be a valid ULID"
+	if len(message) > 0 && message[0] != "" {
+		defaultMessage = message[0]
+	}
+	_, err := ulid.Parse(Id)
+	if err != nil {
+		v.Check(false, defaultMessage)
+	}
 }

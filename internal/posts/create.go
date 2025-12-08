@@ -64,6 +64,14 @@ func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
+	// Invalidate author's posts cache (new post created)
+	if err := h.InvalidateAuthorPostsCache(goCtx, post.AuthorID); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"author_id": post.AuthorID,
+			"action":    "invalidate_author_cache_on_create",
+		})
+	}
+
 	// Get author info for notifications
 	author, err := h.Deps.Store.GetUserByID(goCtx, post.AuthorID)
 	if err != nil {
