@@ -714,7 +714,7 @@ func TestMassiveBatchLikeUnlike(t *testing.T) {
 
 	t.Logf("🚀 Creating %d test users...", numUsers)
 	for i := 0; i < numUsers; i++ {
-		users[i] = createVerifiedTestUserWithIndex(t, i)
+		users[i] = createVerifiedTestUser(t)
 		tokens[i] = createTestToken(t, users[i].ID, time.Hour)
 	}
 	t.Logf("✅ Created %d test users successfully", numUsers)
@@ -792,7 +792,7 @@ func TestBatchLikeUnlike(t *testing.T) {
 
 	for i := 0; i < numUsers; i++ {
 		// Create users with sequential phone numbers to avoid conflicts
-		users[i] = createVerifiedTestUserWithIndex(t, i)
+		users[i] = createVerifiedTestUser(t)
 		tokens[i] = createTestToken(t, users[i].ID, time.Hour)
 	}
 
