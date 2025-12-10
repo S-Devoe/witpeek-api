@@ -113,9 +113,10 @@ func (p *PostCacheInvalidator) invalidateByPattern(ctx context.Context, pattern 
 }
 
 // buildAuthorPostsCacheKey generates a cache key for author posts
-// The key includes both authorId and viewerId since IsLiked status depends on the viewer
-func buildAuthorPostsCacheKey(authorID, viewerID string) string {
-	return fmt.Sprintf("%s%s:viewer:%s", AuthorPostsCachePrefix, authorID, viewerID)
+// The key includes authorId, viewerId, and limit since IsLiked status depends on the viewer
+// and different limits may return different result sets
+func buildAuthorPostsCacheKey(authorID, viewerID string, limit int32) string {
+	return fmt.Sprintf("%s%s:viewer:%s:limit:%d", AuthorPostsCachePrefix, authorID, viewerID, limit)
 }
 
 // buildSinglePostCacheKey generates a cache key for a single post
@@ -125,12 +126,12 @@ func buildSinglePostCacheKey(postID, viewerID string) string {
 }
 
 // getCachedAuthorPosts retrieves cached posts for an author
-func (h *PostHandler) getCachedAuthorPosts(ctx context.Context, authorID, viewerID string) ([]PostResponse, bool, error) {
+func (h *PostHandler) getCachedAuthorPosts(ctx context.Context, authorID, viewerID string, limit int32) ([]PostResponse, bool, error) {
 	if h.Deps.RedisClient == nil {
 		return nil, false, nil
 	}
 
-	cacheKey := buildAuthorPostsCacheKey(authorID, viewerID)
+	cacheKey := buildAuthorPostsCacheKey(authorID, viewerID, limit)
 	cached, err := h.Deps.RedisClient.Client.Get(ctx, cacheKey).Result()
 	if err == redis.Nil {
 		return nil, false, nil // Cache miss
@@ -148,12 +149,12 @@ func (h *PostHandler) getCachedAuthorPosts(ctx context.Context, authorID, viewer
 }
 
 // cacheAuthorPosts stores author posts in cache
-func (h *PostHandler) cacheAuthorPosts(ctx context.Context, authorID, viewerID string, posts []PostResponse) error {
+func (h *PostHandler) cacheAuthorPosts(ctx context.Context, authorID, viewerID string, limit int32, posts []PostResponse) error {
 	if h.Deps.RedisClient == nil {
 		return nil
 	}
 
-	cacheKey := buildAuthorPostsCacheKey(authorID, viewerID)
+	cacheKey := buildAuthorPostsCacheKey(authorID, viewerID, limit)
 	postsJSON, err := json.Marshal(posts)
 	if err != nil {
 		return err

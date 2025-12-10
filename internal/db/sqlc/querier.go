@@ -149,6 +149,7 @@ type Querier interface {
 	MarkNotificationSent(ctx context.Context, id string) error
 	MarkSpecificMessageAsRead(ctx context.Context, arg MarkSpecificMessageAsReadParams) (MessageStatus, error)
 	PostExists(ctx context.Context, id string) (bool, error)
+	PostsByAuthorIDCount(ctx context.Context, authorID string) (int32, error)
 	RegisterDeviceToken(ctx context.Context, arg RegisterDeviceTokenParams) (UserDevice, error)
 	RemoveChatParticipant(ctx context.Context, arg RemoveChatParticipantParams) (ChatParticipant, error)
 	SearchFilesByName(ctx context.Context, arg SearchFilesByNameParams) ([]SearchFilesByNameRow, error)

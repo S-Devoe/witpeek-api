@@ -124,6 +124,8 @@ func validatePostIdParam(v *validator.Validator, postId string) {
 	}
 }
 
+const DefaultAuthorPostsLimit int32 = 10
+
 type GetPostsByAuthorIdQuery struct {
 	Limit int32 `query:"limit"`
 	Page  int32 `query:"page"`

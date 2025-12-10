@@ -89,7 +89,7 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, fmt.Errorf("Failed to fetch posts"))
 	}
 
-	var post_responses []PostResponse = []PostResponse{}
+	var postResponses []PostResponse = []PostResponse{}
 
 	for _, post := range posts {
 		mediaData, err := UnmarshalMediaData(post.MediaData)
@@ -97,7 +97,7 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 			mediaData = nil
 		}
 
-		post_responses = append(post_responses, PostResponse{
+		postResponses = append(postResponses, PostResponse{
 			ID:                post.ID,
 			AuthorID:          post.AuthorID,
 			Content:           helpers.PGTextToStringOrNil(post.Content),
@@ -126,14 +126,14 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 	nextCursor := ""
 	if int32(len(posts)) > int32(limit) {
 		hasMore = true
-		post_responses = post_responses[:limit]
+		postResponses = postResponses[:limit]
 	}
 	if len(posts) > 0 && hasMore {
-		nextCursor = post_responses[len(post_responses)-1].ID
+		nextCursor = postResponses[len(postResponses)-1].ID
 	}
 
 	return responses.OKResponse(c, GetAllPostsResponse{
-		Results:    post_responses,
+		Results:    postResponses,
 		HasMore:    hasMore,
 		NextCursor: nextCursor,
 	})
@@ -265,14 +265,8 @@ func (h *PostHandler) GetPostsByAuthorIdHandler(c *fiber.Ctx) error {
 
 	authorID := c.Params("authorId", "")
 
-	var query GetPostsByAuthorIdQuery
-	if err := c.QueryParser(&query); err != nil {
-		return responses.BadRequest(c, fmt.Errorf("Invalid query parameters: %w", err))
-	}
-
 	v := validator.New()
 	validations.ValidateIdParam(v, authorID)
-	validateGetPostsByAuthorIdQuery(v, &query)
 	if !v.Valid() {
 		return responses.ValidationFailed(c, v.Errors)
 	}
@@ -280,25 +274,46 @@ func (h *PostHandler) GetPostsByAuthorIdHandler(c *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	// Try to get from cache first
-	cachedPosts, found, err := h.getCachedAuthorPosts(goCtx, authorID, loggedInUserId)
+	postCount, err := h.Deps.Store.PostsByAuthorIDCount(goCtx, authorID)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
-			"error":     err.Error(),
-			"message":   "Error retrieving cached posts",
-			"author_id": authorID,
+			"error":   err.Error(),
+			"message": "Error retrieving post count",
 		})
-		// Continue to database fetch on cache error
+		return responses.ServerError(c, err)
 	}
 
-	if found {
-		return responses.OKResponse(c, cachedPosts)
+	paginationParams, err := helpers.GetPaginationParamsWithCap(c, int(postCount))
+	if err != nil {
+		return responses.BadRequest(c, fmt.Errorf("Invalid pagination parameters: %w", err))
 	}
 
-	// Cache miss - fetch from database
+	// Only use cache for first page (most common access pattern)
+	isFirstPage := paginationParams.Page == 1
+
+	if isFirstPage {
+		// Try to get from cache first
+		cachedPosts, found, err := h.getCachedAuthorPosts(goCtx, authorID, loggedInUserId, paginationParams.Limit)
+		if err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"error":     err.Error(),
+				"message":   "Error retrieving cached posts",
+				"author_id": authorID,
+			})
+			// Continue to database fetch on cache error
+		}
+
+		if found {
+			return responses.SendPaginatedResponse(c, fiber.StatusOK, cachedPosts, paginationParams.Page, paginationParams.Limit, paginationParams.MaxPages, "author posts fetched successfully")
+		}
+	}
+
+	// Cache miss or non-cacheable request - fetch from database
 	posts, err := h.Deps.Store.GetPostsByAuthorID(goCtx, db.GetPostsByAuthorIDParams{
 		AuthorID:      authorID,
 		CurrentUserID: helpers.StringToPGText(loggedInUserId),
+		Limit:         paginationParams.Limit,
+		Offset:        paginationParams.Offset,
 	})
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
@@ -308,7 +323,7 @@ func (h *PostHandler) GetPostsByAuthorIdHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	var post_responses []PostResponse = []PostResponse{}
+	var postResponses []PostResponse = []PostResponse{}
 
 	for _, post := range posts {
 		mediaData, err := UnmarshalMediaData(post.MediaData)
@@ -316,36 +331,42 @@ func (h *PostHandler) GetPostsByAuthorIdHandler(c *fiber.Ctx) error {
 			mediaData = nil
 		}
 
-		post_responses = append(post_responses, PostResponse{
-			ID:            post.ID,
-			AuthorID:      post.AuthorID,
-			Content:       helpers.PGTextToStringOrNil(post.Content),
-			PostType:      post.PostType,
-			MediaData:     mediaData,
-			LocationCode:  post.LocationCode,
-			Latitude:      post.Latitude,
-			Longitude:     post.Longitude,
-			LikesCount:    post.LikesCount,
-			CommentsCount: post.CommentsCount,
-			ViewsCount:    post.ViewsCount,
-			IsPinned:      post.IsPinned,
-			IsEdited:      post.IsEdited,
-			EditedAt:      helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
-			CreatedAt:     post.CreatedAt,
-			DeletedAt:     helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
-			IsLiked:       post.IsLiked,
+		postResponses = append(postResponses, PostResponse{
+			ID:                post.ID,
+			AuthorID:          post.AuthorID,
+			AuthorName:        helpers.PGTextToStringOrNil(post.AuthorName),
+			AuthorUsername:    helpers.PGTextToStringOrNil(post.AuthorUsername),
+			AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
+			AuthorProfileType: post.AuthorProfileType,
+			Content:           helpers.PGTextToStringOrNil(post.Content),
+			PostType:          post.PostType,
+			MediaData:         mediaData,
+			LocationCode:      post.LocationCode,
+			Latitude:          post.Latitude,
+			Longitude:         post.Longitude,
+			LikesCount:        post.LikesCount,
+			CommentsCount:     post.CommentsCount,
+			ViewsCount:        post.ViewsCount,
+			IsPinned:          post.IsPinned,
+			IsEdited:          post.IsEdited,
+			EditedAt:          helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
+			CreatedAt:         post.CreatedAt,
+			DeletedAt:         helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
+			IsLiked:           post.IsLiked,
 		})
 	}
 
-	// Cache the results
-	if err := h.cacheAuthorPosts(goCtx, authorID, loggedInUserId, post_responses); err != nil {
-		h.Deps.Logger.PrintError(err, map[string]string{
-			"error":     err.Error(),
-			"message":   "Error caching author posts",
-			"author_id": authorID,
-		})
-		// Don't fail the request on cache error
+	// Only cache first page
+	if isFirstPage {
+		if err := h.cacheAuthorPosts(goCtx, authorID, loggedInUserId, paginationParams.Limit, postResponses); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"error":     err.Error(),
+				"message":   "Error caching author posts",
+				"author_id": authorID,
+			})
+			// Don't fail the request on cache error
+		}
 	}
 
-	return responses.OKResponse(c, post_responses)
+	return responses.SendPaginatedResponse(c, fiber.StatusOK, postResponses, paginationParams.Page, paginationParams.Limit, paginationParams.MaxPages, "author posts fetched successfully")
 }

@@ -542,22 +542,26 @@ func (q *Queries) GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPo
 
 const getPostsByAuthorID = `-- name: GetPostsByAuthorID :many
 SELECT
-  id,
-  author_id,
-  content,
-  post_type,
-  media_data,
-  location_code,
-  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
-  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
-  likes_count,
-  comments_count,
-  views_count,
-  is_pinned,
-  is_edited,
-  edited_at,
-  created_at,
-  deleted_at, (
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.post_type,
+  p.media_data,
+  p.location_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at, (
     CASE
       WHEN $4::text IS NULL THEN false
       ELSE EXISTS (
@@ -567,8 +571,9 @@ SELECT
     END
   )::boolean AS is_liked
 FROM posts p
-WHERE author_id = $1 AND deleted_at IS NULL
-ORDER BY created_at DESC
+JOIN users u ON p.author_id = u.id
+WHERE p.author_id = $1 AND p.deleted_at IS NULL
+ORDER BY p.created_at DESC
 LIMIT $2 OFFSET $3
 `
 
@@ -580,23 +585,27 @@ type GetPostsByAuthorIDParams struct {
 }
 
 type GetPostsByAuthorIDRow struct {
-	ID            string             `json:"id"`
-	AuthorID      string             `json:"authorId"`
-	Content       pgtype.Text        `json:"content"`
-	PostType      PostLocationType   `json:"postType"`
-	MediaData     []byte             `json:"mediaData"`
-	LocationCode  string             `json:"locationCode"`
-	Latitude      float64            `json:"latitude"`
-	Longitude     float64            `json:"longitude"`
-	LikesCount    int32              `json:"likesCount"`
-	CommentsCount int32              `json:"commentsCount"`
-	ViewsCount    int32              `json:"viewsCount"`
-	IsPinned      bool               `json:"isPinned"`
-	IsEdited      bool               `json:"isEdited"`
-	EditedAt      pgtype.Timestamptz `json:"editedAt"`
-	CreatedAt     time.Time          `json:"createdAt"`
-	DeletedAt     pgtype.Timestamptz `json:"deletedAt"`
-	IsLiked       bool               `json:"isLiked"`
+	ID                string             `json:"id"`
+	AuthorID          string             `json:"authorId"`
+	AuthorName        pgtype.Text        `json:"authorName"`
+	AuthorUsername    pgtype.Text        `json:"authorUsername"`
+	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
+	AuthorProfileType UserProfileType    `json:"authorProfileType"`
+	Content           pgtype.Text        `json:"content"`
+	PostType          PostLocationType   `json:"postType"`
+	MediaData         []byte             `json:"mediaData"`
+	LocationCode      string             `json:"locationCode"`
+	Latitude          float64            `json:"latitude"`
+	Longitude         float64            `json:"longitude"`
+	LikesCount        int32              `json:"likesCount"`
+	CommentsCount     int32              `json:"commentsCount"`
+	ViewsCount        int32              `json:"viewsCount"`
+	IsPinned          bool               `json:"isPinned"`
+	IsEdited          bool               `json:"isEdited"`
+	EditedAt          pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	DeletedAt         pgtype.Timestamptz `json:"deletedAt"`
+	IsLiked           bool               `json:"isLiked"`
 }
 
 func (q *Queries) GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorIDParams) ([]GetPostsByAuthorIDRow, error) {
@@ -616,6 +625,10 @@ func (q *Queries) GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorID
 		if err := rows.Scan(
 			&i.ID,
 			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorUsername,
+			&i.AuthorImageUrl,
+			&i.AuthorProfileType,
 			&i.Content,
 			&i.PostType,
 			&i.MediaData,
@@ -730,6 +743,21 @@ func (q *Queries) PostExists(ctx context.Context, id string) (bool, error) {
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const postsByAuthorIDCount = `-- name: PostsByAuthorIDCount :one
+SELECT
+  COUNT(*)::int as count
+FROM posts
+WHERE author_id = $1
+  AND deleted_at IS NULL
+`
+
+func (q *Queries) PostsByAuthorIDCount(ctx context.Context, authorID string) (int32, error) {
+	row := q.db.QueryRow(ctx, postsByAuthorIDCount, authorID)
+	var count int32
+	err := row.Scan(&count)
+	return count, err
 }
 
 const unlikeComment = `-- name: UnlikeComment :exec
