@@ -196,6 +196,8 @@ SELECT
   u.profile_type,
   u.image_url,
   u.country,
+  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
   EXISTS (
     SELECT 1 FROM follows f
     WHERE f.follower_id = $3
@@ -228,6 +230,8 @@ type GetNearbyUsersRow struct {
 	ProfileType UserProfileType `json:"profileType"`
 	ImageUrl    pgtype.Text     `json:"imageUrl"`
 	Country     string          `json:"country"`
+	Latitude    float64         `json:"latitude"`
+	Longitude   float64         `json:"longitude"`
 	IsFollowing bool            `json:"isFollowing"`
 }
 
@@ -256,6 +260,8 @@ func (q *Queries) GetNearbyUsers(ctx context.Context, arg GetNearbyUsersParams) 
 			&i.ProfileType,
 			&i.ImageUrl,
 			&i.Country,
+			&i.Latitude,
+			&i.Longitude,
 			&i.IsFollowing,
 		); err != nil {
 			return nil, err

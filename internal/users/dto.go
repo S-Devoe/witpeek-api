@@ -156,6 +156,8 @@ type NearbyUserResponse struct {
 	IsFollowing bool               `json:"isFollowing"`
 	IsLive      bool               `json:"isLive"`
 	StreamID    *string            `json:"streamId,omitempty"`
+	Latitude    float64            `json:"latitude,omitempty"`
+	Longitude   float64            `json:"longitude,omitempty"`
 }
 
 // ToNearbyUserResponse converts a GetNearbyUsersRow to NearbyUserResponse
@@ -177,5 +179,7 @@ func ToNearbyUserResponse(u db.GetNearbyUsersRow, isLive bool, streamID string) 
 		IsFollowing: u.IsFollowing,
 		IsLive:      isLive,
 		StreamID:    streamIDPtr,
+		Latitude:    u.Latitude,
+		Longitude:   u.Longitude,
 	}
 }
