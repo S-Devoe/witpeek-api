@@ -336,13 +336,13 @@ definitions:
     properties:
       latitude:
         type: number
-      location_code:
+      locationCode:
         type: string
       longitude:
         type: number
     required:
     - latitude
-    - location_code
+    - locationCode
     - longitude
     type: object
   livestream.GetStreamWebhookPayload:
@@ -366,6 +366,8 @@ definitions:
         type: string
       user:
         $ref: '#/definitions/livestream.WebhookUser'
+      user_id:
+        type: string
     type: object
   livestream.JoinLiveStreamResponse:
     properties:
@@ -390,7 +392,7 @@ definitions:
     properties:
       id:
         type: string
-      image_url:
+      imageUrl:
         type: string
       name:
         type: string
@@ -399,81 +401,57 @@ definitions:
     type: object
   livestream.LiveStreamResponse:
     properties:
-      actual_start_time:
+      actualStartTime:
         type: string
-      allow_comments:
-        type: boolean
-      allow_screen_share:
-        type: boolean
-      comment_count:
+      commentCount:
         type: integer
-      created_at:
+      createdAt:
         type: string
-      description:
-        type: string
-      end_time:
+      endTime:
         type: string
       host:
         $ref: '#/definitions/livestream.LiveStreamHostInfo'
-      host_id:
+      hostId:
         type: string
       id:
         type: string
-      is_premium:
-        type: boolean
-      is_public:
-        type: boolean
       latitude:
         type: number
-      like_count:
-        type: integer
-      location_code:
+      locationCode:
         type: string
       longitude:
         type: number
-      max_viewers:
+      peakViewerCount:
         type: integer
-      peak_viewer_count:
-        type: integer
-      room_id:
+      roomId:
         type: string
-      scheduled_start_time:
-        type: string
-      share_count:
+      shareCount:
         type: integer
       status:
         $ref: '#/definitions/db.LiveStreamStatus'
-      stream_credentials:
+      streamCredentials:
         allOf:
         - $ref: '#/definitions/livestream.StreamCredentials'
         description: GetStream authentication
-      stream_id:
+      streamId:
         type: string
-      thumbnail_url:
-        type: string
-      ticket_price:
-        type: string
-      title:
-        type: string
-      total_views:
+      totalViews:
         type: integer
-      updated_at:
+      updatedAt:
         type: string
-      viewer_count:
+      viewerCount:
         type: integer
     type: object
   livestream.StreamCredentials:
     properties:
-      api_key:
+      callID:
         type: string
-      call_id:
-        type: string
-      call_type:
+      callType:
         description: '"livestream" or "default"'
         type: string
-      user_id:
+      userID:
         type: string
-      user_token:
+      userToken:
         type: string
     type: object
   livestream.WebhookCall:
@@ -1654,6 +1632,39 @@ paths:
       security:
       - BearerAuth: []
       summary: View a post
+      tags:
+      - posts
+  /posts/author/{authorId}:
+    get:
+      consumes:
+      - application/json
+      description: Retrieves posts created by a specific author
+      parameters:
+      - description: ID of the author whose posts to retrieve
+        in: path
+        name: authorId
+        required: true
+        type: string
+      - description: 'Number of users to retrieve (default: 10, max: 100)'
+        in: query
+        name: limit
+        type: integer
+      - description: 'Page number for pagination (default: 1)'
+        in: query
+        name: page
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Posts retrieved successfully
+          schema:
+            items:
+              $ref: '#/definitions/posts.PostResponse'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: Get posts by author ID
       tags:
       - posts
   /upload:

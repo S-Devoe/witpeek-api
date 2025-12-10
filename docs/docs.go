@@ -1061,6 +1061,58 @@ const docTemplate = `{
                 }
             }
         },
+        "/posts/author/{authorId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieves posts created by a specific author",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "posts"
+                ],
+                "summary": "Get posts by author ID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID of the author whose posts to retrieve",
+                        "name": "authorId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of users to retrieve (default: 10, max: 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number for pagination (default: 1)",
+                        "name": "page",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Posts retrieved successfully",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/posts.PostResponse"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/posts/{postID}": {
             "delete": {
                 "security": [
@@ -2035,14 +2087,14 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "latitude",
-                "location_code",
+                "locationCode",
                 "longitude"
             ],
             "properties": {
                 "latitude": {
                     "type": "number"
                 },
-                "location_code": {
+                "locationCode": {
                     "type": "string"
                 },
                 "longitude": {
@@ -2080,6 +2132,9 @@ const docTemplate = `{
                 },
                 "user": {
                     "$ref": "#/definitions/livestream.WebhookUser"
+                },
+                "user_id": {
+                    "type": "string"
                 }
             }
         },
@@ -2122,7 +2177,7 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
-                "image_url": {
+                "imageUrl": {
                     "type": "string"
                 },
                 "name": {
@@ -2136,73 +2191,49 @@ const docTemplate = `{
         "livestream.LiveStreamResponse": {
             "type": "object",
             "properties": {
-                "actual_start_time": {
+                "actualStartTime": {
                     "type": "string"
                 },
-                "allow_comments": {
-                    "type": "boolean"
-                },
-                "allow_screen_share": {
-                    "type": "boolean"
-                },
-                "comment_count": {
+                "commentCount": {
                     "type": "integer"
                 },
-                "created_at": {
+                "createdAt": {
                     "type": "string"
                 },
-                "description": {
-                    "type": "string"
-                },
-                "end_time": {
+                "endTime": {
                     "type": "string"
                 },
                 "host": {
                     "$ref": "#/definitions/livestream.LiveStreamHostInfo"
                 },
-                "host_id": {
+                "hostId": {
                     "type": "string"
                 },
                 "id": {
                     "type": "string"
                 },
-                "is_premium": {
-                    "type": "boolean"
-                },
-                "is_public": {
-                    "type": "boolean"
-                },
                 "latitude": {
                     "type": "number"
                 },
-                "like_count": {
-                    "type": "integer"
-                },
-                "location_code": {
+                "locationCode": {
                     "type": "string"
                 },
                 "longitude": {
                     "type": "number"
                 },
-                "max_viewers": {
+                "peakViewerCount": {
                     "type": "integer"
                 },
-                "peak_viewer_count": {
-                    "type": "integer"
-                },
-                "room_id": {
+                "roomId": {
                     "type": "string"
                 },
-                "scheduled_start_time": {
-                    "type": "string"
-                },
-                "share_count": {
+                "shareCount": {
                     "type": "integer"
                 },
                 "status": {
                     "$ref": "#/definitions/db.LiveStreamStatus"
                 },
-                "stream_credentials": {
+                "streamCredentials": {
                     "description": "GetStream authentication",
                     "allOf": [
                         {
@@ -2210,25 +2241,16 @@ const docTemplate = `{
                         }
                     ]
                 },
-                "stream_id": {
+                "streamId": {
                     "type": "string"
                 },
-                "thumbnail_url": {
-                    "type": "string"
-                },
-                "ticket_price": {
-                    "type": "string"
-                },
-                "title": {
-                    "type": "string"
-                },
-                "total_views": {
+                "totalViews": {
                     "type": "integer"
                 },
-                "updated_at": {
+                "updatedAt": {
                     "type": "string"
                 },
-                "viewer_count": {
+                "viewerCount": {
                     "type": "integer"
                 }
             }
@@ -2236,20 +2258,17 @@ const docTemplate = `{
         "livestream.StreamCredentials": {
             "type": "object",
             "properties": {
-                "api_key": {
+                "callID": {
                     "type": "string"
                 },
-                "call_id": {
-                    "type": "string"
-                },
-                "call_type": {
+                "callType": {
                     "description": "\"livestream\" or \"default\"",
                     "type": "string"
                 },
-                "user_id": {
+                "userID": {
                     "type": "string"
                 },
-                "user_token": {
+                "userToken": {
                     "type": "string"
                 }
             }

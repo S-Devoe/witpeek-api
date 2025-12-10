@@ -29,7 +29,7 @@ import (
 )
 
 var testDeps *deps.Dependencies
-var userCounter int64 // Global counter for unique phone numbers
+var userCounter int64 = time.Now().UnixNano() // Global counter for unique phone numbers
 
 // Helper function to get environment variable with fallback
 func getEnvOrDefault(key, defaultValue string) string {
@@ -191,53 +191,53 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// ensure uniqueness across test runs
+
+// supported countries for test rotation
+var testCountries = []struct {
+	DialCode string
+	Country  string
+}{
+	{"+1", "US"},
+	{"+44", "UK"},
+	{"+234", "NG"},
+	{"+91", "IN"},
+	{"+61", "AU"},
+}
+
 // Helper function to create test user
 func createTestUser(t *testing.T) db.User {
+	t.Helper()
+
 	userId, err := helpers.GenerateULID()
 	require.NoError(t, err)
 
-	// Generate a truly unique phone number using atomic counter + timestamp
+	// increment global counter for uniqueness
 	counter := atomic.AddInt64(&userCounter, 1)
-	now := time.Now().UnixNano()
-	uniqueID := (counter * 1000000) + (now % 1000000)
-	suffix := uniqueID % 10000000 // Ensure we get exactly 7 digits
-	phoneNumber := fmt.Sprintf("910%07d", suffix)
+
+	// rotate through country list based on counter
+	idx := counter % int64(len(testCountries))
+	selected := testCountries[idx]
+
+	// force counter into 9 digits max
+	sevenDigits := counter % 1_000_000_000
+
+	// phone number is always unique due to counter+seeded start
+	phoneNumber := fmt.Sprintf("9%09d", sevenDigits) // always 10 digits total
+	fmt.Println("COUNTER:", counter)
+	fmt.Println("SEVEN DIGITS:", sevenDigits)
+	fmt.Println("PHONE:", phoneNumber, "LEN:", len(phoneNumber))
+	fmt.Println("DIAL CODE:", selected.DialCode, "LEN:", len(selected.DialCode))
 
 	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
 		ID:              userId.String(),
-		PhoneNumber:     phoneNumber,
-		CountryDialCode: "+1",
-		Country:         "US",
+		PhoneNumber:     phoneNumber, // ALWAYS 10 digits, safe for varchar(15)
+		CountryDialCode: selected.DialCode,
+		Country:         selected.Country,
 	})
 	require.NoError(t, err)
+
 	return user
-}
-
-// Helper function to create test user with specific index
-func createTestUserWithIndex(t *testing.T, index int) db.User {
-	userId, err := helpers.GenerateULID()
-	require.NoError(t, err)
-
-	now := time.Now().Unix()
-	offset := (now % 1000000) * 1000
-	phoneNumber := fmt.Sprintf("917%07d", offset+int64(index)) // Start from a timestamp-based offset
-
-	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
-		ID:              userId.String(),
-		PhoneNumber:     phoneNumber,
-		CountryDialCode: "+1",
-		Country:         "US",
-	})
-	require.NoError(t, err)
-	return user
-}
-
-// Helper function to create verified test user with specific index
-func createVerifiedTestUserWithIndex(t *testing.T, index int) db.VerifyUserByPhoneNumberRow {
-	user := createTestUserWithIndex(t, index)
-	verifiedUser, err := testDeps.Store.VerifyUserByPhoneNumber(context.Background(), user.FullPhoneNumber)
-	require.NoError(t, err)
-	return verifiedUser
 }
 
 // Helper function to create verified test user

@@ -123,3 +123,19 @@ func validatePostIdParam(v *validator.Validator, postId string) {
 		v.Check(false, "postId must be a valid ULID")
 	}
 }
+
+type GetPostsByAuthorIdQuery struct {
+	Limit int32 `query:"limit"`
+	Page  int32 `query:"page"`
+}
+
+func validateGetPostsByAuthorIdQuery(v *validator.Validator, query *GetPostsByAuthorIdQuery) {
+	v.Check(query.Limit > 0, "limit must be a positive integer")
+	v.Check(query.Page > 0, "page must be a positive integer")
+	if query.Limit > 100 {
+		v.Check(false, "limit cannot exceed 100")
+	}
+	if query.Page > 100 {
+		v.Check(false, "page cannot exceed 100")
+	}
+}

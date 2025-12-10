@@ -10,6 +10,7 @@ import (
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
@@ -174,6 +175,22 @@ func (h *PostHandler) GetPostByIdHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
+	// Try to get from cache first
+	cachedPost, found, cacheErr := h.getCachedSinglePost(goCtx, postID, loggedInUserId)
+	if cacheErr != nil {
+		h.Deps.Logger.PrintError(cacheErr, map[string]string{
+			"error":   cacheErr.Error(),
+			"message": "Error retrieving cached post",
+			"post_id": postID,
+		})
+		// Continue to database fetch on cache error
+	}
+
+	if found {
+		return responses.OKResponse(c, cachedPost)
+	}
+
+	// Cache miss - fetch from database
 	post, err := h.Deps.Store.GetPostByID(goCtx, db.GetPostByIDParams{
 		ID:            postID,
 		CurrentUserID: helpers.StringToPGText(loggedInUserId),
@@ -193,23 +210,142 @@ func (h *PostHandler) GetPostByIdHandler(c *fiber.Ctx) error {
 	if err != nil {
 		mediaData = nil
 	}
-	return responses.OKResponse(c, PostResponse{
-		ID:            post.ID,
-		AuthorID:      post.AuthorID,
-		Content:       helpers.PGTextToStringOrNil(post.Content),
-		PostType:      post.PostType,
-		MediaData:     mediaData,
-		LocationCode:  post.LocationCode,
-		Latitude:      post.Latitude,
-		Longitude:     post.Longitude,
-		LikesCount:    post.LikesCount,
-		CommentsCount: post.CommentsCount,
-		ViewsCount:    post.ViewsCount,
-		IsPinned:      post.IsPinned,
-		IsEdited:      post.IsEdited,
-		EditedAt:      helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
-		CreatedAt:     post.CreatedAt,
-		DeletedAt:     helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
-		IsLiked:       post.IsLiked,
+
+	postResponse := &PostResponse{
+		ID:                post.ID,
+		AuthorID:          post.AuthorID,
+		AuthorName:        helpers.PGTextToStringOrNil(post.AuthorName),
+		AuthorUsername:    helpers.PGTextToStringOrNil(post.AuthorUsername),
+		AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
+		AuthorProfileType: post.AuthorProfileType,
+		Content:           helpers.PGTextToStringOrNil(post.Content),
+		PostType:          post.PostType,
+		MediaData:         mediaData,
+		LocationCode:      post.LocationCode,
+		Latitude:          post.Latitude,
+		Longitude:         post.Longitude,
+		LikesCount:        post.LikesCount,
+		CommentsCount:     post.CommentsCount,
+		ViewsCount:        post.ViewsCount,
+		IsPinned:          post.IsPinned,
+		IsEdited:          post.IsEdited,
+		EditedAt:          helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
+		CreatedAt:         post.CreatedAt,
+		DeletedAt:         helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
+		IsLiked:           post.IsLiked,
+	}
+
+	// Cache the result
+	if cacheErr := h.cacheSinglePost(goCtx, postID, loggedInUserId, postResponse); cacheErr != nil {
+		h.Deps.Logger.PrintError(cacheErr, map[string]string{
+			"error":   cacheErr.Error(),
+			"message": "Error caching single post",
+			"post_id": postID,
+		})
+		// Don't fail the request on cache error
+	}
+
+	return responses.OKResponse(c, postResponse)
+}
+
+// @Summary Get posts by author ID
+// @Description Retrieves posts created by a specific author
+// @Tags posts
+// @Accept json
+// @Produce json
+// @Param authorId path string true "ID of the author whose posts to retrieve"
+// @Param limit query int false "Number of users to retrieve (default: 10, max: 100)"
+// @Param page query int false "Page number for pagination (default: 1)"
+// @Success 200 {array} PostResponse "Posts retrieved successfully"
+// @Security BearerAuth
+// @Router /posts/author/{authorId} [get]
+func (h *PostHandler) GetPostsByAuthorIdHandler(c *fiber.Ctx) error {
+	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	loggedInUserId := accessTokenPayload.Sub
+
+	authorID := c.Params("authorId", "")
+
+	var query GetPostsByAuthorIdQuery
+	if err := c.QueryParser(&query); err != nil {
+		return responses.BadRequest(c, fmt.Errorf("Invalid query parameters: %w", err))
+	}
+
+	v := validator.New()
+	validations.ValidateIdParam(v, authorID)
+	validateGetPostsByAuthorIdQuery(v, &query)
+	if !v.Valid() {
+		return responses.ValidationFailed(c, v.Errors)
+	}
+
+	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	// Try to get from cache first
+	cachedPosts, found, err := h.getCachedAuthorPosts(goCtx, authorID, loggedInUserId)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":     err.Error(),
+			"message":   "Error retrieving cached posts",
+			"author_id": authorID,
+		})
+		// Continue to database fetch on cache error
+	}
+
+	if found {
+		return responses.OKResponse(c, cachedPosts)
+	}
+
+	// Cache miss - fetch from database
+	posts, err := h.Deps.Store.GetPostsByAuthorID(goCtx, db.GetPostsByAuthorIDParams{
+		AuthorID:      authorID,
+		CurrentUserID: helpers.StringToPGText(loggedInUserId),
 	})
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "Error retrieving posts by author ID",
+		})
+		return responses.ServerError(c, err)
+	}
+
+	var post_responses []PostResponse = []PostResponse{}
+
+	for _, post := range posts {
+		mediaData, err := UnmarshalMediaData(post.MediaData)
+		if err != nil {
+			mediaData = nil
+		}
+
+		post_responses = append(post_responses, PostResponse{
+			ID:            post.ID,
+			AuthorID:      post.AuthorID,
+			Content:       helpers.PGTextToStringOrNil(post.Content),
+			PostType:      post.PostType,
+			MediaData:     mediaData,
+			LocationCode:  post.LocationCode,
+			Latitude:      post.Latitude,
+			Longitude:     post.Longitude,
+			LikesCount:    post.LikesCount,
+			CommentsCount: post.CommentsCount,
+			ViewsCount:    post.ViewsCount,
+			IsPinned:      post.IsPinned,
+			IsEdited:      post.IsEdited,
+			EditedAt:      helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
+			CreatedAt:     post.CreatedAt,
+			DeletedAt:     helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
+			IsLiked:       post.IsLiked,
+		})
+	}
+
+	// Cache the results
+	if err := h.cacheAuthorPosts(goCtx, authorID, loggedInUserId, post_responses); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":     err.Error(),
+			"message":   "Error caching author posts",
+			"author_id": authorID,
+		})
+		// Don't fail the request on cache error
+	}
+
+	return responses.OKResponse(c, post_responses)
 }

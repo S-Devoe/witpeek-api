@@ -188,30 +188,35 @@ func (q *Queries) GetNearbyUserIDsNotification(ctx context.Context, arg GetNearb
 
 const getNearbyUsers = `-- name: GetNearbyUsers :many
 SELECT 
-  id,
-  first_name,
-  last_name,
-  username,
-  name,
-  profile_type,
-  image_url,
-  country
-FROM users
-WHERE location IS NOT NULL
-AND location_enabled = true
-AND ST_DWithin(location, ST_MakePoint($3::float8, $4::float8)::geography, $5::float8)
-AND id != $6
-ORDER BY ST_Distance(location, ST_MakePoint($3::float8, $4::float8)::geography)
+  u.id,
+  u.first_name,
+  u.last_name,
+  u.username,
+  u.name,
+  u.profile_type,
+  u.image_url,
+  u.country,
+  EXISTS (
+    SELECT 1 FROM follows f
+    WHERE f.follower_id = $3
+    AND f.followed_id = u.id
+  ) AS is_following
+FROM users u
+WHERE u.location IS NOT NULL
+AND u.location_enabled = true
+AND ST_DWithin(u.location, ST_MakePoint($4::float8, $5::float8)::geography, $6::float8)
+AND u.id != $3
+ORDER BY ST_Distance(u.location, ST_MakePoint($4::float8, $5::float8)::geography)
 LIMIT $1 OFFSET $2
 `
 
 type GetNearbyUsersParams struct {
 	Limit         int32   `json:"limit"`
 	Offset        int32   `json:"offset"`
+	CurrentUserID string  `json:"currentUserId"`
 	Longitude     float64 `json:"longitude"`
 	Latitude      float64 `json:"latitude"`
 	Radius        float64 `json:"radius"`
-	CurrentUserID string  `json:"currentUserId"`
 }
 
 type GetNearbyUsersRow struct {
@@ -223,16 +228,17 @@ type GetNearbyUsersRow struct {
 	ProfileType UserProfileType `json:"profileType"`
 	ImageUrl    pgtype.Text     `json:"imageUrl"`
 	Country     string          `json:"country"`
+	IsFollowing bool            `json:"isFollowing"`
 }
 
 func (q *Queries) GetNearbyUsers(ctx context.Context, arg GetNearbyUsersParams) ([]GetNearbyUsersRow, error) {
 	rows, err := q.db.Query(ctx, getNearbyUsers,
 		arg.Limit,
 		arg.Offset,
+		arg.CurrentUserID,
 		arg.Longitude,
 		arg.Latitude,
 		arg.Radius,
-		arg.CurrentUserID,
 	)
 	if err != nil {
 		return nil, err
@@ -250,6 +256,7 @@ func (q *Queries) GetNearbyUsers(ctx context.Context, arg GetNearbyUsersParams) 
 			&i.ProfileType,
 			&i.ImageUrl,
 			&i.Country,
+			&i.IsFollowing,
 		); err != nil {
 			return nil, err
 		}
