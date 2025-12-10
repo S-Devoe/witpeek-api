@@ -100,6 +100,8 @@ SELECT
   u.profile_type,
   u.image_url,
   u.country,
+  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
   EXISTS (
     SELECT 1 FROM follows f
     WHERE f.follower_id = sqlc.arg(current_user_id)
