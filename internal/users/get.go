@@ -14,6 +14,7 @@ import (
 	redisx "github.com/witpeek/infra/redis"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/livestream"
 	"github.com/witpeek/internal/middleware"
 )
 
@@ -122,7 +123,34 @@ func (h *Handler) GetUsersNearbyHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	return responses.SendPaginatedResponse(c, fiber.StatusOK, users, paginationParams.Page, paginationParams.Limit, paginationParams.MaxPages, "Nearby users fetched successfully")
+	// Get user IDs to check live status
+	userIDs := make([]string, len(users))
+	for i, user := range users {
+		userIDs[i] = user.ID
+	}
+
+	// Get live status for all users in batch
+	liveUsers := make(map[string]string)
+	if h.Deps.RedisClient != nil {
+		var liveErr error
+		liveUsers, liveErr = livestream.GetUsersLiveStatus(goCtx, h.Deps.RedisClient.Client, userIDs)
+		if liveErr != nil {
+			h.Deps.Logger.PrintError(liveErr, map[string]string{
+				"error":   liveErr.Error(),
+				"message": "Error retrieving live status for users",
+			})
+			// Don't fail the request, just continue without live status
+		}
+	}
+
+	// Convert to response with live status
+	nearbyUserResponses := make([]NearbyUserResponse, len(users))
+	for i, user := range users {
+		streamID, isLive := liveUsers[user.ID]
+		nearbyUserResponses[i] = ToNearbyUserResponse(user, isLive, streamID)
+	}
+
+	return responses.SendPaginatedResponse(c, fiber.StatusOK, nearbyUserResponses, paginationParams.Page, paginationParams.Limit, paginationParams.MaxPages, "Nearby users fetched successfully")
 }
 
 // @Accept json

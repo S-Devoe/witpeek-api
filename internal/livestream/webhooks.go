@@ -204,6 +204,18 @@ func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
 				"reason":    "getstream_call_ended",
 			})
 		}
+
+		// Remove user live status from Redis
+		if h.Deps.RedisClient != nil {
+			if err := RemoveUserLiveStatus(goCtx, h.Deps.RedisClient.Client, stream.HostID); err != nil {
+				h.Deps.Logger.PrintError(err, map[string]string{
+					"error":     err.Error(),
+					"host_id":   stream.HostID,
+					"stream_id": stream.ID,
+					"action":    "webhook_remove_user_live_status",
+				})
+			}
+		}
 	}
 
 	return responses.OKResponse(ctx, map[string]string{

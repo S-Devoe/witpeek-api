@@ -142,3 +142,40 @@ func ToPublicUserResponseList(users []db.User) []PublicUserResponse {
 	}
 	return responses
 }
+
+// NearbyUserResponse is the response for nearby users with live status
+type NearbyUserResponse struct {
+	ID          string             `json:"id"`
+	FirstName   *string            `json:"firstName"`
+	LastName    *string            `json:"lastName"`
+	Username    *string            `json:"username"`
+	Name        *string            `json:"name"`
+	ProfileType db.UserProfileType `json:"profileType"`
+	ImageUrl    *string            `json:"imageUrl"`
+	Country     string             `json:"country"`
+	IsFollowing bool               `json:"isFollowing"`
+	IsLive      bool               `json:"isLive"`
+	StreamID    *string            `json:"streamId,omitempty"`
+}
+
+// ToNearbyUserResponse converts a GetNearbyUsersRow to NearbyUserResponse
+func ToNearbyUserResponse(u db.GetNearbyUsersRow, isLive bool, streamID string) NearbyUserResponse {
+	var streamIDPtr *string
+	if isLive && streamID != "" {
+		streamIDPtr = &streamID
+	}
+
+	return NearbyUserResponse{
+		ID:          u.ID,
+		FirstName:   helpers.PGTextToStringOrNil(u.FirstName),
+		LastName:    helpers.PGTextToStringOrNil(u.LastName),
+		Username:    helpers.PGTextToStringOrNil(u.Username),
+		Name:        helpers.PGTextToStringOrNil(u.Name),
+		ProfileType: u.ProfileType,
+		ImageUrl:    helpers.PGTextToStringOrNil(u.ImageUrl),
+		Country:     u.Country,
+		IsFollowing: u.IsFollowing,
+		IsLive:      isLive,
+		StreamID:    streamIDPtr,
+	}
+}
