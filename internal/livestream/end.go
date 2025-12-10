@@ -70,6 +70,19 @@ func (h *Handler) EndLiveStreamHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
+	// Remove user live status from Redis
+	if h.Deps.RedisClient != nil {
+		if err := RemoveUserLiveStatus(goCtx, h.Deps.RedisClient.Client, userID); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"error":     err.Error(),
+				"host_id":   userID,
+				"stream_id": streamID,
+				"action":    "remove_user_live_status",
+			})
+			// Don't fail the request, just log the error
+		}
+	}
+
 	// Calculate stream duration
 	var duration int64
 	if stream.ActualStartTime.Valid {

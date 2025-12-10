@@ -83,6 +83,19 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
+	// Set user live status in Redis
+	if h.Deps.RedisClient != nil {
+		if err := SetUserLiveStatus(goCtx, h.Deps.RedisClient.Client, hostID, stream.ID); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"error":     err.Error(),
+				"host_id":   hostID,
+				"stream_id": stream.ID,
+				"message":   "failed to set user live status in Redis",
+			})
+			// Don't fail the request, just log the error
+		}
+	}
+
 	// Get host info for notification
 	host, err := h.Deps.Store.GetUserByID(goCtx, hostID)
 	hostName := fmt.Sprintf("%s %s", host.FirstName.String, host.LastName.String)
