@@ -85,9 +85,11 @@ func (r *RabbitMQClient) connect() error {
 	// Build connection URL
 	connURL := r.config.RabbitMQURL
 	if connURL == "" {
-		connURL = fmt.Sprintf("amqp://%s:%s@localhost:5672/",
+		connURL = fmt.Sprintf("amqp://%s:%s@%s:%d/",
 			r.config.RabbitMQUser,
 			r.config.RabbitMQPassword,
+			r.config.RabbitMQHost,
+			r.config.RabbitMQPort,
 		)
 	}
 
