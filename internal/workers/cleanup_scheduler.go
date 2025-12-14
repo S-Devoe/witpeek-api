@@ -3,30 +3,30 @@ package workers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
-	"github.com/redis/go-redis/v9"
 	"github.com/witpeek/helpers"
-	redisx "github.com/witpeek/infra/redis"
+	"github.com/witpeek/infra/rabbitmq"
 	"github.com/witpeek/internal/deps"
 )
 
 // NotificationCleanupScheduler schedules periodic cleanup of old notifications
 type NotificationCleanupScheduler struct {
-	deps        *deps.Dependencies
-	redisClient *redis.Client
-	jobCreator  *NotificationJobCreator
-	ticker      *time.Ticker
-	stopChan    chan bool
+	deps           *deps.Dependencies
+	rabbitMQClient *rabbitmq.RabbitMQClient
+	jobCreator     *NotificationJobCreator
+	ticker         *time.Ticker
+	stopChan       chan bool
 }
 
 // NewNotificationCleanupScheduler creates a new cleanup scheduler
 func NewNotificationCleanupScheduler(deps *deps.Dependencies) *NotificationCleanupScheduler {
 	return &NotificationCleanupScheduler{
-		deps:        deps,
-		redisClient: deps.RedisClient.Client,
-		jobCreator:  NewNotificationJobCreator(),
-		stopChan:    make(chan bool),
+		deps:           deps,
+		rabbitMQClient: deps.RabbitMQClient,
+		jobCreator:     NewNotificationJobCreator(),
+		stopChan:       make(chan bool),
 	}
 }
 
@@ -65,6 +65,13 @@ func (s *NotificationCleanupScheduler) Stop() {
 
 // scheduleCleanup creates and enqueues a cleanup job
 func (s *NotificationCleanupScheduler) scheduleCleanup() {
+	if s.rabbitMQClient == nil {
+		s.deps.Logger.PrintError(fmt.Errorf("RabbitMQ client not available"), map[string]string{
+			"action": "schedule_cleanup",
+		})
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -89,30 +96,25 @@ func (s *NotificationCleanupScheduler) scheduleCleanup() {
 		return
 	}
 
-	// Prepare Redis stream fields
+	// Prepare fields
 	fields := map[string]interface{}{
 		"id":      jobID.String(),
 		"type":    string(job.Type),
 		"payload": string(payloadJSON),
 	}
 
-	// Add to general workers stream (since this is a system job)
-	streamName := redisx.StreamNameGeneral
-	_, err = s.redisClient.XAdd(ctx, &redis.XAddArgs{
-		Stream: streamName,
-		Values: fields,
-	}).Result()
-
+	// Publish to RabbitMQ
+	err = s.rabbitMQClient.PublishRaw(ctx, rabbitmq.QueueNameGeneral, fields)
 	if err != nil {
 		s.deps.Logger.PrintError(err, map[string]string{
-			"action":      "enqueue_cleanup_job",
-			"stream_name": streamName,
+			"action": "enqueue_cleanup_job_rabbitmq",
+			"queue":  rabbitmq.QueueNameGeneral,
 		})
 		return
 	}
 
-	s.deps.Logger.PrintInfo("Notification cleanup job scheduled", map[string]string{
-		"job_id":      jobID.String(),
-		"stream_name": streamName,
+	s.deps.Logger.PrintInfo("Notification cleanup job scheduled to RabbitMQ", map[string]string{
+		"job_id": jobID.String(),
+		"queue":  rabbitmq.QueueNameGeneral,
 	})
 }

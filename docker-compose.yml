@@ -58,10 +58,26 @@ services:
     volumes:
       - redis_data:/data
 
+  rabbitmq:
+    image: rabbitmq:4.2.1-management
+    container_name: rabbitmq-container
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - witpeek_network
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+
 ####################### VOLUME AND NETWORKS #######################
 volumes:
   pgdata:
   redis_data:
+  rabbitmq_data:
 
 networks:
   witpeek_network:

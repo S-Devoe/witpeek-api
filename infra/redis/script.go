@@ -3,38 +3,38 @@ package redisx
 import "github.com/redis/go-redis/v9"
 
 // NOTE: Script keys must include hash tag {postID} so they're cluster-safe.
+// NOTE: These scripts handle atomic Redis operations for caching/counting ONLY.
+//       Event publishing to RabbitMQ is done separately after successful script execution.
 
-// LikePostScript atomically handles post likes with metrics and event streaming
+// LikePostScript atomically handles post likes with metrics (no stream publishing)
 var LikePostScript = redis.NewScript(`
--- KEYS: likes_set_key, metrics_hash_key, stream_key
+-- KEYS: likes_set_key, metrics_hash_key
 -- ARGV: userID, postID, timestamp
 local added = redis.call("SADD", KEYS[1], ARGV[1])
 if added == 1 then
   redis.call("HINCRBY", KEYS[2], "likes", 1)
-  redis.call("HINCRBY", KEYS[2], "updated_at", ARGV[3])
-  redis.call("XADD", KEYS[3], "*", "type","post_reaction", "action", "post_like", "post", ARGV[2], "user", ARGV[1], "delta", "1", "ts", ARGV[3])
+  redis.call("HSET", KEYS[2], "updated_at", ARGV[3])
   return 1
 end
 return 0
 `)
 
-// UnlikePostScript atomically handles post unlikes
+// UnlikePostScript atomically handles post unlikes (no stream publishing)
 var UnlikePostScript = redis.NewScript(`
--- KEYS: likes_set_key, metrics_hash_key, stream_key
+-- KEYS: likes_set_key, metrics_hash_key
 -- ARGV: userID, postID, timestamp
 local removed = redis.call("SREM", KEYS[1], ARGV[1])
 if removed == 1 then
   redis.call("HINCRBY", KEYS[2], "likes", -1)
-  redis.call("HINCRBY", KEYS[2], "updated_at", ARGV[3])
-  redis.call("XADD", KEYS[3], "*", "type", "post_reaction", "action", "post_unlike", "post", ARGV[2], "user", ARGV[1], "delta", "-1", "ts", ARGV[3])
+  redis.call("HSET", KEYS[2], "updated_at", ARGV[3])
   return 1
 end
 return 0
 `)
 
-// ViewPostScript handles view tracking with deduplication
+// ViewPostScript handles view tracking with deduplication (no stream publishing)
 var ViewPostScript = redis.NewScript(`
--- KEYS: viewed_key, views_hll_key, metrics_hash_key, stream_key
+-- KEYS: viewed_key, views_hll_key, metrics_hash_key
 -- ARGV: userKey, postID, dedupeTTL, timestamp
 local exists = redis.call("EXISTS", KEYS[1])
 if exists == 0 then
@@ -42,15 +42,13 @@ if exists == 0 then
   redis.call("PFADD", KEYS[2], ARGV[1])
   redis.call("HINCRBY", KEYS[3], "views", 1)
   redis.call("HSET", KEYS[3], "updated_at", ARGV[4])
-  redis.call("XADD", KEYS[4], "*", "type", "post_view", "post", ARGV[2], "user", ARGV[1], "delta", "1", "ts", ARGV[4])
   return 1
 end
 return 0
 `)
 
-// BatchLikeScript processes multiple operations for worker efficiency
+// BatchLikeScript processes multiple operations for worker efficiency (no stream publishing)
 var BatchLikeScript = redis.NewScript(`
--- KEYS: stream_key
 -- ARGV: [postID1, userID1, action1, postID2, userID2, action2, ..., timestamp]
 local processed = 0
 local timestamp = ARGV[#ARGV]
@@ -68,7 +66,6 @@ for i = 1, (#ARGV - 1), 3 do
     if added == 1 then
       redis.call("HINCRBY", metrics_key, "likes", 1)
       redis.call("HSET", metrics_key, "updated_at", timestamp)
-      redis.call("XADD", KEYS[1], "*", "type", "post_like", "post", postID, "user", userID, "delta", "1", "ts", timestamp)
       processed = processed + 1
     end
   elseif action == "unlike" then
@@ -76,7 +73,6 @@ for i = 1, (#ARGV - 1), 3 do
     if removed == 1 then
       redis.call("HINCRBY", metrics_key, "likes", -1)
       redis.call("HSET", metrics_key, "updated_at", timestamp)
-      redis.call("XADD", KEYS[1], "*", "type", "post_unlike", "post", postID, "user", userID, "delta", "-1", "ts", timestamp)
       processed = processed + 1
     end
   end
@@ -102,9 +98,9 @@ return {
 }
 `)
 
-// CommentPostScript handles comment creation with metrics
+// CommentPostScript handles comment creation with metrics (no stream publishing)
 var CommentPostScript = redis.NewScript(`
--- KEYS: comment_hash_key, comments_list_key, metrics_hash_key, stream_key
+-- KEYS: comment_hash_key, comments_list_key, metrics_hash_key
 -- ARGV: commentID, userID, postID, content, timestamp
 
 -- 1. Store the comment data
@@ -128,46 +124,37 @@ redis.call("HINCRBY", KEYS[3], "comments", 1)
 -- 5. Update post's updated_at timestamp
 redis.call("HSET", KEYS[3], "updated_at", ARGV[5])
 
--- 6. Add event to the stream
-redis.call("XADD", KEYS[4], "*",
-"type", "comment_create",
-"post", ARGV[3],
-"user", ARGV[2],
-"comment", ARGV[1], 
-"content", ARGV[4],
-"ts", ARGV[5]
-)
 return 1
 `)
 
+// LikeCommentScript handles comment likes (no stream publishing)
 var LikeCommentScript = redis.NewScript(`
--- KEYS: comment_likes_set_key, metrics_hash_key, stream_key
+-- KEYS: comment_likes_set_key, metrics_hash_key
 -- ARGV: userID, commentID, timestamp
 local added = redis.call("SADD", KEYS[1], ARGV[1])
 if added == 1 then
   redis.call("HINCRBY", KEYS[2], "likes", 1)
-  redis.call("HINCRBY", KEYS[2], "updated_at", ARGV[3])
-  redis.call("XADD", KEYS[3], "*", "type", "comment_reaction", "action", "comment_like", "comment", ARGV[2], "user", ARGV[1], "delta", "1", "ts", ARGV[3])
+  redis.call("HSET", KEYS[2], "updated_at", ARGV[3])
   return 1
 end
 return 0
 `)
 
+// UnlikeCommentScript handles comment unlikes (no stream publishing)
 var UnlikeCommentScript = redis.NewScript(`
--- KEYS: comment_likes_set_key, metrics_hash_key, stream_key
+-- KEYS: comment_likes_set_key, metrics_hash_key
 -- ARGV: userID, commentID, timestamp
 local removed = redis.call("SREM", KEYS[1], ARGV[1])
 if removed == 1 then
   redis.call("HINCRBY", KEYS[2], "likes", -1)
-  redis.call("HINCRBY", KEYS[2], "updated_at", ARGV[3])
-  redis.call("XADD", KEYS[3], "*", "type", "comment_reaction", "action", "comment_unlike", "comment", ARGV[2], "user", ARGV[1], "delta", "-1", "ts", ARGV[3])
+  redis.call("HSET", KEYS[2], "updated_at", ARGV[3])
   return 1
 end
 return 0
 `)
 
+// BatchLikeCommentScript processes multiple comment operations (no stream publishing)
 var BatchLikeCommentScript = redis.NewScript(`
--- KEYS: stream_key
 -- ARGV: [commentID1, userID1, action1, commentID2, userID2, action2, ..., timestamp]
 local processed = 0
 local timestamp = ARGV[#ARGV]
@@ -185,7 +172,6 @@ for i = 1, (#ARGV - 1), 3 do
     if added == 1 then
       redis.call("HINCRBY", metrics_key, "likes", 1)
       redis.call("HSET", metrics_key, "updated_at", timestamp)
-      redis.call("XADD", KEYS[1], "*", "type", "comment_reaction", "action", "comment_like", "comment", commentID, "user", userID, "delta", "1", "ts", timestamp)
       processed = processed + 1
     end
   elseif action == "unlike" then
@@ -193,7 +179,6 @@ for i = 1, (#ARGV - 1), 3 do
     if removed == 1 then
       redis.call("HINCRBY", metrics_key, "likes", -1)
       redis.call("HSET", metrics_key, "updated_at", timestamp)
-      redis.call("XADD", KEYS[1], "*", "type", "comment_reaction", "action", "comment_unlike", "comment", commentID, "user", userID, "delta", "-1", "ts", timestamp)
       processed = processed + 1
     end
   end

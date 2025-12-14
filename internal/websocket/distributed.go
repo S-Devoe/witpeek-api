@@ -8,17 +8,20 @@ import (
 	"time"
 
 	"github.com/oklog/ulid"
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/redis/go-redis/v9"
+	"github.com/witpeek/infra/rabbitmq"
 )
 
-// DistributedWSManager - Manages WebSocket connections across multiple server instances
+// DistributedWSManager - Manages WebSocket connections across multiple server instances using RabbitMQ
 type DistributedWSManager struct {
-	nodeID      string // Unique identifier for this server instance
-	redisClient *redis.Client
-	localHub    *ScalableHub
-	subscribers map[string]*redis.PubSub // Channel subscriptions
-	ctx         context.Context
-	cancel      context.CancelFunc
+	nodeID         string        // Unique identifier for this server instance
+	redisClient    *redis.Client // Keep Redis for presence tracking (caching)
+	rabbitMQClient *rabbitmq.RabbitMQClient
+	localHub       *ScalableHub
+	ctx            context.Context
+	cancel         context.CancelFunc
+	msgChannel     <-chan amqp.Delivery
 }
 
 // UserPresence tracks online users across all server instances
@@ -38,43 +41,155 @@ type DistributedMessage struct {
 	Timestamp  time.Time `json:"timestamp"`
 }
 
-func NewDistributedWSManager(nodeID string, redisClient *redis.Client, localHub *ScalableHub) *DistributedWSManager {
+func NewDistributedWSManager(nodeID string, redisClient *redis.Client, rabbitMQClient *rabbitmq.RabbitMQClient, localHub *ScalableHub) *DistributedWSManager {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &DistributedWSManager{
-		nodeID:      nodeID,
-		redisClient: redisClient,
-		localHub:    localHub,
-		subscribers: make(map[string]*redis.PubSub),
-		ctx:         ctx,
-		cancel:      cancel,
+		nodeID:         nodeID,
+		redisClient:    redisClient, // Used for presence tracking only
+		rabbitMQClient: rabbitMQClient,
+		localHub:       localHub,
+		ctx:            ctx,
+		cancel:         cancel,
 	}
 }
 
 func (d *DistributedWSManager) Start() {
-	// Subscribe to global message distribution
-	d.subscribeToChannel("ws:messages")
+	if d.rabbitMQClient == nil {
+		log.Printf("RabbitMQ client not available, distributed messaging disabled")
+		return
+	}
 
-	// Subscribe to presence updates
-	d.subscribeToChannel("ws:presence")
+	// Setup RabbitMQ exchange and queue for this node
+	if err := d.setupRabbitMQ(); err != nil {
+		log.Printf("Failed to setup RabbitMQ for distributed messaging: %v", err)
+		return
+	}
 
-	// Start heartbeat for this node
-	go d.heartbeat()
+	// Start message consumer
+	go d.consumeMessages()
 
-	// Start cleanup routine for stale presence data
-	go d.cleanupStalePresence()
+	// Start heartbeat for this node (uses Redis for presence)
+	if d.redisClient != nil {
+		go d.heartbeat()
+		go d.cleanupStalePresence()
+	}
+}
+
+func (d *DistributedWSManager) setupRabbitMQ() error {
+	channel := d.rabbitMQClient.GetChannel()
+	if channel == nil {
+		return nil
+	}
+
+	// Declare fanout exchange for distributed messages
+	err := channel.ExchangeDeclare(
+		"ws.distributed", // name
+		"fanout",         // type
+		true,             // durable
+		false,            // auto-deleted
+		false,            // internal
+		false,            // no-wait
+		nil,              // arguments
+	)
+	if err != nil {
+		return err
+	}
+
+	// Declare unique queue for this node
+	queueName := "ws.node." + d.nodeID
+	q, err := channel.QueueDeclare(
+		queueName, // name
+		false,     // durable
+		true,      // delete when unused
+		true,      // exclusive
+		false,     // no-wait
+		nil,       // arguments
+	)
+	if err != nil {
+		return err
+	}
+
+	// Bind queue to exchange
+	err = channel.QueueBind(
+		q.Name,           // queue name
+		"",               // routing key (ignored for fanout)
+		"ws.distributed", // exchange
+		false,            // no-wait
+		nil,              // arguments
+	)
+	if err != nil {
+		return err
+	}
+
+	// Start consuming
+	msgs, err := channel.Consume(
+		q.Name,                    // queue
+		"dist-consumer-"+d.nodeID, // consumer tag
+		true,                      // auto-ack
+		false,                     // exclusive
+		false,                     // no-local
+		false,                     // no-wait
+		nil,                       // args
+	)
+	if err != nil {
+		return err
+	}
+
+	d.msgChannel = msgs
+	log.Printf("Distributed WebSocket manager started with RabbitMQ (NodeID: %s)", d.nodeID)
+	return nil
+}
+
+func (d *DistributedWSManager) consumeMessages() {
+	if d.msgChannel == nil {
+		return
+	}
+
+	for {
+		select {
+		case <-d.ctx.Done():
+			return
+		case msg, ok := <-d.msgChannel:
+			if !ok {
+				return
+			}
+			d.handleMessage(msg.Body)
+		}
+	}
+}
+
+func (d *DistributedWSManager) handleMessage(payload []byte) {
+	var distMsg DistributedMessage
+	if err := json.Unmarshal(payload, &distMsg); err != nil {
+		log.Printf("Error parsing distributed message: %v", err)
+		return
+	}
+
+	// Skip messages from this node (already processed locally)
+	if distMsg.OriginNode == d.nodeID {
+		return
+	}
+
+	// Route message locally
+	switch distMsg.Type {
+	case "user":
+		userID, _ := ulid.Parse(distMsg.TargetID)
+		d.localHub.SendToUserOptimized(userID, distMsg.Message)
+	case "room":
+		d.localHub.SendToRoomOptimized(distMsg.TargetID, distMsg.Message)
+	case "broadcast":
+		d.localHub.BroadcastToAll(distMsg.Message)
+	}
 }
 
 func (d *DistributedWSManager) Stop() {
 	d.cancel()
 
-	// Clean up subscriptions
-	for _, sub := range d.subscribers {
-		sub.Close()
-	}
-
 	// Remove this node's presence data
-	d.removeNodePresence()
+	if d.redisClient != nil {
+		d.removeNodePresence()
+	}
 }
 
 // SendToUserGlobal - Send message to user across all server instances
@@ -82,7 +197,7 @@ func (d *DistributedWSManager) SendToUserGlobal(userID ulid.ULID, message Messag
 	// First try local delivery (fastest)
 	d.localHub.SendToUserOptimized(userID, message)
 
-	// Then publish to Redis for other nodes
+	// Then publish to RabbitMQ for other nodes
 	distMsg := DistributedMessage{
 		Type:       "user",
 		TargetID:   userID.String(),
@@ -91,7 +206,7 @@ func (d *DistributedWSManager) SendToUserGlobal(userID ulid.ULID, message Messag
 		Timestamp:  time.Now(),
 	}
 
-	d.publishMessage("ws:messages", distMsg)
+	d.publishMessage(distMsg)
 }
 
 // SendToRoomGlobal - Send message to room across all server instances
@@ -99,7 +214,7 @@ func (d *DistributedWSManager) SendToRoomGlobal(roomID string, message Message) 
 	// Local delivery first
 	d.localHub.SendToRoomOptimized(roomID, message)
 
-	// Redis distribution
+	// RabbitMQ distribution
 	distMsg := DistributedMessage{
 		Type:       "room",
 		TargetID:   roomID,
@@ -108,11 +223,15 @@ func (d *DistributedWSManager) SendToRoomGlobal(roomID string, message Message) 
 		Timestamp:  time.Now(),
 	}
 
-	d.publishMessage("ws:messages", distMsg)
+	d.publishMessage(distMsg)
 }
 
-// UpdateUserPresence - Register user online on this node
+// UpdateUserPresence - Register user online on this node (uses Redis for storage)
 func (d *DistributedWSManager) UpdateUserPresence(userID ulid.ULID, chatRooms []string) {
+	if d.redisClient == nil {
+		return
+	}
+
 	presence := UserPresence{
 		UserID:    userID.String(),
 		NodeID:    d.nodeID,
@@ -125,27 +244,24 @@ func (d *DistributedWSManager) UpdateUserPresence(userID ulid.ULID, chatRooms []
 
 	// Set with TTL - auto-expires if not refreshed
 	d.redisClient.SetEx(d.ctx, key, data, 30*time.Second)
-
-	// Publish presence update
-	d.publishMessage("ws:presence", presence)
 }
 
 // RemoveUserPresence - Mark user as offline
 func (d *DistributedWSManager) RemoveUserPresence(userID ulid.ULID) {
+	if d.redisClient == nil {
+		return
+	}
+
 	key := "presence:" + userID.String()
 	d.redisClient.Del(d.ctx, key)
-
-	// Publish offline notification
-	presence := UserPresence{
-		UserID:   userID.String(),
-		NodeID:   d.nodeID,
-		LastSeen: time.Now(),
-	}
-	d.publishMessage("ws:presence", presence)
 }
 
 // IsUserOnlineGlobal - Check if user is online on any server instance
 func (d *DistributedWSManager) IsUserOnlineGlobal(userID ulid.ULID) (bool, string) {
+	if d.redisClient == nil {
+		return false, ""
+	}
+
 	key := "presence:" + userID.String()
 	data, err := d.redisClient.Get(d.ctx, key).Result()
 	if err == redis.Nil {
@@ -171,6 +287,10 @@ func (d *DistributedWSManager) IsUserOnlineGlobal(userID ulid.ULID) (bool, strin
 
 // GetOnlineUsersInChat - Get all online users in a specific chat
 func (d *DistributedWSManager) GetOnlineUsersInChat(chatID string) []string {
+	if d.redisClient == nil {
+		return nil
+	}
+
 	// Use Redis scan to find all presence keys
 	keys, err := d.redisClient.Keys(d.ctx, "presence:*").Result()
 	if err != nil {
@@ -202,77 +322,36 @@ func (d *DistributedWSManager) GetOnlineUsersInChat(chatID string) []string {
 	return onlineUsers
 }
 
-// subscribeToChannel - Subscribe to Redis pub/sub channel
-func (d *DistributedWSManager) subscribeToChannel(channel string) {
-	sub := d.redisClient.Subscribe(d.ctx, channel)
-	d.subscribers[channel] = sub
-
-	go func() {
-		ch := sub.Channel()
-		for {
-			select {
-			case <-d.ctx.Done():
-				return
-			case msg, ok := <-ch:
-				if !ok || msg == nil {
-					return
-				}
-				d.handleRedisMessage(channel, msg.Payload)
-			}
-		}
-	}()
-}
-
-// handleRedisMessage - Process messages from other server instances
-func (d *DistributedWSManager) handleRedisMessage(channel, payload string) {
-	switch channel {
-	case "ws:messages":
-		var distMsg DistributedMessage
-		if err := json.Unmarshal([]byte(payload), &distMsg); err != nil {
-			log.Printf("Error parsing distributed message: %v", err)
-			return
-		}
-
-		// Skip messages from this node (already processed locally)
-		if distMsg.OriginNode == d.nodeID {
-			return
-		}
-
-		// Route message locally
-		switch distMsg.Type {
-		case "user":
-			userID, _ := ulid.Parse(distMsg.TargetID)
-			d.localHub.SendToUserOptimized(userID, distMsg.Message)
-		case "room":
-			d.localHub.SendToRoomOptimized(distMsg.TargetID, distMsg.Message)
-		case "broadcast":
-			d.localHub.BroadcastToAll(distMsg.Message)
-		}
-
-	case "ws:presence":
-		// Handle presence updates from other nodes
-		var presence UserPresence
-		if err := json.Unmarshal([]byte(payload), &presence); err != nil {
-			log.Printf("Error parsing presence update: %v", err)
-			return
-		}
-
-		// Could trigger UI updates for online/offline status
-		log.Printf("User %s presence update from node %s", presence.UserID, presence.NodeID)
-	}
-}
-
-// publishMessage - Publish message to Redis channel
-func (d *DistributedWSManager) publishMessage(channel string, data interface{}) {
-	payload, err := json.Marshal(data)
-	if err != nil {
-		log.Printf("Error marshaling message for Redis: %v", err)
+// publishMessage - Publish message to RabbitMQ for distribution
+func (d *DistributedWSManager) publishMessage(distMsg DistributedMessage) {
+	if d.rabbitMQClient == nil {
 		return
 	}
 
-	err = d.redisClient.Publish(d.ctx, channel, payload).Err()
+	channel := d.rabbitMQClient.GetChannel()
+	if channel == nil {
+		return
+	}
+
+	payload, err := json.Marshal(distMsg)
 	if err != nil {
-		log.Printf("Error publishing to Redis channel %s: %v", channel, err)
+		log.Printf("Error marshaling message for RabbitMQ: %v", err)
+		return
+	}
+
+	err = channel.PublishWithContext(
+		d.ctx,
+		"ws.distributed", // exchange
+		"",               // routing key (ignored for fanout)
+		false,            // mandatory
+		false,            // immediate
+		amqp.Publishing{
+			ContentType: "application/json",
+			Body:        payload,
+		},
+	)
+	if err != nil {
+		log.Printf("Error publishing to RabbitMQ: %v", err)
 	}
 }
 
@@ -286,12 +365,15 @@ func (d *DistributedWSManager) heartbeat() {
 		case <-d.ctx.Done():
 			return
 		case <-ticker.C:
+			if d.redisClient == nil {
+				continue
+			}
 			// Update node health in Redis
 			nodeStatus := map[string]interface{}{
 				"node_id":     d.nodeID,
 				"last_seen":   time.Now(),
 				"connections": d.localHub.GetTotalConnectionCount(),
-				"memory_mb":   getMemoryUsage(), // Implement this function
+				"memory_mb":   getMemoryUsage(),
 			}
 
 			data, _ := json.Marshal(nodeStatus)

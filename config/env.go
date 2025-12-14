@@ -62,6 +62,11 @@ type Config struct {
 	// Termii
 	TermiiApiKey  string `env:"TERMII_API_KEY"`
 	TermiiBaseUrl string `env:"TERMII_BASE_URL"`
+
+	// RabbitMQ
+	RabbitMQURL      string `env:"RABBITMQ_URL"`
+	RabbitMQUser     string `env:"RABBITMQ_USER"`
+	RabbitMQPassword string `env:"RABBITMQ_PASSWORD"`
 }
 
 func LoadConfig() Config {
@@ -117,6 +122,10 @@ func LoadConfig() Config {
 		// Termii configs
 		TermiiApiKey:  getEnv("TERMII_API_KEY", ""),
 		TermiiBaseUrl: getEnv("TERMII_BASE_URL", ""),
+		// RabbitMQ configs
+		RabbitMQURL:      getEnv("RABBITMQ_URL", ""),
+		RabbitMQUser:     getEnv("RABBITMQ_USER", ""),
+		RabbitMQPassword: getEnv("RABBITMQ_PASSWORD", ""),
 	}
 
 }

@@ -9,6 +9,7 @@ import (
 	jsonlog "github.com/witpeek/helpers/logger"
 	"github.com/witpeek/infra/cloudinary"
 	getstream "github.com/witpeek/infra/get-stream"
+	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
 	termiisender "github.com/witpeek/infra/termii"
 	twiliosender "github.com/witpeek/infra/twilio"
@@ -27,6 +28,7 @@ type Dependencies struct {
 	Twilio          *twiliosender.Client
 	Cloudinary      *cloudinary.Cloudinary
 	RedisClient     *redisx.RedisClient
+	RabbitMQClient  *rabbitmq.RabbitMQClient
 	Ctx             context.Context
 	Cancel          context.CancelFunc
 	FCMService      *fcm.FCMService

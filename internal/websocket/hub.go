@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"sync"
@@ -290,48 +291,48 @@ func (s *WSServer) SendToUserDistributed(userID ulid.ULID, message Message) {
 	// Send locally first
 	s.Hub.SendToUser(userID, message)
 
-	// Publish to Redis for other servers (with server ID to prevent echo)
-	if s.Deps.RedisClient != nil {
+	// Publish to RabbitMQ for other servers (with server ID to prevent echo)
+	if s.Deps.RabbitMQClient != nil {
 		broadcast := WSBroadcast{
 			Type:     "user",
 			UserID:   userID.String(),
 			Message:  message,
 			ServerID: s.ServerID,
 		}
-		PublishWS(s.Deps.RedisClient.Client, broadcast)
+		PublishWSToRabbitMQ(context.Background(), s.Deps.RabbitMQClient, broadcast)
 	}
-} // SendToRoomDistributed sends a message to a room locally and via Redis
+} // SendToRoomDistributed sends a message to a room locally and via RabbitMQ
 func (s *WSServer) SendToRoomDistributed(roomID string, message Message) {
 
 	// Send locally first
 	s.Hub.SendToRoom(roomID, message)
 
-	// Publish to Redis for other servers (with server ID to prevent echo)
-	if s.Deps.RedisClient != nil {
-		// log.Printf("DEBUG: Publishing room message to Redis for cross-server delivery")
+	// Publish to RabbitMQ for other servers (with server ID to prevent echo)
+	if s.Deps.RabbitMQClient != nil {
+		// log.Printf("DEBUG: Publishing room message to RabbitMQ for cross-server delivery")
 		broadcast := WSBroadcast{
 			Type:     "room",
 			RoomID:   roomID,
 			Message:  message,
 			ServerID: s.ServerID,
 		}
-		PublishWS(s.Deps.RedisClient.Client, broadcast)
+		PublishWSToRabbitMQ(context.Background(), s.Deps.RabbitMQClient, broadcast)
 	}
 }
 
-// BroadcastToAllDistributed broadcasts a message to all clients locally and via Redis
+// BroadcastToAllDistributed broadcasts a message to all clients locally and via RabbitMQ
 func (s *WSServer) BroadcastToAllDistributed(message Message) {
 	// Send locally first
 	s.Hub.BroadcastToAll(message)
 
-	// Publish to Redis for other servers (with server ID to prevent echo)
-	if s.Deps.RedisClient != nil {
+	// Publish to RabbitMQ for other servers (with server ID to prevent echo)
+	if s.Deps.RabbitMQClient != nil {
 		broadcast := WSBroadcast{
 			Type:     "global",
 			Message:  message,
 			ServerID: s.ServerID,
 		}
-		PublishWS(s.Deps.RedisClient.Client, broadcast)
+		PublishWSToRabbitMQ(context.Background(), s.Deps.RabbitMQClient, broadcast)
 	}
 }
 

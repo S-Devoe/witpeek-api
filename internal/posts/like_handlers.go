@@ -1,12 +1,14 @@
 package posts
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	"github.com/witpeek/internal/middleware"
@@ -38,10 +40,9 @@ func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
 
 	likesKey := redisx.PostLikeKey(postID)
 	metricsKey := redisx.PostMetricsKey(postID)
-	streamKey := redisx.StreamNamePosts
 
 	result, err := redisx.LikePostScript.Run(c.Context(), h.Deps.RedisClient.Client,
-		[]string{likesKey, metricsKey, streamKey},
+		[]string{likesKey, metricsKey},
 		userID, postID, timestamp).Result()
 
 	if err != nil {
@@ -56,6 +57,28 @@ func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
 	liked := result.(int64) == 1
 	if !liked {
 		return responses.BadRequest(c, fmt.Errorf("post already liked"))
+	}
+
+	// Publish event to RabbitMQ for async processing
+	if h.Deps.RabbitMQClient != nil {
+		event := map[string]interface{}{
+			"type":   "post_reaction",
+			"action": "post_like",
+			"post":   postID,
+			"user":   userID,
+			"delta":  1,
+			"ts":     timestamp,
+		}
+		eventJSON, _ := json.Marshal(event)
+		if err := h.Deps.RabbitMQClient.PublishRaw(c.Context(), rabbitmq.QueueNamePosts, map[string]interface{}{
+			"type":    "post_reaction",
+			"payload": string(eventJSON),
+		}); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"action":  "publish_like_event",
+				"post_id": postID,
+			})
+		}
 	}
 
 	// Invalidate cached posts for this viewer (since IsLiked status changed)
@@ -108,10 +131,9 @@ func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
 
 	likesKey := redisx.PostLikeKey(postID)
 	metricsKey := redisx.PostMetricsKey(postID)
-	streamKey := redisx.StreamNamePosts
 
 	result, err := redisx.UnlikePostScript.Run(c.Context(), h.Deps.RedisClient.Client,
-		[]string{likesKey, metricsKey, streamKey},
+		[]string{likesKey, metricsKey},
 		userID, postID, timestamp).Result()
 
 	if err != nil {
@@ -127,6 +149,28 @@ func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
 
 	if !unliked {
 		return responses.BadRequest(c, fmt.Errorf("post was not liked"))
+	}
+
+	// Publish event to RabbitMQ for async processing
+	if h.Deps.RabbitMQClient != nil {
+		event := map[string]interface{}{
+			"type":   "post_reaction",
+			"action": "post_unlike",
+			"post":   postID,
+			"user":   userID,
+			"delta":  -1,
+			"ts":     timestamp,
+		}
+		eventJSON, _ := json.Marshal(event)
+		if err := h.Deps.RabbitMQClient.PublishRaw(c.Context(), rabbitmq.QueueNamePosts, map[string]interface{}{
+			"type":    "post_reaction",
+			"payload": string(eventJSON),
+		}); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"action":  "publish_unlike_event",
+				"post_id": postID,
+			})
+		}
 	}
 
 	// Invalidate cached posts for this viewer (since IsLiked status changed)
@@ -181,14 +225,13 @@ func (h *PostHandler) ViewPostHandler(c *fiber.Ctx) error {
 	viewedKey := redisx.PostViewedKeyByUser(postID, userID)
 	viewsHLLKey := redisx.PostViewHLLKey(postID)
 	metricsKey := redisx.PostMetricsKey(postID)
-	streamKey := redisx.StreamNamePosts
 
 	// 24-hour deduplication window
 	dedupeTTL := 24 * 60 * 60 // 24 hours in seconds
 	timestamp := time.Now().Unix()
 
 	result, err := redisx.ViewPostScript.Run(c.Context(), h.Deps.RedisClient.Client,
-		[]string{viewedKey, viewsHLLKey, metricsKey, streamKey},
+		[]string{viewedKey, viewsHLLKey, metricsKey},
 		userID, postID, dedupeTTL, timestamp).Result()
 
 	if err != nil {
@@ -201,6 +244,27 @@ func (h *PostHandler) ViewPostHandler(c *fiber.Ctx) error {
 	}
 
 	newView := result.(int64) == 1
+
+	// Publish view event to RabbitMQ for async processing
+	if newView && h.Deps.RabbitMQClient != nil {
+		event := map[string]interface{}{
+			"type":  "post_view",
+			"post":  postID,
+			"user":  userID,
+			"delta": 1,
+			"ts":    timestamp,
+		}
+		eventJSON, _ := json.Marshal(event)
+		if err := h.Deps.RabbitMQClient.PublishRaw(c.Context(), rabbitmq.QueueNamePosts, map[string]interface{}{
+			"type":    "post_view",
+			"payload": string(eventJSON),
+		}); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"action":  "publish_view_event",
+				"post_id": postID,
+			})
+		}
+	}
 
 	return responses.OKResponse(c, &ViewedPostResponse{
 		Message: "View tracked",

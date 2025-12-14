@@ -96,8 +96,8 @@ func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 		}()
 		hub = scalableHub
 
-		// Start distributed WebSocket manager for cross-server communication
-		distManager := ws.NewDistributedWSManager(nodeID, appDeps.RedisClient.Client, scalableHub)
+		// Start distributed WebSocket manager for cross-server communication using RabbitMQ
+		distManager := ws.NewDistributedWSManager(nodeID, appDeps.RedisClient.Client, appDeps.RabbitMQClient, scalableHub)
 		appDeps.Wg.Add(1)
 		go func() {
 			defer appDeps.Wg.Done()
@@ -123,12 +123,12 @@ func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 	// Set the WSServer reference in the hub for offline message handling
 	hub.SetWSServer(wsServer)
 
-	// Start Redis subscriber for offline message delivery (if Redis is available)
-	if appDeps.RedisClient != nil {
+	// Start RabbitMQ subscriber for WebSocket broadcasts (if RabbitMQ is available)
+	if appDeps.RabbitMQClient != nil {
 		appDeps.Wg.Add(1)
 		go func() {
 			defer appDeps.Wg.Done()
-			ws.StartRedisSubscriber(appDeps.Ctx, hub, appDeps.RedisClient.Client, wsServer.ServerID)
+			ws.StartRabbitMQSubscriber(appDeps.Ctx, hub, appDeps.RabbitMQClient, wsServer.ServerID)
 		}()
 	}
 

@@ -1,11 +1,13 @@
 package comments
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	"github.com/witpeek/internal/middleware"
@@ -42,11 +44,10 @@ func (h *CommentHandler) LikeCommentHandler(c *fiber.Ctx) error {
 	timestamp := time.Now().Unix()
 
 	likesKey := redisx.CommentLikesKey(commentID)
-	streamKey := redisx.StreamNameComments
 	commentMetricsKey := redisx.CommentsMetricKey(commentID)
 
 	result, err := redisx.LikeCommentScript.Run(c.Context(), h.Deps.RedisClient.Client,
-		[]string{likesKey, commentMetricsKey, streamKey},
+		[]string{likesKey, commentMetricsKey},
 		userID, commentID, timestamp).Result()
 
 	if err != nil {
@@ -61,6 +62,28 @@ func (h *CommentHandler) LikeCommentHandler(c *fiber.Ctx) error {
 	liked := result.(int64) == 1
 	if !liked {
 		return responses.BadRequest(c, fmt.Errorf("comment already liked"))
+	}
+
+	// Publish like event to RabbitMQ for async processing
+	if h.Deps.RabbitMQClient != nil {
+		event := map[string]interface{}{
+			"type":    "comment_reaction",
+			"action":  "comment_like",
+			"comment": commentID,
+			"user":    userID,
+			"delta":   1,
+			"ts":      timestamp,
+		}
+		eventJSON, _ := json.Marshal(event)
+		if err := h.Deps.RabbitMQClient.PublishRaw(c.Context(), rabbitmq.QueueNameComments, map[string]interface{}{
+			"type":    "comment_reaction",
+			"payload": string(eventJSON),
+		}); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"action":     "publish_comment_like_event",
+				"comment_id": commentID,
+			})
+		}
 	}
 
 	return responses.OKResponse(c, &LikedCommentResponse{
@@ -96,10 +119,9 @@ func (h *CommentHandler) UnlikeCommentHandler(c *fiber.Ctx) error {
 
 	likesKey := redisx.CommentLikesKey(commentID)
 	metricsKey := redisx.CommentsMetricKey(commentID)
-	streamKey := redisx.StreamNameComments
 
 	result, err := redisx.UnlikeCommentScript.Run(c.Context(), h.Deps.RedisClient.Client,
-		[]string{likesKey, metricsKey, streamKey},
+		[]string{likesKey, metricsKey},
 		userID, commentID, timestamp).Result()
 
 	if err != nil {
@@ -115,6 +137,28 @@ func (h *CommentHandler) UnlikeCommentHandler(c *fiber.Ctx) error {
 
 	if !unliked {
 		return responses.BadRequest(c, fmt.Errorf("comment %s was not liked", commentID))
+	}
+
+	// Publish unlike event to RabbitMQ for async processing
+	if h.Deps.RabbitMQClient != nil {
+		event := map[string]interface{}{
+			"type":    "comment_reaction",
+			"action":  "comment_unlike",
+			"comment": commentID,
+			"user":    userID,
+			"delta":   -1,
+			"ts":      timestamp,
+		}
+		eventJSON, _ := json.Marshal(event)
+		if err := h.Deps.RabbitMQClient.PublishRaw(c.Context(), rabbitmq.QueueNameComments, map[string]interface{}{
+			"type":    "comment_reaction",
+			"payload": string(eventJSON),
+		}); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"action":     "publish_comment_unlike_event",
+				"comment_id": commentID,
+			})
+		}
 	}
 
 	return responses.OKResponse(c, &LikedCommentResponse{
