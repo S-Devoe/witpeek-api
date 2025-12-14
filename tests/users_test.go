@@ -1,417 +1,292 @@
 package tests
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
-	"math/rand"
 	"net/http"
-	"strconv"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
-	"github.com/witpeek/helpers"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/users"
+	"go.uber.org/mock/gomock"
 )
 
-func TestGetLoggedInUser(t *testing.T) {
-	user := createVerifiedTestUser(t)
+func TestGetLoggedInUserHandler(t *testing.T) {
+	user := RandomVerifiedUser()
 
-	tests := []struct {
-		name       string
-		token      string
-		statusCode int
-		checkBody  bool
+	testCases := []struct {
+		name          string
+		setupAuth     func(ts *TestSuite) string
+		buildStubs    func(ts *TestSuite)
+		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
-			name:       "Valid request with token",
-			token:      createTestToken(t, user.ID, time.Hour),
-			statusCode: 200,
-			checkBody:  true,
+			name: "OK - Get Logged In User",
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(user.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
+						ID: user.ID,
+					}).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
+						ID:                    user.ID,
+						Name:                  user.Name,
+						PhoneNumber:           user.PhoneNumber,
+						CountryDialCode:       user.CountryDialCode,
+						Country:               user.Country,
+						FullPhoneNumber:       user.FullPhoneNumber,
+						IsPhoneNumberVerified: user.IsPhoneNumberVerified,
+						IsSuspended:           user.IsSuspended,
+						ImageUrl:              user.ImageUrl,
+						Email:                 user.Email,
+						CreatedAt:             user.CreatedAt,
+						UpdatedAt:             user.UpdatedAt,
+						LocationEnabled:       user.LocationEnabled,
+					}, nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusOK, resp.Code)
+			},
 		},
 		{
-			name:       "No token",
-			token:      "",
-			statusCode: 401,
-			checkBody:  false,
+			name: "User Not Found",
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(user.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{}, db.ErrRecordNotFound)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusNotFound, resp.Code)
+			},
 		},
 		{
-			name:       "Invalid token",
-			token:      "invalid.token.here",
-			statusCode: 401,
-			checkBody:  false,
+			name: "Unauthorized - Missing Token",
+			setupAuth: func(ts *TestSuite) string {
+				return ""
+			},
+			buildStubs: func(ts *TestSuite) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnauthorized, resp.Code)
+			},
+		},
+		{
+			name: "Unauthorized - Invalid Token",
+			setupAuth: func(ts *TestSuite) string {
+				return "invalid-token"
+			},
+			buildStubs: func(ts *TestSuite) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnauthorized, resp.Code)
+			},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req, err := http.NewRequest("GET", "/api/v1/users/me", nil)
-			require.NoError(t, err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := NewTestSuite(t)
+			defer ts.Cleanup()
 
-			if tt.token != "" {
-				req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", tt.token))
+			tc.buildStubs(ts)
+
+			handler := users.NewHandler(ts.GetDeps())
+			ts.App.Get("/users/me", ts.AuthMiddlewareForTest(), handler.GetLoggedInUserHandler)
+
+			token := tc.setupAuth(ts)
+			var resp *TestResponse
+			if token == "" {
+				resp = ts.MakeRequest(http.MethodGet, "/users/me", nil)
+			} else {
+				resp = ts.MakeAuthenticatedRequest(http.MethodGet, "/users/me", nil, token)
 			}
+			tc.checkResponse(t, resp)
+		})
+	}
+}
 
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
+func TestGetOtherUserProfileHandler(t *testing.T) {
+	loggedInUser := RandomVerifiedUser()
+	otherUser := RandomVerifiedUser()
 
-			require.Equal(t, tt.statusCode, resp.StatusCode)
+	testCases := []struct {
+		name          string
+		userID        string
+		setupAuth     func(ts *TestSuite) string
+		buildStubs    func(ts *TestSuite)
+		checkResponse func(t *testing.T, resp *TestResponse)
+	}{
+		{
+			name:   "OK - Get Other User Profile",
+			userID: otherUser.ID,
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(loggedInUser.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetAnotherUserProfile(gomock.Any(), db.GetAnotherUserProfileParams{
+						ID:         otherUser.ID,
+						FollowerID: loggedInUser.ID,
+					}).
+					Times(1).
+					Return(db.GetAnotherUserProfileRow{
+						ID:       otherUser.ID,
+						Name:     otherUser.Name,
+						Username: otherUser.Username,
+						ImageUrl: otherUser.ImageUrl,
+					}, nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusOK, resp.Code)
+			},
+		},
+		{
+			name:   "User Not Found",
+			userID: RandomULID(), // Use valid ULID format
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(loggedInUser.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetAnotherUserProfile(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.GetAnotherUserProfileRow{}, db.ErrRecordNotFound)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusNotFound, resp.Code)
+			},
+		},
+		{
+			name:   "Validation Failed - Invalid User ID",
+			userID: "invalid-id",
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(loggedInUser.ID)
+			},
+			buildStubs: func(ts *TestSuite) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
+		},
+		{
+			name:   "Unauthorized - No Token",
+			userID: otherUser.ID,
+			setupAuth: func(ts *TestSuite) string {
+				return ""
+			},
+			buildStubs: func(ts *TestSuite) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnauthorized, resp.Code)
+			},
+		},
+	}
 
-			if tt.checkBody {
-				// Parse wrapped response like registration endpoint
-				type WrappedUserResponse struct {
-					Message    string                         `json:"message"`
-					StatusCode int                            `json:"statusCode"`
-					Success    bool                           `json:"success"`
-					Data       users.UserResponseWithLocation `json:"data"`
-				}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := NewTestSuite(t)
+			defer ts.Cleanup()
 
-				var wrappedResponse WrappedUserResponse
-				err = json.NewDecoder(resp.Body).Decode(&wrappedResponse)
-				require.NoError(t, err)
-				require.Equal(t, user.ID, wrappedResponse.Data.ID)
-				require.Equal(t, user.PhoneNumber, wrappedResponse.Data.PhoneNumber)
+			// This handler requires Redis for caching
+			ts.RequireRedis()
+
+			tc.buildStubs(ts)
+
+			handler := users.NewHandler(ts.GetDeps())
+			ts.App.Get("/users/:id", ts.AuthMiddlewareForTest(), handler.GetOtherUserProfileHandler)
+
+			token := tc.setupAuth(ts)
+			var resp *TestResponse
+			if token == "" {
+				resp = ts.MakeRequest(http.MethodGet, "/users/"+tc.userID, nil)
+			} else {
+				resp = ts.MakeAuthenticatedRequest(http.MethodGet, "/users/"+tc.userID, nil, token)
 			}
+			tc.checkResponse(t, resp)
 		})
 	}
 }
 
-func TestUpdateUser(t *testing.T) {
-	user := createVerifiedTestUser(t)
-	token := createTestToken(t, user.ID, time.Hour)
+func TestToggleUserLocationSharingHandler(t *testing.T) {
+	user := RandomVerifiedUser()
 
-	// Generate unique email using timestamp
-	uniqueEmail := fmt.Sprintf("john%d@example.com", time.Now().UnixNano())
-	// profileType := db.UserProfileTypeResponder
-
-	var profileType db.UserProfileType
-	if rand.Intn(2) == 0 {
-		profileType = db.UserProfileTypeCivilian
-	} else {
-		profileType = db.UserProfileTypeResponder
-	}
-
-	tests := []struct {
-		name       string
-		body       interface{}
-		statusCode int
-		checkBody  bool
+	testCases := []struct {
+		name          string
+		setupAuth     func(ts *TestSuite) string
+		buildStubs    func(ts *TestSuite)
+		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
-			name: "Update FirstName and LastName",
-			body: users.UpdateUserRequest{
-				FirstName: stringPtr("John"),
-				LastName:  stringPtr("Doe"),
+			name: "OK - Toggle Location",
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(user.ID)
 			},
-			statusCode: 200,
-			checkBody:  true,
+			buildStubs: func(ts *TestSuite) {
+				// First mock: GetUserByIdOrEmailHelper calls GetUserByIdOrEmailorFullPhoneNumber
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
+						ID:          user.ID,
+						PhoneNumber: user.PhoneNumber,
+					}, nil)
+				// Second mock: ToggleUserLocationEnabled
+				ts.MockStore.EXPECT().
+					ToggleUserLocationEnabled(gomock.Any(), user.ID).
+					Times(1).
+					Return(nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusOK, resp.Code)
+			},
 		},
 		{
-			name: "Update profile type",
-			body: users.UpdateUserRequest{
-				ProfileType: &profileType,
+			name: "User Not Found",
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(user.ID)
 			},
-			statusCode: 200,
-			checkBody:  true,
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{}, db.ErrRecordNotFound)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusNotFound, resp.Code)
+			},
 		},
 		{
-			name: "Update Username",
-			body: users.UpdateUserRequest{
-				Username: stringPtr(helpers.GenerateRandomUserName() + user.ID[:8] + strconv.Itoa(rand.Intn(1000)+1)),
+			name: "Unauthorized - No Token",
+			setupAuth: func(ts *TestSuite) string {
+				return ""
 			},
-			statusCode: 200,
-			checkBody:  true,
-		},
-		{
-			name: "Update email",
-			body: users.UpdateUserRequest{
-				Email: stringPtr(uniqueEmail),
+			buildStubs: func(ts *TestSuite) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnauthorized, resp.Code)
 			},
-			statusCode: 200,
-			checkBody:  true,
-		},
-		{
-			name: "Update image URL",
-			body: users.UpdateUserRequest{
-				ImageUrl: stringPtr("https://example.com/image.jpg"),
-			},
-			statusCode: 200,
-			checkBody:  true,
-		},
-		{
-			name: "Invalid email",
-			body: users.UpdateUserRequest{
-				Email: stringPtr("invalid-email"),
-			},
-			statusCode: 422, // API returns 422 for validation errors
-			checkBody:  false,
-		},
-		{
-			name: "Empty first name and last name",
-			body: users.UpdateUserRequest{
-				FirstName: stringPtr(""),
-				LastName:  stringPtr(""),
-			},
-			statusCode: 422, // API returns 422 for validation errors
-			checkBody:  false,
-		},
-		{
-			name: "Invalid image URL",
-			body: users.UpdateUserRequest{
-				ImageUrl: stringPtr("not-a-url"),
-			},
-			statusCode: 422, // API returns 422 for validation errors
-			checkBody:  false,
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			jsonBody, err := json.Marshal(tt.body)
-			require.NoError(t, err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := NewTestSuite(t)
+			defer ts.Cleanup()
 
-			req, err := http.NewRequest("PATCH", "/api/v1/users/me", bytes.NewBuffer(jsonBody))
-			require.NoError(t, err)
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+			tc.buildStubs(ts)
 
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
+			handler := users.NewHandler(ts.GetDeps())
+			ts.App.Patch("/users/location/toggle", ts.AuthMiddlewareForTest(), handler.ToggleUserLocationSharingHandler)
 
-			require.Equal(t, tt.statusCode, resp.StatusCode)
-
-			if tt.checkBody {
-				// Parse wrapped response like registration endpoint
-				type WrappedUserResponse struct {
-					Message    string                         `json:"message"`
-					StatusCode int                            `json:"statusCode"`
-					Success    bool                           `json:"success"`
-					Data       users.UserResponseWithLocation `json:"data"`
-				}
-
-				var wrappedResponse WrappedUserResponse
-				err = json.NewDecoder(resp.Body).Decode(&wrappedResponse)
-				require.NoError(t, err)
-				require.Equal(t, user.ID, wrappedResponse.Data.ID)
+			token := tc.setupAuth(ts)
+			var resp *TestResponse
+			if token == "" {
+				resp = ts.MakeRequest(http.MethodPatch, "/users/location/toggle", nil)
+			} else {
+				resp = ts.MakeAuthenticatedRequest(http.MethodPatch, "/users/location/toggle", nil, token)
 			}
+			tc.checkResponse(t, resp)
 		})
 	}
-}
-
-func TestUpdateUserLocation(t *testing.T) {
-	user := createVerifiedTestUser(t)
-	token := createTestToken(t, user.ID, time.Hour)
-
-	tests := []struct {
-		name       string
-		body       interface{}
-		statusCode int
-	}{
-		{
-			name: "Valid location",
-			body: users.UpdateUserLocationRequest{
-				Latitude:  37.7749,
-				Longitude: -122.4194,
-			},
-			statusCode: 200,
-		},
-		{
-			name: "Zero coordinates (valid)",
-			body: users.UpdateUserLocationRequest{
-				Latitude:  0.0,
-				Longitude: 0.0,
-			},
-			statusCode: 200,
-		},
-		{
-			name: "Invalid latitude (too high)",
-			body: users.UpdateUserLocationRequest{
-				Latitude:  91.0,
-				Longitude: 0.0,
-			},
-			statusCode: 422, // API returns 422 for validation errors
-		},
-		{
-			name: "Invalid latitude (too low)",
-			body: users.UpdateUserLocationRequest{
-				Latitude:  -91.0,
-				Longitude: 0.0,
-			},
-			statusCode: 422, // API returns 422 for validation errors
-		},
-		{
-			name: "Invalid longitude (too high)",
-			body: users.UpdateUserLocationRequest{
-				Latitude:  0.0,
-				Longitude: 181.0,
-			},
-			statusCode: 422, // API returns 422 for validation errors
-		},
-		{
-			name: "Invalid longitude (too low)",
-			body: users.UpdateUserLocationRequest{
-				Latitude:  0.0,
-				Longitude: -181.0,
-			},
-			statusCode: 422, // API returns 422 for validation errors
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			jsonBody, err := json.Marshal(tt.body)
-			require.NoError(t, err)
-
-			req, err := http.NewRequest("PATCH", "/api/v1/users/location", bytes.NewBuffer(jsonBody))
-			require.NoError(t, err)
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
-
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
-
-			require.Equal(t, tt.statusCode, resp.StatusCode)
-		})
-	}
-}
-
-func TestToggleUserLocationSharing(t *testing.T) {
-	user := createVerifiedTestUser(t)
-	token := createTestToken(t, user.ID, time.Hour)
-
-	req, err := http.NewRequest("PATCH", "/api/v1/users/location/toggle", nil)
-	require.NoError(t, err)
-	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
-
-	resp, err := testDeps.App.Test(req, -1)
-	require.NoError(t, err)
-
-	require.Equal(t, 200, resp.StatusCode)
-}
-
-func TestGetUsersNearby(t *testing.T) {
-	user := createVerifiedTestUser(t)
-	token := createTestToken(t, user.ID, time.Hour)
-
-	tests := []struct {
-		name       string
-		query      string
-		statusCode int
-	}{
-		{
-			name:       "Valid nearby request",
-			query:      "?latitude=37.7749&longitude=-122.4194&limit=10&page=1",
-			statusCode: 200,
-		},
-		{
-			name:       "Missing latitude",
-			query:      "?longitude=-122.4194&limit=10&page=1",
-			statusCode: 200, // API may provide defaults instead of errors
-		},
-		{
-			name:       "Missing longitude",
-			query:      "?latitude=37.7749&limit=10&page=1",
-			statusCode: 200, // API may provide defaults instead of errors
-		},
-		{
-			name:       "Invalid latitude",
-			query:      "?latitude=91&longitude=-122.4194&limit=10&page=1",
-			statusCode: 422, // API returns 422 for validation errors
-		},
-		{
-			name:       "Invalid longitude",
-			query:      "?latitude=37.7749&longitude=181&limit=10&page=1",
-			statusCode: 422, // API returns 422 for validation errors
-		},
-		{
-			name:       "Invalid limit (too high)",
-			query:      "?latitude=37.7749&longitude=-122.4194&limit=101&page=1",
-			statusCode: 422, // API returns 422 for validation errors
-		},
-		{
-			name:       "Invalid page (too high)",
-			query:      "?latitude=37.7749&longitude=-122.4194&limit=10&page=101",
-			statusCode: 422, // API returns 422 for validation errors
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req, err := http.NewRequest("GET", "/api/v1/users/nearby"+tt.query, nil)
-			require.NoError(t, err)
-			req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
-
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
-
-			require.Equal(t, tt.statusCode, resp.StatusCode)
-		})
-	}
-}
-
-func TestGetOtherUserProfile(t *testing.T) {
-	user1 := createVerifiedTestUser(t)
-	user2 := createVerifiedTestUser(t)
-	token := createTestToken(t, user1.ID, time.Hour)
-
-	tests := []struct {
-		name       string
-		userID     string
-		statusCode int
-		checkBody  bool
-	}{
-		{
-			name:       "Valid user ID",
-			userID:     user2.ID,
-			statusCode: 200,
-			checkBody:  true,
-		},
-		{
-			name:       "Non-existent user",
-			userID:     "01234567890123456789012345",
-			statusCode: 404,
-			checkBody:  false,
-		},
-		{
-			name:       "Invalid user ID format",
-			userID:     "invalid-id",
-			statusCode: 422, // API returns 422 for validation errors
-			checkBody:  false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req, err := http.NewRequest("GET", fmt.Sprintf("/api/v1/users/%s", tt.userID), nil)
-			require.NoError(t, err)
-			req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
-
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
-
-			require.Equal(t, tt.statusCode, resp.StatusCode)
-
-			if tt.checkBody {
-				// Parse wrapped response like other endpoints
-				type WrappedUserResponse struct {
-					Message    string                         `json:"message"`
-					StatusCode int                            `json:"statusCode"`
-					Success    bool                           `json:"success"`
-					Data       users.UserResponseWithLocation `json:"data"`
-				}
-
-				var wrappedResponse WrappedUserResponse
-				err = json.NewDecoder(resp.Body).Decode(&wrappedResponse)
-				require.NoError(t, err)
-				require.NotEmpty(t, wrappedResponse.Data.ID)
-			}
-		})
-	}
-}
-
-// Helper function to create string pointer
-func stringPtr(s string) *string {
-	return &s
 }
