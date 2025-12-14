@@ -76,13 +76,13 @@ func (h *CommentHandler) CreateCommentHandler(ctx *fiber.Ctx) error {
 
 	// Publish comment event to RabbitMQ for async processing
 	if h.Deps.RabbitMQClient != nil {
-		event := map[string]interface{}{
-			"type":    "comment_create",
-			"post":    req.PostID,
-			"user":    userID,
-			"comment": commentID.String(),
-			"content": req.Content,
-			"ts":      timestamp,
+		event := map[string]any{
+			"type":      "comment_create",
+			"postID":    req.PostID,
+			"userID":    userID,
+			"commentID": commentID.String(),
+			"content":   req.Content,
+			"ts":        timestamp,
 		}
 		eventJSON, _ := json.Marshal(event)
 		if err := h.Deps.RabbitMQClient.PublishRaw(ctx.Context(), rabbitmq.QueueNameComments, map[string]interface{}{

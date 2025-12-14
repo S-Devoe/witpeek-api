@@ -70,7 +70,6 @@ func NewRabbitMQClient(cfg config.Config) (*RabbitMQClient, error) {
 		return nil, err
 	}
 
-	// Start reconnection handler
 	go client.handleReconnect()
 
 	log.Println("RabbitMQ connected and queues initialized")
@@ -325,7 +324,7 @@ func (r *RabbitMQClient) Publish(ctx context.Context, queueName string, msg *Mes
 }
 
 // PublishRaw publishes raw data to a queue
-func (r *RabbitMQClient) PublishRaw(ctx context.Context, queueName string, data map[string]interface{}) error {
+func (r *RabbitMQClient) PublishRaw(ctx context.Context, queueName string, data map[string]any) error {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -420,15 +419,29 @@ func (r *RabbitMQClient) PublishToDLQ(ctx context.Context, queueName string, dat
 }
 
 // Consume starts consuming messages from a queue
+// Each consumer gets its own channel to avoid concurrent channel access issues
 func (r *RabbitMQClient) Consume(ctx context.Context, queueName, consumerTag string) (<-chan amqp.Delivery, error) {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
+	conn := r.conn
+	r.mu.RUnlock()
 
-	if r.channel == nil {
-		return nil, fmt.Errorf("channel is not initialized")
+	if conn == nil {
+		return nil, fmt.Errorf("connection is not initialized")
 	}
 
-	msgs, err := r.channel.Consume(
+	// Create a new channel for this consumer to avoid concurrent channel access
+	ch, err := conn.Channel()
+	if err != nil {
+		return nil, fmt.Errorf("failed to create channel for consumer: %w", err)
+	}
+
+	// Set QoS for fair dispatch on this channel
+	if err := ch.Qos(10, 0, false); err != nil {
+		ch.Close()
+		return nil, fmt.Errorf("failed to set QoS: %w", err)
+	}
+
+	msgs, err := ch.Consume(
 		queueName,   // queue
 		consumerTag, // consumer tag
 		false,       // auto-ack (false for manual ack)
@@ -438,6 +451,7 @@ func (r *RabbitMQClient) Consume(ctx context.Context, queueName, consumerTag str
 		nil,         // args
 	)
 	if err != nil {
+		ch.Close()
 		return nil, fmt.Errorf("failed to register consumer: %w", err)
 	}
 
@@ -449,6 +463,13 @@ func (r *RabbitMQClient) GetChannel() *amqp.Channel {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.channel
+}
+
+// GetConnection returns the connection for creating new channels
+func (r *RabbitMQClient) GetConnection() *amqp.Connection {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.conn
 }
 
 // Close closes the RabbitMQ connection

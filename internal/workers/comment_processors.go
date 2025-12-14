@@ -2,7 +2,9 @@ package workers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
 
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
@@ -21,37 +23,36 @@ func (c *CreateCommentProcessor) JobType() JobType {
 }
 
 func (p *CreateCommentProcessor) Process(ctx context.Context, job *Job) error {
+	log.Printf("Processing comment job: %+v", job.Payload)
 
-	commentID, ok := job.Payload["comment"].(string)
+	payloadStr, ok := job.Payload["payload"].(string)
 	if !ok {
-		return fmt.Errorf("invalid comment ID in job payload")
+		return fmt.Errorf("invalid payload field")
 	}
 
-	postID, ok := job.Payload["post"].(string)
-	if !ok {
-		return fmt.Errorf("invalid post ID in job payload")
+	var payload struct {
+		CommentID string `json:"commentID"`
+		PostID    string `json:"postID"`
+		UserID    string `json:"userID"`
+		Content   string `json:"content"`
+		Type      string `json:"type"`
 	}
 
-	userID, ok := job.Payload["user"].(string)
-	if !ok {
-		return fmt.Errorf("invalid user ID in job payload")
+	if err := json.Unmarshal([]byte(payloadStr), &payload); err != nil {
+		return fmt.Errorf("failed to unmarshal payload: %w", err)
 	}
 
-	content, ok := job.Payload["content"].(string)
-	if !ok {
-		return fmt.Errorf("invalid content in job payload")
-	}
-
-	action, ok := job.Payload["type"].(string)
-	if !ok {
-		return fmt.Errorf("invalid action type in job payload")
-	}
-
-	switch action {
+	switch payload.Type {
 	case string(JobTypeCreateComment):
-		return p.processCreateComment(ctx, postID, userID, commentID, content)
+		return p.processCreateComment(
+			ctx,
+			payload.PostID,
+			payload.UserID,
+			payload.CommentID,
+			payload.Content,
+		)
 	default:
-		return fmt.Errorf("unknown action type: %s", action)
+		return fmt.Errorf("unknown action type: %s", payload.Type)
 	}
 }
 

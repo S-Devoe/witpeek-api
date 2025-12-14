@@ -3,9 +3,9 @@ package workers
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
+	"github.com/witpeek/helpers"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
 	"github.com/witpeek/internal/notifications"
@@ -88,6 +88,7 @@ func (p *NotificationProcessor) processChatNotification(ctx context.Context, job
 
 // processPostNotification handles post notifications
 func (p *NotificationProcessor) processPostNotification(ctx context.Context, job *Job) error {
+
 	postID, ok := job.Payload["post_id"].(string)
 	if !ok {
 		return fmt.Errorf("invalid post_id in post notification job payload")
@@ -103,20 +104,12 @@ func (p *NotificationProcessor) processPostNotification(ctx context.Context, job
 		return fmt.Errorf("invalid author_name in post notification job payload")
 	}
 
-	latitudeStr, ok := job.Payload["latitude"].(string)
-	if !ok {
-		return fmt.Errorf("invalid latitude in post notification job payload (not string)")
-	}
-	latitude, err := strconv.ParseFloat(latitudeStr, 64)
+	latitude, err := helpers.GetFloatValue(job.Payload, "latitude")
 	if err != nil {
-		return fmt.Errorf("invalid latitude value: %w", err)
+		return fmt.Errorf("invalid latitude: %w", err)
 	}
 
-	longitudeStr, ok := job.Payload["longitude"].(string)
-	if !ok {
-		return fmt.Errorf("invalid longitude in post notification job payload (not string)")
-	}
-	longitude, err := strconv.ParseFloat(longitudeStr, 64)
+	longitude, err := helpers.GetFloatValue(job.Payload, "longitude")
 	if err != nil {
 		return fmt.Errorf("invalid longitude value: %w", err)
 	}

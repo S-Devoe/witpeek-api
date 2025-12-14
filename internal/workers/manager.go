@@ -2,12 +2,15 @@ package workers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"sync"
 	"time"
 
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/witpeek/helpers"
+	"github.com/witpeek/infra/rabbitmq"
 	"github.com/witpeek/internal/deps"
 )
 
@@ -15,10 +18,12 @@ import (
 type WorkerManager struct {
 	deps       *deps.Dependencies
 	config     *Config
-	pool       *WorkerPool
 	processors map[JobType]JobProcessor
+	workers    []*DirectRabbitMQWorker
 	mu         sync.RWMutex
 	isRunning  bool
+	ctx        context.Context
+	cancel     context.CancelFunc
 }
 
 func NewWorkerManager(deps *deps.Dependencies, config *Config) *WorkerManager {
@@ -30,6 +35,7 @@ func NewWorkerManager(deps *deps.Dependencies, config *Config) *WorkerManager {
 		deps:       deps,
 		config:     config,
 		processors: make(map[JobType]JobProcessor),
+		workers:    make([]*DirectRabbitMQWorker, 0),
 	}
 
 	// Register default processors
@@ -49,7 +55,7 @@ func (wm *WorkerManager) RegisterProcessor(processor JobProcessor) {
 	wm.processors[processor.JobType()] = processor
 }
 
-// Start starts the worker pool
+// Start starts the worker pool - each worker consumes directly from RabbitMQ
 func (wm *WorkerManager) Start(ctx context.Context) error {
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
@@ -58,37 +64,24 @@ func (wm *WorkerManager) Start(ctx context.Context) error {
 		return fmt.Errorf("worker manager is already running")
 	}
 
-	// Require RabbitMQ
 	if wm.deps.RabbitMQClient == nil {
 		return fmt.Errorf("RabbitMQ client is required but not initialized")
 	}
 
-	// Create worker pool
-	wm.pool = &WorkerPool{
-		workers:     make([]Worker, 0, wm.config.WorkerCount),
-		processors:  wm.processors,
-		jobQueue:    make(chan *Job, wm.config.QueueSize),
-		quit:        make(chan bool),
-		workerCount: wm.config.WorkerCount,
-	}
+	wm.ctx, wm.cancel = context.WithCancel(ctx)
 
-	// Use RabbitMQ worker
-	rabbitMQWorker := NewRabbitMQWorker(wm.deps, wm.config, wm.pool.jobQueue)
-	wm.pool.workers = append(wm.pool.workers, rabbitMQWorker)
-	wm.deps.Logger.PrintInfo("Using RabbitMQ worker for background processing", map[string]string{
-		"queue": wm.config.RabbitMQQueueName,
-	})
-
-	// Start job workers
+	// Create workers that consume directly from RabbitMQ
 	for i := 0; i < wm.config.WorkerCount; i++ {
-		worker := NewJobWorker(fmt.Sprintf("worker-%d", i), wm.pool.jobQueue, wm.processors)
-		wm.pool.workers = append(wm.pool.workers, worker)
-	}
+		worker := NewDirectRabbitMQWorker(
+			fmt.Sprintf("worker-%d", i),
+			wm.deps,
+			wm.config,
+			wm.processors,
+		)
+		wm.workers = append(wm.workers, worker)
 
-	// Start all workers
-	for _, worker := range wm.pool.workers {
-		go func(w Worker) {
-			if err := w.Start(ctx); err != nil {
+		go func(w *DirectRabbitMQWorker) {
+			if err := w.Start(wm.ctx); err != nil {
 				wm.deps.Logger.PrintError(err, map[string]string{
 					"worker_id": w.ID(),
 					"action":    "start_worker",
@@ -100,13 +93,13 @@ func (wm *WorkerManager) Start(ctx context.Context) error {
 	wm.isRunning = true
 	wm.deps.Logger.PrintInfo("Worker manager started", map[string]string{
 		"worker_count": fmt.Sprintf("%d", wm.config.WorkerCount),
-		"queue_size":   fmt.Sprintf("%d", wm.config.QueueSize),
+		"queue":        wm.config.RabbitMQQueueName,
 	})
 
 	return nil
 }
 
-// Stop stops the worker pool
+// Stop stops all workers
 func (wm *WorkerManager) Stop() error {
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
@@ -115,11 +108,13 @@ func (wm *WorkerManager) Stop() error {
 		return nil
 	}
 
-	// Signal workers to stop
-	close(wm.pool.quit)
+	// Cancel context to signal all workers to stop
+	if wm.cancel != nil {
+		wm.cancel()
+	}
 
 	// Stop all workers
-	for _, worker := range wm.pool.workers {
+	for _, worker := range wm.workers {
 		if err := worker.Stop(); err != nil {
 			wm.deps.Logger.PrintError(err, map[string]string{
 				"worker_id": worker.ID(),
@@ -128,96 +123,244 @@ func (wm *WorkerManager) Stop() error {
 		}
 	}
 
-	// Close job queue
-	close(wm.pool.jobQueue)
-
 	wm.isRunning = false
 	wm.deps.Logger.PrintInfo("Worker manager stopped", nil)
 
 	return nil
 }
 
+// EnqueueJob publishes a job directly to RabbitMQ
 func (wm *WorkerManager) EnqueueJob(jobType JobType, payload map[string]interface{}) error {
-	ulid, _ := helpers.GenerateULID()
-	job := &Job{
-		ID:         ulid.String(),
-		Type:       jobType,
-		Payload:    payload,
-		Retries:    0,
-		MaxRetries: wm.config.MaxRetries,
-		CreatedAt:  time.Now(),
-		ProcessAt:  time.Now(),
+	if wm.deps.RabbitMQClient == nil {
+		return fmt.Errorf("RabbitMQ client not available")
 	}
 
-	select {
-	case wm.pool.jobQueue <- job:
-		return nil
-	default:
-		return fmt.Errorf("job queue full")
-	}
+	payload["type"] = string(jobType)
+
+	return wm.deps.RabbitMQClient.PublishRaw(context.Background(), wm.config.RabbitMQQueueName, payload)
 }
 
-// JobWorker processes jobs from the queue
-type JobWorker struct {
+// DirectRabbitMQWorker consumes directly from RabbitMQ and processes jobs
+type DirectRabbitMQWorker struct {
 	id         string
-	jobQueue   <-chan *Job
+	deps       *deps.Dependencies
+	config     *Config
 	processors map[JobType]JobProcessor
-	quit       chan bool
+	channel    *amqp.Channel
+	quit       chan struct{}
+	mu         sync.Mutex
 }
 
-// NewJobWorker creates a new job worker
-func NewJobWorker(id string, jobQueue <-chan *Job, processors map[JobType]JobProcessor) *JobWorker {
-	return &JobWorker{
+func NewDirectRabbitMQWorker(id string, deps *deps.Dependencies, config *Config, processors map[JobType]JobProcessor) *DirectRabbitMQWorker {
+	return &DirectRabbitMQWorker{
 		id:         id,
-		jobQueue:   jobQueue,
+		deps:       deps,
+		config:     config,
 		processors: processors,
-		quit:       make(chan bool),
+		quit:       make(chan struct{}),
 	}
 }
 
-// ID returns the worker ID
-func (w *JobWorker) ID() string {
+func (w *DirectRabbitMQWorker) ID() string {
 	return w.id
 }
 
-// Start starts the job worker
-func (w *JobWorker) Start(ctx context.Context) error {
+func (w *DirectRabbitMQWorker) Start(ctx context.Context) error {
+	// Create a dedicated channel for this worker
+	conn := w.deps.RabbitMQClient.GetConnection()
+	if conn == nil {
+		return fmt.Errorf("RabbitMQ connection not available")
+	}
+
+	var err error
+	w.channel, err = conn.Channel()
+	if err != nil {
+		return fmt.Errorf("failed to create channel: %w", err)
+	}
+
+	// Set QoS - prefetch 1 message at a time per worker
+	if err := w.channel.Qos(1, 0, false); err != nil {
+		return fmt.Errorf("failed to set QoS: %w", err)
+	}
+
+	consumerTag := fmt.Sprintf("%s-%s-%d", w.config.RabbitMQQueueName, w.id, time.Now().UnixNano())
+
+	msgs, err := w.channel.Consume(
+		w.config.RabbitMQQueueName,
+		consumerTag,
+		false, // auto-ack = false (manual ack)
+		false, // exclusive
+		false, // no-local
+		false, // no-wait
+		nil,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to start consuming: %w", err)
+	}
+
+	w.deps.Logger.PrintInfo("Worker started consuming", map[string]string{
+		"worker_id": w.id,
+		"queue":     w.config.RabbitMQQueueName,
+		"consumer":  consumerTag,
+	})
+
 	for {
 		select {
-		case job := <-w.jobQueue:
-			if job == nil {
-				return nil // Channel closed
-			}
-			w.processJob(ctx, job)
-		case <-w.quit:
-			return nil
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-w.quit:
+			return nil
+		case msg, ok := <-msgs:
+			if !ok {
+				// Channel closed, try to reconnect
+				w.deps.Logger.PrintInfo("Channel closed, attempting to reconnect", map[string]string{
+					"worker_id": w.id,
+				})
+				time.Sleep(time.Second * 2)
+				return w.Start(ctx) // Recursive restart
+			}
+
+			if err := w.processMessage(ctx, msg); err != nil {
+				w.handleFailure(ctx, msg, err)
+			} else {
+				msg.Ack(false)
+			}
 		}
 	}
 }
 
-func (w *JobWorker) Stop() error {
+func (w *DirectRabbitMQWorker) processMessage(ctx context.Context, msg amqp.Delivery) error {
+	var payload map[string]interface{}
+	if err := json.Unmarshal(msg.Body, &payload); err != nil {
+		return fmt.Errorf("failed to unmarshal message: %w", err)
+	}
+
+	eventType, ok := payload["type"].(string)
+	if !ok {
+		return fmt.Errorf("invalid event type in message")
+	}
+
+	processor, exists := w.processors[JobType(eventType)]
+	if !exists {
+		log.Printf("[%s] No processor found for job type: %s", w.id, eventType)
+		return nil // Don't retry if no processor
+	}
+
+	ulid, _ := helpers.GenerateULID()
+	job := &Job{
+		ID:         ulid.String(),
+		Type:       JobType(eventType),
+		Payload:    payload,
+		Retries:    getRetryCount(msg),
+		MaxRetries: w.config.MaxRetries,
+		CreatedAt:  msg.Timestamp,
+		ProcessAt:  time.Now(),
+	}
+
+	return processor.Process(ctx, job)
+}
+
+func (w *DirectRabbitMQWorker) handleFailure(ctx context.Context, msg amqp.Delivery, err error) {
+	retryCount := getRetryCount(msg)
+
+	w.deps.Logger.PrintError(err, map[string]string{
+		"worker_id":   w.id,
+		"retry_count": fmt.Sprintf("%d/%d", retryCount+1, w.config.MaxRetries),
+		"queue":       w.config.RabbitMQQueueName,
+	})
+
+	if retryCount < w.config.MaxRetries {
+		// Send to retry queue (has TTL, will return to main queue)
+		if err := w.sendToRetry(ctx, msg, retryCount+1); err != nil {
+			w.deps.Logger.PrintError(err, map[string]string{
+				"action":    "send_to_retry",
+				"worker_id": w.id,
+			})
+		}
+	} else {
+		// Send to DLQ after max retries
+		if err := w.sendToDLQ(ctx, msg, err.Error()); err != nil {
+			w.deps.Logger.PrintError(err, map[string]string{
+				"action":    "send_to_dlq",
+				"worker_id": w.id,
+			})
+		}
+		log.Printf("[%s] Job failed permanently after %d retries", w.id, w.config.MaxRetries)
+	}
+
+	// Acknowledge original message (it's been moved to retry/DLQ)
+	msg.Ack(false)
+}
+
+func (w *DirectRabbitMQWorker) sendToRetry(ctx context.Context, msg amqp.Delivery, retryCount int) error {
+	headers := msg.Headers
+	if headers == nil {
+		headers = amqp.Table{}
+	}
+	headers["x-retry-count"] = int32(retryCount)
+
+	return w.channel.PublishWithContext(
+		ctx,
+		rabbitmq.ExchangeRetry,
+		w.config.RabbitMQQueueName,
+		false,
+		false,
+		amqp.Publishing{
+			DeliveryMode: amqp.Persistent,
+			ContentType:  "application/json",
+			Body:         msg.Body,
+			Headers:      headers,
+			Timestamp:    time.Now(),
+		},
+	)
+}
+
+func (w *DirectRabbitMQWorker) sendToDLQ(ctx context.Context, msg amqp.Delivery, errorMsg string) error {
+	headers := msg.Headers
+	if headers == nil {
+		headers = amqp.Table{}
+	}
+	headers["x-error"] = errorMsg
+	headers["x-original-queue"] = w.config.RabbitMQQueueName
+
+	return w.channel.PublishWithContext(
+		ctx,
+		rabbitmq.ExchangeDLX,
+		w.config.RabbitMQQueueName,
+		false,
+		false,
+		amqp.Publishing{
+			DeliveryMode: amqp.Persistent,
+			ContentType:  "application/json",
+			Body:         msg.Body,
+			Headers:      headers,
+			Timestamp:    time.Now(),
+		},
+	)
+}
+
+func (w *DirectRabbitMQWorker) Stop() error {
 	close(w.quit)
+	if w.channel != nil {
+		return w.channel.Close()
+	}
 	return nil
 }
 
-// processJob processes a single job
-func (w *JobWorker) processJob(ctx context.Context, job *Job) {
-	processor, exists := w.processors[job.Type]
-	if !exists {
-		log.Printf("No processor found for job type: %s", job.Type)
-		return
+// getRetryCount extracts retry count from message headers
+func getRetryCount(msg amqp.Delivery) int {
+	if msg.Headers == nil {
+		return 0
 	}
-
-	if err := processor.Process(ctx, job); err != nil {
-		job.Retries++
-		if job.Retries < job.MaxRetries {
-			// Retry with exponential backoff
-			job.ProcessAt = time.Now().Add(time.Duration(job.Retries) * time.Second)
-			log.Printf("Job %s failed, retrying (%d/%d): %v", job.ID, job.Retries, job.MaxRetries, err)
-		} else {
-			log.Printf("Job %s failed permanently after %d retries: %v", job.ID, job.Retries, err)
+	if count, ok := msg.Headers["x-retry-count"]; ok {
+		switch v := count.(type) {
+		case int32:
+			return int(v)
+		case int:
+			return v
+		case int64:
+			return int(v)
 		}
 	}
+	return 0
 }

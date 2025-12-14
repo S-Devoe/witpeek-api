@@ -100,13 +100,13 @@ type BatchOperation struct {
 }
 
 // WorkerPool manages multiple workers
-type WorkerPool struct {
-	workers     []Worker
-	processors  map[JobType]JobProcessor
-	jobQueue    chan *Job
-	quit        chan bool
-	workerCount int
-}
+// type WorkerPool struct {
+// 	workers     []Worker
+// 	processors  map[JobType]JobProcessor
+// 	jobQueue    chan *Job
+// 	quit        chan bool
+// 	workerCount int
+// }
 
 // Config holds worker configuration
 type Config struct {

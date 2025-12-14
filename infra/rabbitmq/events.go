@@ -29,16 +29,16 @@ type CommentEvent struct {
 
 // NotificationEvent represents a notification event
 type NotificationEvent struct {
-	Type             string                 `json:"type"`
-	NotificationType string                 `json:"notification_type"`
-	RecipientID      string                 `json:"recipient_id,omitempty"`
-	UserIDs          []string               `json:"user_ids,omitempty"`
-	Title            string                 `json:"title,omitempty"`
-	Body             string                 `json:"body,omitempty"`
-	ReferenceID      string                 `json:"reference_id,omitempty"`
-	Data             map[string]string      `json:"data,omitempty"`
-	CustomData       map[string]interface{} `json:"custom_data,omitempty"`
-	Timestamp        int64                  `json:"timestamp"`
+	Type             string            `json:"type"`
+	NotificationType string            `json:"notification_type"`
+	RecipientID      string            `json:"recipient_id,omitempty"`
+	UserIDs          []string          `json:"user_ids,omitempty"`
+	Title            string            `json:"title,omitempty"`
+	Body             string            `json:"body,omitempty"`
+	ReferenceID      string            `json:"reference_id,omitempty"`
+	Data             map[string]string `json:"data,omitempty"`
+	CustomData       map[string]any    `json:"custom_data,omitempty"`
+	Timestamp        int64             `json:"timestamp"`
 }
 
 // PublishPostEvent publishes a post event to the posts queue
@@ -47,7 +47,7 @@ func (r *RabbitMQClient) PublishPostEvent(ctx context.Context, event *PostEvent)
 		event.Timestamp = time.Now().UnixMilli()
 	}
 
-	data := map[string]interface{}{
+	data := map[string]any{
 		"type":      event.Type,
 		"post_id":   event.PostID,
 		"entity_id": event.PostID,
@@ -66,7 +66,7 @@ func (r *RabbitMQClient) PublishCommentEvent(ctx context.Context, event *Comment
 		event.Timestamp = time.Now().UnixMilli()
 	}
 
-	data := map[string]interface{}{
+	data := map[string]any{
 		"type":       event.Type,
 		"comment_id": event.CommentID,
 		"entity_id":  event.CommentID,
@@ -104,9 +104,9 @@ func (r *RabbitMQClient) PublishNotificationEvent(ctx context.Context, event *No
 }
 
 // PublishUserEvent publishes a user event to the users queue
-func (r *RabbitMQClient) PublishUserEvent(ctx context.Context, eventType, userID string, data map[string]interface{}) error {
+func (r *RabbitMQClient) PublishUserEvent(ctx context.Context, eventType, userID string, data map[string]any) error {
 	if data == nil {
-		data = make(map[string]interface{})
+		data = make(map[string]any)
 	}
 	data["type"] = eventType
 	data["user_id"] = userID
@@ -117,9 +117,9 @@ func (r *RabbitMQClient) PublishUserEvent(ctx context.Context, eventType, userID
 }
 
 // PublishGeneralEvent publishes a general event to the general queue
-func (r *RabbitMQClient) PublishGeneralEvent(ctx context.Context, eventType string, data map[string]interface{}) error {
+func (r *RabbitMQClient) PublishGeneralEvent(ctx context.Context, eventType string, data map[string]any) error {
 	if data == nil {
-		data = make(map[string]interface{})
+		data = make(map[string]any)
 	}
 	data["type"] = eventType
 	data["timestamp"] = time.Now().UnixMilli()

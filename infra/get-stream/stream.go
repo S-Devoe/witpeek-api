@@ -41,7 +41,7 @@ func (c *GetStreamClient) GenerateLiveStreamCredentials(ctx context.Context, use
 		return nil, fmt.Errorf("callID cannot be empty")
 	}
 
-	response, err := c.client.UpdateUsers(ctx, &stream.UpdateUsersRequest{
+	_, err := c.client.UpdateUsers(ctx, &stream.UpdateUsersRequest{
 		Users: map[string]stream.UserRequest{
 			userID: {
 				ID:    userID,
@@ -51,8 +51,6 @@ func (c *GetStreamClient) GenerateLiveStreamCredentials(ctx context.Context, use
 			},
 		},
 	})
-
-	log.Println("GetStream update user response:", response)
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to update user info on getstream: %w", err)
