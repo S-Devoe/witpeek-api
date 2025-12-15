@@ -155,7 +155,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 			"error":   twilioErr.Error(),
 			"message": "error sending OTP via Twilio",
 		})
-		return responses.ServerError(ctx, fmt.Errorf("Twilio send OTP error: %s", twilioErr.Error()))
+		return responses.ServerError(ctx, fmt.Errorf("twilio send OTP error: %s", twilioErr.Error()))
 	}
 
 	return responses.OKResponse(ctx,
