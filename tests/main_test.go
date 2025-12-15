@@ -1,11 +1,13 @@
 package tests
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -13,25 +15,133 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oklog/ulid"
 	"github.com/stretchr/testify/require"
 	"github.com/witpeek/config"
 	"github.com/witpeek/helpers"
 	jsonlog "github.com/witpeek/helpers/logger"
-	"github.com/witpeek/infra/cloudinary"
-	getstream "github.com/witpeek/infra/get-stream"
+	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
-	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
+	mockdb "github.com/witpeek/internal/db/mock"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
-	"github.com/witpeek/internal/router"
+	"github.com/witpeek/internal/middleware"
+	"go.uber.org/mock/gomock"
 )
 
-var testDeps *deps.Dependencies
-var userCounter int64 = time.Now().UnixNano() // Global counter for unique phone numbers
+// init injects the logger into the responses package for tests
+func init() {
+	logger := jsonlog.New(io.Discard, jsonlog.LevelOff)
+	responses.InjectLogger(logger)
+}
 
-// Helper function to get environment variable with fallback
+// Phone number generation helpers
+var (
+	phoneCounter int64 = 0
+)
+
+// TestCountry holds country dial code information for testing
+type TestCountry struct {
+	DialCode  string
+	Country   string
+	PhoneBase string // Base phone number format for the country
+	PhoneLen  int    // Expected length of phone number
+}
+
+// testCountries is a list of valid countries for phone number generation
+// Using realistic phone number formats that pass validation
+var testCountries = []TestCountry{
+	{"+1", "US", "202555", 10},    // US: 202-555-XXXX (reserved for testing)
+	{"+44", "UK", "207946", 10},   // UK: 020 7946 XXXX (reserved for testing)
+	{"+234", "NG", "8030000", 10}, // NG: 0803 000 XXXX
+	{"+91", "IN", "9876500", 10},  // IN: 98765 XXXXX
+	{"+61", "AU", "491570", 9},    // AU: 0491 570 XXX
+}
+
+// RandomPhoneNumber generates a unique, valid phone number for testing
+func RandomPhoneNumber() (phoneNumber, countryDialCode, fullPhoneNumber, country string) {
+	counter := atomic.AddInt64(&phoneCounter, 1)
+
+	// Rotate through country list based on counter
+	idx := counter % int64(len(testCountries))
+	selected := testCountries[idx]
+
+	// Generate a unique phone number by appending counter digits
+	remaining := selected.PhoneLen - len(selected.PhoneBase)
+	format := fmt.Sprintf("%%s%%0%dd", remaining)
+	phoneNumber = fmt.Sprintf(format, selected.PhoneBase, counter%int64(pow10(remaining)))
+
+	countryDialCode = selected.DialCode
+	fullPhoneNumber = countryDialCode + phoneNumber
+	country = selected.Country
+
+	return phoneNumber, countryDialCode, fullPhoneNumber, country
+}
+
+// pow10 returns 10^n
+func pow10(n int) int {
+	result := 1
+	for i := 0; i < n; i++ {
+		result *= 10
+	}
+	return result
+}
+
+// PhoneNumberData holds generated phone number data
+type PhoneNumberData struct {
+	PhoneNumber     string
+	CountryDialCode string
+	FullPhoneNumber string
+	Country         string
+}
+
+// GeneratePhoneNumber returns phone number data as a struct
+func GeneratePhoneNumber() PhoneNumberData {
+	phone, dialCode, fullPhone, country := RandomPhoneNumber()
+	return PhoneNumberData{
+		PhoneNumber:     phone,
+		CountryDialCode: dialCode,
+		FullPhoneNumber: fullPhone,
+		Country:         country,
+	}
+}
+
+// TestSuite provides a common test structure for all tests
+type TestSuite struct {
+	T              *testing.T
+	Controller     *gomock.Controller
+	MockStore      *mockdb.MockStore
+	App            *fiber.App
+	TokenMaker     tokenizer.Maker
+	RedisClient    *redisx.RedisClient
+	RabbitMQClient *rabbitmq.RabbitMQClient
+	Config         config.Config
+	Logger         *jsonlog.Logger
+	Ctx            context.Context
+	Cancel         context.CancelFunc
+}
+
+// getTestConfig returns a config for testing
+func getTestConfig() config.Config {
+	return config.Config{
+		// Redis config
+		RedisAddress:  getEnvOrDefault("TEST_REDIS_ADDRESS", "localhost:6379"),
+		RedisPassword: getEnvOrDefault("TEST_REDIS_PASSWORD", ""),
+		RedisUsername: getEnvOrDefault("TEST_REDIS_USERNAME", ""),
+		// RabbitMQ config
+		RabbitMQHost:     getEnvOrDefault("RABBITMQ_HOST", "localhost"),
+		RabbitMQPort:     getEnvIntOrDefault("RABBITMQ_PORT", 5672),
+		RabbitMQUser:     getEnvOrDefault("RABBITMQ_USERNAME", "guest"),
+		RabbitMQPassword: getEnvOrDefault("RABBITMQ_PASSWORD", "guest"),
+		// Token config
+		AccessTokenTTL:    time.Hour,
+		AccessTokenSecret: "12345678901234567890123456789012",
+	}
+}
+
 func getEnvOrDefault(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
@@ -39,268 +149,345 @@ func getEnvOrDefault(key, defaultValue string) string {
 	return defaultValue
 }
 
-func getTestDBSource() string {
-	// Get database configuration from environment variables
-	dbUser := os.Getenv("DB_USER")
-	if dbUser == "" {
-		dbUser = "deevoe" // fallback for local development
+func getEnvIntOrDefault(key string, defaultValue int) int {
+	if value := os.Getenv(key); value != "" {
+		var intVal int
+		fmt.Sscanf(value, "%d", &intVal)
+		if intVal > 0 {
+			return intVal
+		}
 	}
-
-	dbPassword := os.Getenv("DB_PASSWORD")
-	if dbPassword == "" {
-		dbPassword = "deevoe1234" // fallback for local development
-	}
-
-	dbHost := os.Getenv("DB_HOST")
-	if dbHost == "" {
-		dbHost = "localhost" // fallback for local development
-	}
-
-	dbPort := os.Getenv("DB_PORT")
-	if dbPort == "" {
-		dbPort = "5432" // fallback for local development
-	}
-
-	dbName := os.Getenv("DB_NAME")
-	if dbName == "" {
-		dbName = "witpeek" // fallback for local development
-	}
-
-	sslMode := os.Getenv("DB_SSL_MODE")
-	if sslMode == "" {
-		sslMode = "disable" // fallback for local development
-	}
-
-	return fmt.Sprintf("postgresql://%s:%s@%s:%s/%s?sslmode=%s",
-		dbUser, dbPassword, dbHost, dbPort, dbName, sslMode)
+	return defaultValue
 }
 
-func TestMain(m *testing.M) {
-	// Get database source from environment
-	testDBSource := getTestDBSource()
-
-	// Load test configuration
-	cfg := config.Config{
-		DBSource:           testDBSource,
-		AppPort:            getEnvOrDefault("APP_PORT", "4001"),
-		AccessTokenSecret:  getEnvOrDefault("ACCESS_TOKEN_SECRET", "test_secret_key_32_chars_long_12345"),
-		AccessTokenTTL:     time.Hour,
-		RefreshTokenTTL:    time.Hour * 24,
-		TwilioAccountSID:   getEnvOrDefault("TWILIO_ACCOUNT_SID", "test_sid"),
-		TwilioAuthToken:    getEnvOrDefault("TWILIO_AUTH_TOKEN", "test_token"),
-		TwilioPhoneNumber:  getEnvOrDefault("TWILIO_PHONE_NUMBER", "+1234567890"),
-		RedisAddress:       getEnvOrDefault("REDIS_ADDRESS", "localhost:6379"),
-		RedisPassword:      getEnvOrDefault("REDIS_PASSWORD", ""),
-		RedisUsername:      getEnvOrDefault("REDIS_USERNAME", ""),
-		GetStreamAPIKey:    getEnvOrDefault("GET_STREAM_API_KEY", "test_get_stream_key"),
-		GetStreamAPISecret: getEnvOrDefault("GET_STREAM_API_SECRET", "test_get_stream_secret"),
-	}
-
-	// Create database connection pool
-	connPool, err := pgxpool.New(context.Background(), testDBSource)
-	if err != nil {
-		log.Fatal("cannot connect to test db: ", err)
-	}
-	defer connPool.Close()
-
-	// Create test dependencies
-	app := fiber.New(fiber.Config{
-		ErrorHandler: func(c *fiber.Ctx, err error) error {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-				"error": err.Error(),
-			})
-		},
-	})
-
-	store := db.NewStore(connPool)
-	logger := jsonlog.New(os.Stdout, jsonlog.LevelInfo)
-
-	tokenMaker, err := tokenizer.NewJWTMaker(cfg.AccessTokenSecret)
-	if err != nil {
-		log.Fatal("cannot create token maker: ", err)
-	}
-
-	twilioClient := twiliosender.NewClient(cfg.TwilioAccountSID, cfg.TwilioAuthToken, cfg.TwilioPhoneNumber)
-
-	// Initialize Cloudinary properly for tests
-	cloudinaryClient, err := cloudinary.SetUpCloudinary(
-		getEnvOrDefault("CLOUDINARY_CLOUD_NAME", "test_cloud"),
-		getEnvOrDefault("CLOUDINARY_API_KEY", "test_api_key"),
-		getEnvOrDefault("CLOUDINARY_API_SECRET", "test_api_secret"),
-	)
-	if err != nil {
-		log.Fatal("cannot create cloudinary client: ", err)
-	}
-
-	// Initialize Redis client for tests using the same pattern as main application
-	redisClient, err := redisx.NewRedisClient(cfg)
-	if err != nil {
-		log.Printf("Warning: Redis connection failed, tests may fail if Redis operations are required: %v", err)
-		// Create a nil client to prevent crashes, but tests requiring Redis will fail
-		redisClient = nil
-	}
-
-	// Disable GetStream client for tests to avoid external API dependencies
-	// This allows tests to run without requiring valid GetStream API keys
-	getStreamClient := (*getstream.GetStreamClient)(nil)
-
-	// Create context and cancel function for test lifecycle
+// NewTestSuite creates a new test suite with fresh mocks
+func NewTestSuite(t *testing.T) *TestSuite {
+	ctrl := gomock.NewController(t)
+	mockStore := mockdb.NewMockStore(ctrl)
+	app := fiber.New()
+	cfg := getTestConfig()
 	ctx, cancel := context.WithCancel(context.Background())
 
-	testDeps = &deps.Dependencies{
-		App:             app,
-		Store:           store,
-		Config:          cfg,
-		Logger:          logger,
-		Wg:              sync.WaitGroup{}, // Initialize WaitGroup for goroutines
-		TokenMaker:      tokenMaker,
-		Twilio:          twilioClient,
-		Cloudinary:      cloudinaryClient,
-		RedisClient:     redisClient,
-		GetStreamClient: getStreamClient,
-		Ctx:             ctx,
-		Cancel:          cancel,
+	// Create a real JWT token maker with a test secret key
+	tokenMaker, err := tokenizer.NewJWTMaker(cfg.AccessTokenSecret)
+	require.NoError(t, err)
+
+	// Create logger
+	logger := jsonlog.New(os.Stdout, jsonlog.LevelInfo)
+
+	// Try to connect to Redis (optional - tests can run without it)
+	var redisClient *redisx.RedisClient
+	redisClient, _ = redisx.NewRedisClient(cfg)
+
+	// Try to connect to RabbitMQ (optional - tests can run without it)
+	var rabbitMQClient *rabbitmq.RabbitMQClient
+	rabbitMQClient, _ = rabbitmq.NewRabbitMQClient(cfg)
+
+	return &TestSuite{
+		T:              t,
+		Controller:     ctrl,
+		MockStore:      mockStore,
+		App:            app,
+		TokenMaker:     tokenMaker,
+		RedisClient:    redisClient,
+		RabbitMQClient: rabbitMQClient,
+		Config:         cfg,
+		Logger:         logger,
+		Ctx:            ctx,
+		Cancel:         cancel,
 	}
+}
 
-	// Set up routes
-	router.SetUpRoutes(testDeps)
-
-	// Run tests
-	code := m.Run()
-
-	// Cleanup: Cancel context and wait for goroutines to finish
-	if testDeps.Cancel != nil {
-		testDeps.Cancel()
+// Cleanup finishes the mock controller and closes connections
+func (ts *TestSuite) Cleanup() {
+	ts.Controller.Finish()
+	ts.Cancel()
+	if ts.RedisClient != nil {
+		ts.RedisClient.Close()
 	}
-
-	// Give goroutines some time to finish gracefully
-	done := make(chan struct{})
-	go func() {
-		testDeps.Wg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		// All goroutines finished
-	case <-time.After(2 * time.Second):
-		// Timeout waiting for goroutines
-		log.Println("Warning: Some goroutines may not have finished properly")
+	if ts.RabbitMQClient != nil {
+		ts.RabbitMQClient.Close()
 	}
-
-	os.Exit(code)
 }
 
-// ensure uniqueness across test runs
-
-// supported countries for test rotation
-var testCountries = []struct {
-	DialCode string
-	Country  string
-}{
-	{"+1", "US"},
-	{"+44", "UK"},
-	{"+234", "NG"},
-	{"+91", "IN"},
-	{"+61", "AU"},
+// GetDeps returns a Dependencies struct for handlers
+func (ts *TestSuite) GetDeps() *deps.Dependencies {
+	return &deps.Dependencies{
+		Store:          ts.MockStore,
+		TokenMaker:     ts.TokenMaker,
+		Logger:         ts.Logger,
+		Config:         ts.Config,
+		RedisClient:    ts.RedisClient,
+		RabbitMQClient: ts.RabbitMQClient,
+		Ctx:            ts.Ctx,
+		Wg:             sync.WaitGroup{},
+	}
 }
 
-// Helper function to create test user
-func createTestUser(t *testing.T) db.User {
-	t.Helper()
-
-	userId, err := helpers.GenerateULID()
-	require.NoError(t, err)
-
-	// increment global counter for uniqueness
-	counter := atomic.AddInt64(&userCounter, 1)
-
-	// rotate through country list based on counter
-	idx := counter % int64(len(testCountries))
-	selected := testCountries[idx]
-
-	// force counter into 9 digits max
-	sevenDigits := counter % 1_000_000_000
-
-	// phone number is always unique due to counter+seeded start
-	phoneNumber := fmt.Sprintf("9%09d", sevenDigits) // always 10 digits total
-	fmt.Println("COUNTER:", counter)
-	fmt.Println("SEVEN DIGITS:", sevenDigits)
-	fmt.Println("PHONE:", phoneNumber, "LEN:", len(phoneNumber))
-	fmt.Println("DIAL CODE:", selected.DialCode, "LEN:", len(selected.DialCode))
-
-	user, err := testDeps.Store.CreateUserPartial(context.Background(), db.CreateUserPartialParams{
-		ID:              userId.String(),
-		PhoneNumber:     phoneNumber, // ALWAYS 10 digits, safe for varchar(15)
-		CountryDialCode: selected.DialCode,
-		Country:         selected.Country,
-	})
-	require.NoError(t, err)
-
-	return user
-}
-
-// Helper function to create verified test user
-func createVerifiedTestUser(t *testing.T) db.VerifyUserByPhoneNumberRow {
-	user := createTestUser(t)
-	verifiedUser, err := testDeps.Store.VerifyUserByPhoneNumber(context.Background(), user.FullPhoneNumber)
-	require.NoError(t, err)
-	return verifiedUser
-}
-
-// Helper function to create test token
-func createTestToken(t *testing.T, userID string, duration time.Duration) string {
-	token, _, err := testDeps.TokenMaker.CreateToken(userID, duration)
-	require.NoError(t, err)
+// CreateToken creates a valid JWT token for testing
+func (ts *TestSuite) CreateToken(userID string) string {
+	token, _, err := ts.TokenMaker.CreateToken(userID, time.Hour)
+	require.NoError(ts.T, err)
 	return token
 }
 
-// Helper function to make HTTP request with token
-func makeAuthenticatedRequest(t *testing.T, method, path string, body interface{}, userID string) (*http.Response, []byte) {
-	token := createTestToken(t, userID, time.Hour)
-	return makeRequestWithAuth(t, method, path, body, token)
+// TestResponse wraps http.Response with additional helpers
+type TestResponse struct {
+	*http.Response
+	Code int // Alias for StatusCode for backward compatibility
+	Body *bytes.Buffer
 }
 
-// Helper function to make HTTP request with auth token
-func makeRequestWithAuth(t *testing.T, method, path string, body interface{}, token string) (*http.Response, []byte) {
-	var jsonBody []byte
-	var err error
+// MakeRequest makes an HTTP request to the test app and returns *TestResponse
+func (ts *TestSuite) MakeRequest(method, url string, body interface{}) *TestResponse {
+	var bodyReader io.Reader
 	if body != nil {
-		jsonBody, err = json.Marshal(body)
-		require.NoError(t, err)
+		jsonBody, err := json.Marshal(body)
+		require.NoError(ts.T, err)
+		bodyReader = bytes.NewReader(jsonBody)
 	}
 
-	req, err := http.NewRequest(method, path, nil)
-	if jsonBody != nil {
-		req, err = http.NewRequest(method, path, nil)
-		req.Header.Set("Content-Type", "application/json")
+	req := httptest.NewRequest(method, url, bodyReader)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := ts.App.Test(req)
+	require.NoError(ts.T, err)
+
+	// Read body for potential inspection
+	respBody, err := io.ReadAll(resp.Body)
+	require.NoError(ts.T, err)
+	resp.Body.Close()
+
+	return &TestResponse{
+		Response: resp,
+		Code:     resp.StatusCode,
+		Body:     bytes.NewBuffer(respBody),
 	}
-	require.NoError(t, err)
-
-	if token != "" {
-		req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
-	}
-
-	resp, err := testDeps.App.Test(req, -1)
-	require.NoError(t, err)
-
-	responseBody := make([]byte, resp.ContentLength)
-	_, err = resp.Body.Read(responseBody)
-	if err != nil && err.Error() != "EOF" {
-		require.NoError(t, err)
-	}
-
-	return resp, responseBody
 }
 
-// Helper function to make HTTP request without auth
-func makeRequest(t *testing.T, method, path string, body interface{}) (*http.Response, []byte) {
-	return makeRequestWithAuth(t, method, path, body, "")
+// MakeAuthenticatedRequest makes an HTTP request with Authorization header
+func (ts *TestSuite) MakeAuthenticatedRequest(method, url string, body interface{}, token string) *TestResponse {
+	var bodyReader io.Reader
+	if body != nil {
+		jsonBody, err := json.Marshal(body)
+		require.NoError(ts.T, err)
+		bodyReader = bytes.NewReader(jsonBody)
+	}
+
+	req := httptest.NewRequest(method, url, bodyReader)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := ts.App.Test(req)
+	require.NoError(ts.T, err)
+
+	// Read body for potential inspection
+	respBody, err := io.ReadAll(resp.Body)
+	require.NoError(ts.T, err)
+	resp.Body.Close()
+
+	return &TestResponse{
+		Response: resp,
+		Code:     resp.StatusCode,
+		Body:     bytes.NewBuffer(respBody),
+	}
 }
 
-// Helper function to clean up test data
-func cleanupTestData(t *testing.T) {
-	// Note: Since we can't access the underlying db connection directly from the Store interface,
-	// we'll use a more targeted cleanup approach or skip this for now
-	// Typically you'd clean up specific test data after each test rather than all data
+// AuthMiddlewareForTest creates a test auth middleware that injects the payload
+func (ts *TestSuite) AuthMiddlewareForTest() fiber.Handler {
+	return middleware.AuthMiddleware(ts.TokenMaker)
+}
+
+// RequireRedis skips the test if Redis is not available
+func (ts *TestSuite) RequireRedis() {
+	if ts.RedisClient == nil {
+		ts.T.Skip("Redis not available, skipping test")
+	}
+}
+
+// RequireRabbitMQ skips the test if RabbitMQ is not available
+func (ts *TestSuite) RequireRabbitMQ() {
+	if ts.RabbitMQClient == nil {
+		ts.T.Skip("RabbitMQ not available, skipping test")
+	}
+}
+
+// RequireInfrastructure skips the test if Redis or RabbitMQ is not available
+func (ts *TestSuite) RequireInfrastructure() {
+	ts.RequireRedis()
+	ts.RequireRabbitMQ()
+}
+
+// newTestLogger creates a logger for tests (for backward compatibility with old tests)
+func newTestLogger() *jsonlog.Logger {
+	return jsonlog.New(io.Discard, jsonlog.LevelOff)
+}
+
+// RandomULID generates a random ULID string for testing
+func RandomULID() string {
+	id, _ := helpers.GenerateULID()
+	return id.String()
+}
+
+// RandomUser creates a random user for testing
+func RandomUser() db.User {
+	id := RandomULID()
+	phone := GeneratePhoneNumber()
+	return db.User{
+		ID:                    id,
+		PhoneNumber:           phone.PhoneNumber,
+		CountryDialCode:       phone.CountryDialCode,
+		Country:               phone.Country,
+		FullPhoneNumber:       phone.FullPhoneNumber,
+		IsPhoneNumberVerified: false,
+		IsSuspended:           false,
+		LocationEnabled:       false,
+		CreatedAt:             time.Now(),
+		UpdatedAt:             time.Now(),
+	}
+}
+
+// RandomVerifiedUser creates a random verified user for testing
+func RandomVerifiedUser() db.User {
+	user := RandomUser()
+	user.IsPhoneNumberVerified = true
+	user.Name = pgtype.Text{String: "Test User", Valid: true}
+	user.Email = pgtype.Text{String: "test@example.com", Valid: true}
+	user.Username = pgtype.Text{String: "testuser", Valid: true}
+	user.FirstName = pgtype.Text{String: "Test", Valid: true}
+	user.LastName = pgtype.Text{String: "User", Valid: true}
+	return user
+}
+
+// RandomPost creates a random post for testing
+func RandomPost() db.Post {
+	id := RandomULID()
+	authorId := RandomULID()
+	return db.Post{
+		ID:            id,
+		AuthorID:      authorId,
+		Content:       pgtype.Text{String: "Test post content", Valid: true},
+		PostType:      db.PostLocationTypeLocal,
+		LocationCode:  "US-NY",
+		LikesCount:    0,
+		CommentsCount: 0,
+		ViewsCount:    0,
+		IsPinned:      false,
+		IsEdited:      false,
+		CreatedAt:     time.Now(),
+	}
+}
+
+// RandomComment creates a random comment for testing
+func RandomComment() db.Comment {
+	id := RandomULID()
+	postId := RandomULID()
+	authorId := RandomULID()
+	return db.Comment{
+		ID:         id,
+		PostID:     postId,
+		AuthorID:   authorId,
+		Content:    "Test comment content",
+		LikesCount: 0,
+		IsEdited:   false,
+		CreatedAt:  time.Now(),
+	}
+}
+
+// RandomChat creates a random chat for testing
+func RandomChat() db.Chat {
+	id := RandomULID()
+	return db.Chat{
+		ID:        id,
+		Type:      "personal",
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+}
+
+// RandomMessage creates a random chat message for testing
+func RandomMessage() db.Message {
+	id := RandomULID()
+	chatId := RandomULID()
+	senderId := RandomULID()
+	return db.Message{
+		ID:          id,
+		ChatID:      chatId,
+		SenderID:    senderId,
+		Content:     pgtype.Text{String: "Test message", Valid: true},
+		MessageType: db.MTypeText,
+		IsEdited:    false,
+		CreatedAt:   time.Now(),
+		UpdatedAt:   time.Now(),
+	}
+}
+
+// RandomNotification creates a random notification for testing
+func RandomNotification() db.Notification {
+	id := RandomULID()
+	userId := RandomULID()
+	return db.Notification{
+		ID:               id,
+		UserID:           userId,
+		Title:            "Test Notification",
+		Body:             "Test notification body",
+		NotificationType: db.NotificationTypeSystem,
+		IsRead:           false,
+		CreatedAt:        time.Now(),
+	}
+}
+
+// RandomLiveStream creates a random livestream for testing
+func RandomLiveStream() db.LiveStream {
+	id := RandomULID()
+	hostId := RandomULID()
+	return db.LiveStream{
+		ID:              id,
+		HostID:          hostId,
+		StreamID:        RandomULID(),
+		RoomID:          RandomULID(),
+		Status:          db.LiveStreamStatusLive,
+		LocationCode:    "US-NY",
+		ViewerCount:     0,
+		PeakViewerCount: 0,
+		TotalViews:      0,
+		CommentCount:    0,
+		IsPublic:        true,
+		CreatedAt:       time.Now(),
+		UpdatedAt:       time.Now(),
+	}
+}
+
+// RandomFollow creates a random follow relationship
+func RandomFollow() db.Follow {
+	id := RandomULID()
+	followerId := RandomULID()
+	followedId := RandomULID()
+	return db.Follow{
+		ID:         id,
+		FollowerID: followerId,
+		FollowedID: followedId,
+		CreatedAt:  time.Now(),
+	}
+}
+
+// StringPtr helper for creating string pointers
+func StringPtr(s string) *string {
+	return &s
+}
+
+// Int32Ptr helper for creating int32 pointers
+func Int32Ptr(i int32) *int32 {
+	return &i
+}
+
+// BoolPtr helper for creating bool pointers
+func BoolPtr(b bool) *bool {
+	return &b
+}
+
+// ParseULID parses a ULID string, returning ulid.ULID
+func ParseULID(s string) ulid.ULID {
+	id, _ := ulid.Parse(s)
+	return id
 }

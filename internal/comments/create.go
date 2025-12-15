@@ -2,6 +2,7 @@ package comments
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
+	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
@@ -47,17 +49,14 @@ func (h *CommentHandler) CreateCommentHandler(ctx *fiber.Ctx) error {
 	timestamp := time.Now().Unix()
 
 	commentHashKey := redisx.CommentKey(commentID.String())
-
 	createPostCommentKey := redisx.CreatePostCommentKey(req.PostID, commentID.String())
 	metricsKey := redisx.CommentsMetricKey(commentID.String())
-	streamKey := redisx.StreamNameComments
 
 	result, err := redisx.CommentPostScript.Run(ctx.Context(), h.Deps.RedisClient.Client,
 		[]string{
 			commentHashKey,
 			createPostCommentKey,
 			metricsKey,
-			streamKey,
 		}, commentID.String(), userID, req.PostID, req.Content, timestamp).Result()
 
 	if err != nil {
@@ -73,6 +72,28 @@ func (h *CommentHandler) CreateCommentHandler(ctx *fiber.Ctx) error {
 	success := result.(int64) == 1
 	if !success {
 		return responses.ServerError(ctx, fmt.Errorf("failed to create comment"))
+	}
+
+	// Publish comment event to RabbitMQ for async processing
+	if h.Deps.RabbitMQClient != nil {
+		event := map[string]any{
+			"type":      "comment_create",
+			"postID":    req.PostID,
+			"userID":    userID,
+			"commentID": commentID.String(),
+			"content":   req.Content,
+			"ts":        timestamp,
+		}
+		eventJSON, _ := json.Marshal(event)
+		if err := h.Deps.RabbitMQClient.PublishRaw(ctx.Context(), rabbitmq.QueueNameComments, map[string]interface{}{
+			"type":    "comment_create",
+			"payload": string(eventJSON),
+		}); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"action":     "publish_comment_event",
+				"comment_id": commentID.String(),
+			})
+		}
 	}
 
 	// Enqueue comment notification for post author

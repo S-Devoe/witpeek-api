@@ -5,9 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/redis/go-redis/v9"
 	"github.com/witpeek/helpers"
-	redisx "github.com/witpeek/infra/redis"
+	"github.com/witpeek/infra/rabbitmq"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
 )
@@ -19,10 +18,10 @@ const (
 	NotificationTypeLiveStream = "livestream"
 )
 
-// NotificationEnqueuer handles enqueuing notification jobs to Redis streams
+// NotificationEnqueuer handles enqueuing notification jobs to RabbitMQ
 type NotificationEnqueuer struct {
-	deps        *deps.Dependencies
-	redisClient *redis.Client
+	deps           *deps.Dependencies
+	rabbitMQClient *rabbitmq.RabbitMQClient
 }
 
 // NotificationJob represents a notification job
@@ -34,8 +33,8 @@ type NotificationJob struct {
 // NewNotificationEnqueuer creates a new notification enqueuer
 func NewNotificationEnqueuer(deps *deps.Dependencies) *NotificationEnqueuer {
 	return &NotificationEnqueuer{
-		deps:        deps,
-		redisClient: deps.RedisClient.Client,
+		deps:           deps,
+		rabbitMQClient: deps.RabbitMQClient,
 	}
 }
 
@@ -121,8 +120,11 @@ func (ne *NotificationEnqueuer) EnqueueSingleUserNotification(ctx context.Contex
 	return ne.enqueueJob(ctx, job)
 }
 
-// enqueueJob enqueues a job to the notification stream
+// enqueueJob enqueues a job to RabbitMQ
 func (ne *NotificationEnqueuer) enqueueJob(ctx context.Context, job *NotificationJob) error {
+	if ne.rabbitMQClient == nil {
+		return fmt.Errorf("RabbitMQ client is not initialized")
+	}
 
 	jobID, err := helpers.GenerateULID()
 	if err != nil {
@@ -137,7 +139,6 @@ func (ne *NotificationEnqueuer) enqueueJob(ctx context.Context, job *Notificatio
 	fields := map[string]any{
 		"id":   jobID.String(),
 		"type": job.Type,
-		// "payload": string(payloadJSON),
 	}
 
 	var payloadMap map[string]any
@@ -149,21 +150,16 @@ func (ne *NotificationEnqueuer) enqueueJob(ctx context.Context, job *Notificatio
 		fields[k] = v
 	}
 
-	// Add to Redis stream
-	streamName := redisx.StreamNameNotifications
-	_, err = ne.redisClient.XAdd(ctx, &redis.XAddArgs{
-		Stream: streamName,
-		Values: fields,
-	}).Result()
-
+	// Publish to RabbitMQ
+	err = ne.rabbitMQClient.PublishRaw(ctx, rabbitmq.QueueNameNotifications, fields)
 	if err != nil {
-		return fmt.Errorf("failed to add job to stream %s: %w", streamName, err)
+		return fmt.Errorf("failed to publish to RabbitMQ: %w", err)
 	}
 
-	ne.deps.Logger.PrintInfo("Notification job enqueued", map[string]string{
-		"job_id":      jobID.String(),
-		"job_type":    job.Type,
-		"stream_name": streamName,
+	ne.deps.Logger.PrintInfo("Notification job enqueued to RabbitMQ", map[string]string{
+		"job_id":   jobID.String(),
+		"job_type": job.Type,
+		"queue":    rabbitmq.QueueNameNotifications,
 	})
 
 	return nil

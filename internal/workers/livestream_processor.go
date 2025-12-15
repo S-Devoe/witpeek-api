@@ -3,8 +3,8 @@ package workers
 import (
 	"context"
 	"fmt"
-	"strconv"
 
+	"github.com/witpeek/helpers"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/fcm"
 )
@@ -37,20 +37,12 @@ func (p *NotificationProcessor) processLivestreamNotification(ctx context.Contex
 		return fmt.Errorf("invalid title in job payload")
 	}
 
-	latitudeStr, ok := job.Payload["latitude"].(string)
-	if !ok {
-		return fmt.Errorf("invalid latitude in post notification job payload (not string)")
-	}
-	latitude, err := strconv.ParseFloat(latitudeStr, 64)
+	latitude, err := helpers.GetFloatValue(job.Payload, "latitude")
 	if err != nil {
 		return fmt.Errorf("invalid latitude value: %w", err)
 	}
 
-	longitudeStr, ok := job.Payload["longitude"].(string)
-	if !ok {
-		return fmt.Errorf("invalid longitude in post notification job payload (not string)")
-	}
-	longitude, err := strconv.ParseFloat(longitudeStr, 64)
+	longitude, err := helpers.GetFloatValue(job.Payload, "longitude")
 	if err != nil {
 		return fmt.Errorf("invalid longitude value: %w", err)
 	}

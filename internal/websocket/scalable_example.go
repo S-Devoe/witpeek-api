@@ -7,6 +7,7 @@ import (
 
 	"github.com/oklog/ulid"
 	"github.com/redis/go-redis/v9"
+	"github.com/witpeek/infra/rabbitmq"
 )
 
 // ScalableWSServerExample shows how to integrate the scalable components
@@ -17,7 +18,7 @@ type ScalableWSServerExample struct {
 }
 
 // NewScalableWSServer creates a new scalable WebSocket server instance
-func NewScalableWSServer(redisClient *redis.Client) *ScalableWSServerExample {
+func NewScalableWSServer(redisClient *redis.Client, rabbitMQClient *rabbitmq.RabbitMQClient) *ScalableWSServerExample {
 	// Generate unique node ID (could use hostname + random suffix)
 	nodeID := "ws-node-" + generateShortID()
 
@@ -28,8 +29,8 @@ func NewScalableWSServer(redisClient *redis.Client) *ScalableWSServerExample {
 	// Create scalable hub
 	hub := NewScalableHub(shardCount, workerCount, redisClient, nodeID)
 
-	// Create distributed manager
-	distributedManager := NewDistributedWSManager(nodeID, redisClient, hub)
+	// Create distributed manager with RabbitMQ
+	distributedManager := NewDistributedWSManager(nodeID, redisClient, rabbitMQClient, hub)
 
 	return &ScalableWSServerExample{
 		hub:                hub,

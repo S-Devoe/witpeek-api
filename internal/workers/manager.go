@@ -2,15 +2,15 @@ package workers
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
 	"log"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/redis/go-redis/v9"
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/witpeek/helpers"
+	"github.com/witpeek/infra/rabbitmq"
 	"github.com/witpeek/internal/deps"
 )
 
@@ -18,10 +18,12 @@ import (
 type WorkerManager struct {
 	deps       *deps.Dependencies
 	config     *Config
-	pool       *WorkerPool
 	processors map[JobType]JobProcessor
+	workers    []*DirectRabbitMQWorker
 	mu         sync.RWMutex
 	isRunning  bool
+	ctx        context.Context
+	cancel     context.CancelFunc
 }
 
 func NewWorkerManager(deps *deps.Dependencies, config *Config) *WorkerManager {
@@ -33,6 +35,7 @@ func NewWorkerManager(deps *deps.Dependencies, config *Config) *WorkerManager {
 		deps:       deps,
 		config:     config,
 		processors: make(map[JobType]JobProcessor),
+		workers:    make([]*DirectRabbitMQWorker, 0),
 	}
 
 	// Register default processors
@@ -52,7 +55,7 @@ func (wm *WorkerManager) RegisterProcessor(processor JobProcessor) {
 	wm.processors[processor.JobType()] = processor
 }
 
-// Start starts the worker pool
+// Start starts the worker pool - each worker consumes directly from RabbitMQ
 func (wm *WorkerManager) Start(ctx context.Context) error {
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
@@ -61,29 +64,24 @@ func (wm *WorkerManager) Start(ctx context.Context) error {
 		return fmt.Errorf("worker manager is already running")
 	}
 
-	// Create worker pool
-	wm.pool = &WorkerPool{
-		workers:     make([]Worker, 0, wm.config.WorkerCount),
-		processors:  wm.processors,
-		jobQueue:    make(chan *Job, wm.config.QueueSize),
-		quit:        make(chan bool),
-		workerCount: wm.config.WorkerCount,
+	if wm.deps.RabbitMQClient == nil {
+		return fmt.Errorf("RabbitMQ client is required but not initialized")
 	}
 
-	// Start Redis stream consumer
-	streamWorker := NewRedisStreamWorker(wm.deps, wm.config, wm.pool.jobQueue)
-	wm.pool.workers = append(wm.pool.workers, streamWorker)
+	wm.ctx, wm.cancel = context.WithCancel(ctx)
 
-	// Start job workers
+	// Create workers that consume directly from RabbitMQ
 	for i := 0; i < wm.config.WorkerCount; i++ {
-		worker := NewJobWorker(fmt.Sprintf("worker-%d", i), wm.pool.jobQueue, wm.processors)
-		wm.pool.workers = append(wm.pool.workers, worker)
-	}
+		worker := NewDirectRabbitMQWorker(
+			fmt.Sprintf("worker-%d", i),
+			wm.deps,
+			wm.config,
+			wm.processors,
+		)
+		wm.workers = append(wm.workers, worker)
 
-	// Start all workers
-	for _, worker := range wm.pool.workers {
-		go func(w Worker) {
-			if err := w.Start(ctx); err != nil {
+		go func(w *DirectRabbitMQWorker) {
+			if err := w.Start(wm.ctx); err != nil {
 				wm.deps.Logger.PrintError(err, map[string]string{
 					"worker_id": w.ID(),
 					"action":    "start_worker",
@@ -95,13 +93,13 @@ func (wm *WorkerManager) Start(ctx context.Context) error {
 	wm.isRunning = true
 	wm.deps.Logger.PrintInfo("Worker manager started", map[string]string{
 		"worker_count": fmt.Sprintf("%d", wm.config.WorkerCount),
-		"queue_size":   fmt.Sprintf("%d", wm.config.QueueSize),
+		"queue":        wm.config.RabbitMQQueueName,
 	})
 
 	return nil
 }
 
-// Stop stops the worker pool
+// Stop stops all workers
 func (wm *WorkerManager) Stop() error {
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
@@ -110,11 +108,13 @@ func (wm *WorkerManager) Stop() error {
 		return nil
 	}
 
-	// Signal workers to stop
-	close(wm.pool.quit)
+	// Cancel context to signal all workers to stop
+	if wm.cancel != nil {
+		wm.cancel()
+	}
 
 	// Stop all workers
-	for _, worker := range wm.pool.workers {
+	for _, worker := range wm.workers {
 		if err := worker.Stop(); err != nil {
 			wm.deps.Logger.PrintError(err, map[string]string{
 				"worker_id": worker.ID(),
@@ -123,502 +123,244 @@ func (wm *WorkerManager) Stop() error {
 		}
 	}
 
-	// Close job queue
-	close(wm.pool.jobQueue)
-
 	wm.isRunning = false
 	wm.deps.Logger.PrintInfo("Worker manager stopped", nil)
 
 	return nil
 }
 
+// EnqueueJob publishes a job directly to RabbitMQ
 func (wm *WorkerManager) EnqueueJob(jobType JobType, payload map[string]interface{}) error {
-	ulid, _ := helpers.GenerateULID()
-	job := &Job{
-		ID:         ulid.String(),
-		Type:       jobType,
-		Payload:    payload,
-		Retries:    0,
-		MaxRetries: wm.config.MaxRetries,
-		CreatedAt:  time.Now(),
-		ProcessAt:  time.Now(),
+	if wm.deps.RabbitMQClient == nil {
+		return fmt.Errorf("RabbitMQ client not available")
 	}
 
-	select {
-	case wm.pool.jobQueue <- job:
-		return nil
-	default:
-		return fmt.Errorf("job queue full, sent to retry stream")
-	}
+	payload["type"] = string(jobType)
 
+	return wm.deps.RabbitMQClient.PublishRaw(context.Background(), wm.config.RabbitMQQueueName, payload)
 }
 
-// RedisStreamWorker consumes Redis streams and converts to jobs
-type RedisStreamWorker struct {
-	id       string
-	deps     *deps.Dependencies
-	config   *Config
-	jobQueue chan<- *Job
-	quit     chan bool
+// DirectRabbitMQWorker consumes directly from RabbitMQ and processes jobs
+type DirectRabbitMQWorker struct {
+	id         string
+	deps       *deps.Dependencies
+	config     *Config
+	processors map[JobType]JobProcessor
+	channel    *amqp.Channel
+	quit       chan struct{}
+	mu         sync.Mutex
 }
 
-// NewRedisStreamWorker creates a new Redis stream worker
-func NewRedisStreamWorker(deps *deps.Dependencies, config *Config, jobQueue chan<- *Job) *RedisStreamWorker {
-	return &RedisStreamWorker{
-		id:       "redis-stream-worker",
-		deps:     deps,
-		config:   config,
-		jobQueue: jobQueue,
-		quit:     make(chan bool),
+func NewDirectRabbitMQWorker(id string, deps *deps.Dependencies, config *Config, processors map[JobType]JobProcessor) *DirectRabbitMQWorker {
+	return &DirectRabbitMQWorker{
+		id:         id,
+		deps:       deps,
+		config:     config,
+		processors: processors,
+		quit:       make(chan struct{}),
 	}
 }
 
-// ID returns the worker ID
-func (w *RedisStreamWorker) ID() string {
+func (w *DirectRabbitMQWorker) ID() string {
 	return w.id
 }
 
-func (w *RedisStreamWorker) Start(ctx context.Context) error {
-	client := w.deps.RedisClient.Client
-
-	// --- Create consumer group if needed ---
-	_, err := client.XGroupCreateMkStream(ctx,
-		w.config.RedisStreamName,
-		w.config.ConsumerGroup,
-		"0").Result()
-
-	if err != nil && !strings.Contains(err.Error(), "BUSYGROUP") {
-		w.deps.Logger.PrintError(err, map[string]string{
-			"action": "create_consumer_group",
-			"stream": w.config.RedisStreamName,
-			"group":  w.config.ConsumerGroup,
-		})
+func (w *DirectRabbitMQWorker) Start(ctx context.Context) error {
+	// Create a dedicated channel for this worker
+	conn := w.deps.RabbitMQClient.GetConnection()
+	if conn == nil {
+		return fmt.Errorf("RabbitMQ connection not available")
 	}
 
-	w.deps.Logger.PrintInfo("Redis stream worker started", map[string]string{
-		"stream":   w.config.RedisStreamName,
-		"group":    w.config.ConsumerGroup,
-		"consumer": w.config.ConsumerName,
+	var err error
+	w.channel, err = conn.Channel()
+	if err != nil {
+		return fmt.Errorf("failed to create channel: %w", err)
+	}
+
+	// Set QoS - prefetch 1 message at a time per worker
+	if err := w.channel.Qos(1, 0, false); err != nil {
+		return fmt.Errorf("failed to set QoS: %w", err)
+	}
+
+	consumerTag := fmt.Sprintf("%s-%s-%d", w.config.RabbitMQQueueName, w.id, time.Now().UnixNano())
+
+	msgs, err := w.channel.Consume(
+		w.config.RabbitMQQueueName,
+		consumerTag,
+		false, // auto-ack = false (manual ack)
+		false, // exclusive
+		false, // no-local
+		false, // no-wait
+		nil,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to start consuming: %w", err)
+	}
+
+	w.deps.Logger.PrintInfo("Worker started consuming", map[string]string{
+		"worker_id": w.id,
+		"queue":     w.config.RabbitMQQueueName,
+		"consumer":  consumerTag,
 	})
-
-	// --- Recover pending messages first ---
-	if err := w.recoverPending(ctx); err != nil {
-		w.deps.Logger.PrintError(err, map[string]string{
-			"action": "recover_pending",
-		})
-	}
-
-	// --- Create retry consumer group if needed ---
-	retryStream := fmt.Sprintf("%s:retry", w.config.RedisStreamName)
-	_, err = client.XGroupCreateMkStream(ctx, retryStream, w.config.ConsumerGroup, "0").Result()
-	if err != nil && !strings.Contains(err.Error(), "BUSYGROUP") {
-		w.deps.Logger.PrintError(err, map[string]string{
-			"action": "create_retry_consumer_group",
-			"stream": retryStream,
-			"group":  w.config.ConsumerGroup,
-		})
-	}
-
-	// --- Start retry stream processor in its own goroutine ---
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-				if err := w.processRetryStream(ctx); err != nil {
-					w.deps.Logger.PrintError(err, map[string]string{
-						"action": "process_retry_stream",
-					})
-					time.Sleep(time.Second)
-				}
-			}
-		}
-	}()
 
 	for {
 		select {
-		case <-w.quit:
-			w.deps.Logger.PrintInfo("Worker shutting down", nil)
-			return nil
 		case <-ctx.Done():
 			return ctx.Err()
-		default:
-			streams, err := client.XReadGroup(ctx, &redis.XReadGroupArgs{
-				Group:    w.config.ConsumerGroup,
-				Consumer: w.config.ConsumerName,
-				Streams:  []string{w.config.RedisStreamName, ">"},
-				Block:    5 * time.Second,
-				Count:    50,
-			}).Result()
-
-			if err != nil {
-				if errors.Is(err, redis.Nil) {
-					continue
-				}
-				w.deps.Logger.PrintError(err, map[string]string{"action": "read_stream"})
-				time.Sleep(time.Second)
-				continue
-			}
-
-			if len(streams) == 0 || len(streams[0].Messages) == 0 {
-				continue
-			}
-
-			messages := streams[0].Messages
-
-			// --- Group batchable messages (e.g. likes/unlikes) ---
-			batchable := w.groupBatchableMessages(messages)
-
-			if len(batchable) > 1 {
-				if err := w.processBatchMessages(ctx, batchable); err != nil {
-					w.deps.Logger.PrintError(err, map[string]string{
-						"action": "process_batch_messages",
-						"count":  fmt.Sprintf("%d", len(batchable)),
-					})
-				} else {
-					for _, msg := range batchable {
-						client.XAck(ctx, w.config.RedisStreamName, w.config.ConsumerGroup, msg.ID)
-					}
-				}
-			}
-
-			// --- Process remaining single messages ---
-			for _, msg := range messages {
-				if containsMessage(batchable, msg.ID) {
-					continue
-				}
-				if err := w.processStreamMessage(ctx, msg); err != nil {
-					w.deps.Logger.PrintError(err, map[string]string{
-						"action":     "process_stream_message",
-						"message_id": msg.ID,
-					})
-					// Dead letter
-					_ = client.XAdd(ctx, &redis.XAddArgs{
-						Stream: fmt.Sprintf("%s:dead", w.config.RedisStreamName),
-						Values: map[string]interface{}{
-							"orig_id": msg.ID,
-							"error":   err.Error(),
-						},
-					})
-					continue
-				}
-				client.XAck(ctx, w.config.RedisStreamName, w.config.ConsumerGroup, msg.ID)
-			}
-		}
-	}
-}
-
-// --- Recover old pending messages ---
-func (w *RedisStreamWorker) recoverPending(ctx context.Context) error {
-	client := w.deps.RedisClient.Client
-
-	pending, err := client.XPendingExt(ctx, &redis.XPendingExtArgs{
-		Stream: w.config.RedisStreamName,
-		Group:  w.config.ConsumerGroup,
-		Start:  "-",
-		End:    "+",
-		Count:  50,
-	}).Result()
-
-	if err != nil && !errors.Is(err, redis.Nil) {
-		return fmt.Errorf("failed to query pending messages: %w", err)
-	}
-
-	for _, p := range pending {
-		// Claim messages idle for more than 60s
-		if p.Idle < 60*time.Second {
-			continue
-		}
-		claimed, err := client.XClaim(ctx, &redis.XClaimArgs{
-			Stream:   w.config.RedisStreamName,
-			Group:    w.config.ConsumerGroup,
-			Consumer: w.config.ConsumerName,
-			MinIdle:  60 * time.Second,
-			Messages: []string{p.ID},
-		}).Result()
-		if err != nil {
-			w.deps.Logger.PrintError(err, map[string]string{
-				"action":     "xclaim_pending",
-				"message_id": p.ID,
-			})
-			continue
-		}
-		for _, msg := range claimed {
-			if err := w.processStreamMessage(ctx, msg); err != nil {
-				w.deps.Logger.PrintError(err, map[string]string{
-					"action":     "process_claimed_message",
-					"message_id": msg.ID,
+		case <-w.quit:
+			return nil
+		case msg, ok := <-msgs:
+			if !ok {
+				// Channel closed, try to reconnect
+				w.deps.Logger.PrintInfo("Channel closed, attempting to reconnect", map[string]string{
+					"worker_id": w.id,
 				})
-				continue
+				time.Sleep(time.Second * 2)
+				return w.Start(ctx) // Recursive restart
 			}
-			client.XAck(ctx, w.config.RedisStreamName, w.config.ConsumerGroup, msg.ID)
+
+			if err := w.processMessage(ctx, msg); err != nil {
+				w.handleFailure(ctx, msg, err)
+			} else {
+				msg.Ack(false)
+			}
 		}
 	}
-
-	return nil
 }
 
-func containsMessage(messages []redis.XMessage, id string) bool {
-	for _, m := range messages {
-		if m.ID == id {
-			return true
-		}
+func (w *DirectRabbitMQWorker) processMessage(ctx context.Context, msg amqp.Delivery) error {
+	var payload map[string]interface{}
+	if err := json.Unmarshal(msg.Body, &payload); err != nil {
+		return fmt.Errorf("failed to unmarshal message: %w", err)
 	}
-	return false
-}
 
-// Stop stops the worker
-func (w *RedisStreamWorker) Stop() error {
-	close(w.quit)
-	return nil
-}
-
-// processStreamMessage converts Redis stream message to job
-func (w *RedisStreamWorker) processStreamMessage(ctx context.Context, message redis.XMessage) error {
-	eventType, ok := message.Values["type"].(string)
+	eventType, ok := payload["type"].(string)
 	if !ok {
-		return fmt.Errorf("invalid event type in message %s", message.ID)
+		return fmt.Errorf("invalid event type in message")
 	}
 
-	// Convert stream message to job
+	processor, exists := w.processors[JobType(eventType)]
+	if !exists {
+		log.Printf("[%s] No processor found for job type: %s", w.id, eventType)
+		return nil // Don't retry if no processor
+	}
+
 	ulid, _ := helpers.GenerateULID()
 	job := &Job{
 		ID:         ulid.String(),
 		Type:       JobType(eventType),
-		Payload:    message.Values,
-		Retries:    0,
+		Payload:    payload,
+		Retries:    getRetryCount(msg),
 		MaxRetries: w.config.MaxRetries,
-		CreatedAt:  time.Now(),
+		CreatedAt:  msg.Timestamp,
 		ProcessAt:  time.Now(),
 	}
 
-	select {
-	case w.jobQueue <- job:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
-		// Queue full, push to retry stream
-		log.Print("job queue is full")
-		retryStream := fmt.Sprintf("%s:retry", w.config.RedisStreamName)
-		_, err := w.deps.RedisClient.Client.XAdd(ctx, &redis.XAddArgs{
-			Stream: retryStream,
-			Values: message.Values,
-		}).Result()
-		if err != nil {
+	return processor.Process(ctx, job)
+}
+
+func (w *DirectRabbitMQWorker) handleFailure(ctx context.Context, msg amqp.Delivery, err error) {
+	retryCount := getRetryCount(msg)
+
+	w.deps.Logger.PrintError(err, map[string]string{
+		"worker_id":   w.id,
+		"retry_count": fmt.Sprintf("%d/%d", retryCount+1, w.config.MaxRetries),
+		"queue":       w.config.RabbitMQQueueName,
+	})
+
+	if retryCount < w.config.MaxRetries {
+		// Send to retry queue (has TTL, will return to main queue)
+		if err := w.sendToRetry(ctx, msg, retryCount+1); err != nil {
 			w.deps.Logger.PrintError(err, map[string]string{
-				"action":     "push_to_retry_stream",
-				"message_id": message.ID,
+				"action":    "send_to_retry",
+				"worker_id": w.id,
 			})
 		}
-		return nil
-
-	}
-}
-
-func (w *RedisStreamWorker) processRetryStream(ctx context.Context) error {
-	retryStream := fmt.Sprintf("%s:retry", w.config.RedisStreamName)
-	client := w.deps.RedisClient.Client
-
-	streams, err := client.XReadGroup(ctx, &redis.XReadGroupArgs{
-		Group:    w.config.ConsumerGroup,
-		Consumer: w.config.ConsumerName,
-		Streams:  []string{retryStream, ">"},
-		Block:    50 * time.Second, // blocks efficiently
-		Count:    50,
-	}).Result()
-
-	if err != nil {
-		if errors.Is(err, redis.Nil) {
-			return nil // nothing to do
+	} else {
+		// Send to DLQ after max retries
+		if err := w.sendToDLQ(ctx, msg, err.Error()); err != nil {
+			w.deps.Logger.PrintError(err, map[string]string{
+				"action":    "send_to_dlq",
+				"worker_id": w.id,
+			})
 		}
-		return err
+		log.Printf("[%s] Job failed permanently after %d retries", w.id, w.config.MaxRetries)
 	}
 
-	for _, msg := range streams[0].Messages {
-		job := &Job{
-			ID:         msg.ID,
-			Type:       JobType(msg.Values["type"].(string)),
-			Payload:    msg.Values,
-			Retries:    0,
-			MaxRetries: w.config.MaxRetries,
-			CreatedAt:  time.Now(),
-			ProcessAt:  time.Now(),
-		}
+	// Acknowledge original message (it's been moved to retry/DLQ)
+	msg.Ack(false)
+}
 
-		// Try to enqueue, wait if queue is full
-	enqueueLoop:
-		for {
-			select {
-			case w.jobQueue <- job:
-				// Ack only after successful enqueue
-				client.XAck(ctx, retryStream, w.config.ConsumerGroup, msg.ID)
-				break enqueueLoop
-			case <-ctx.Done():
-				return ctx.Err()
-			default:
-				time.Sleep(100 * time.Millisecond)
-			}
-		}
+func (w *DirectRabbitMQWorker) sendToRetry(ctx context.Context, msg amqp.Delivery, retryCount int) error {
+	headers := msg.Headers
+	if headers == nil {
+		headers = amqp.Table{}
 	}
+	headers["x-retry-count"] = int32(retryCount)
 
-	return nil
+	return w.channel.PublishWithContext(
+		ctx,
+		rabbitmq.ExchangeRetry,
+		w.config.RabbitMQQueueName,
+		false,
+		false,
+		amqp.Publishing{
+			DeliveryMode: amqp.Persistent,
+			ContentType:  "application/json",
+			Body:         msg.Body,
+			Headers:      headers,
+			Timestamp:    time.Now(),
+		},
+	)
 }
 
-// JobWorker processes jobs from the queue
-type JobWorker struct {
-	id         string
-	jobQueue   <-chan *Job
-	processors map[JobType]JobProcessor
-	quit       chan bool
-}
-
-// NewJobWorker creates a new job worker
-func NewJobWorker(id string, jobQueue <-chan *Job, processors map[JobType]JobProcessor) *JobWorker {
-	return &JobWorker{
-		id:         id,
-		jobQueue:   jobQueue,
-		processors: processors,
-		quit:       make(chan bool),
+func (w *DirectRabbitMQWorker) sendToDLQ(ctx context.Context, msg amqp.Delivery, errorMsg string) error {
+	headers := msg.Headers
+	if headers == nil {
+		headers = amqp.Table{}
 	}
+	headers["x-error"] = errorMsg
+	headers["x-original-queue"] = w.config.RabbitMQQueueName
+
+	return w.channel.PublishWithContext(
+		ctx,
+		rabbitmq.ExchangeDLX,
+		w.config.RabbitMQQueueName,
+		false,
+		false,
+		amqp.Publishing{
+			DeliveryMode: amqp.Persistent,
+			ContentType:  "application/json",
+			Body:         msg.Body,
+			Headers:      headers,
+			Timestamp:    time.Now(),
+		},
+	)
 }
 
-// ID returns the worker ID
-func (w *JobWorker) ID() string {
-	return w.id
-}
-
-// Start starts the job worker
-func (w *JobWorker) Start(ctx context.Context) error {
-	for {
-		select {
-		case job := <-w.jobQueue:
-			if job == nil {
-				return nil // Channel closed
-			}
-			w.processJob(ctx, job)
-		case <-w.quit:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-}
-
-func (w *JobWorker) Stop() error {
+func (w *DirectRabbitMQWorker) Stop() error {
 	close(w.quit)
-	return nil
-}
-
-// processJob processes a single job
-func (w *JobWorker) processJob(ctx context.Context, job *Job) {
-	processor, exists := w.processors[job.Type]
-	if !exists {
-		log.Printf("No processor found for job type: %s", job.Type)
-		return
-	}
-
-	if err := processor.Process(ctx, job); err != nil {
-		job.Retries++
-		if job.Retries < job.MaxRetries {
-			// Retry with exponential backoff
-			job.ProcessAt = time.Now().Add(time.Duration(job.Retries) * time.Second)
-			log.Printf("Job %s failed, retrying (%d/%d): %v", job.ID, job.Retries, job.MaxRetries, err)
-		} else {
-			log.Printf("Job %s failed permanently after %d retries: %v", job.ID, job.Retries, err)
-		}
-	}
-}
-
-func (w *RedisStreamWorker) groupBatchableMessages(messages []redis.XMessage) []redis.XMessage {
-	if len(messages) == 0 {
-		return nil
-	}
-
-	maxBatchSize := w.config.BatchSize
-	if maxBatchSize <= 0 {
-		maxBatchSize = 50
-	}
-
-	var batchable []redis.XMessage
-	type groupKey struct {
-		action string
-		postID string
-	}
-	groups := make(map[groupKey][]redis.XMessage)
-	seen := make(map[string]bool)
-
-	for _, msg := range messages {
-		msgType, ok := msg.Values["type"].(string)
-		if !ok || (msgType != "post_like" && msgType != "post_unlike") {
-			continue
-		}
-
-		postID, _ := msg.Values["post"].(string)
-		action, _ := msg.Values["action"].(string)
-		key := groupKey{action, postID}
-		groups[key] = append(groups[key], msg)
-	}
-
-	for k, msgs := range groups {
-		if len(msgs) > maxBatchSize {
-			msgs = msgs[:maxBatchSize]
-		}
-		for _, m := range msgs {
-			if !seen[m.ID] {
-				batchable = append(batchable, m)
-				seen[m.ID] = true
-			}
-		}
-		w.deps.Logger.PrintInfo("Grouped batchable messages", map[string]string{
-			"action":  k.action,
-			"post_id": k.postID,
-			"count":   fmt.Sprintf("%d", len(msgs)),
-		})
-	}
-
-	if len(batchable) > 1 {
-		return batchable
+	if w.channel != nil {
+		return w.channel.Close()
 	}
 	return nil
 }
 
-func (w *RedisStreamWorker) processBatchMessages(ctx context.Context, messages []redis.XMessage) error {
-	if len(messages) == 0 {
-		return nil
+// getRetryCount extracts retry count from message headers
+func getRetryCount(msg amqp.Delivery) int {
+	if msg.Headers == nil {
+		return 0
 	}
-
-	var operations []any
-	for _, msg := range messages {
-		op := map[string]any{
-			"job_type":  msg.Values["type"],
-			"entity_id": msg.Values["post"],
-			"user_id":   msg.Values["user"],
-			"action":    msg.Values["action"],
-			"delta":     msg.Values["delta"],
-			"ts":        msg.Values["ts"],
+	if count, ok := msg.Headers["x-retry-count"]; ok {
+		switch v := count.(type) {
+		case int32:
+			return int(v)
+		case int:
+			return v
+		case int64:
+			return int(v)
 		}
-		operations = append(operations, op)
 	}
-
-	batchJob := &Job{
-		ID:        fmt.Sprintf("batch_%d", time.Now().UnixNano()),
-		Type:      JobTypeBatch,
-		Payload:   map[string]any{"operations": operations},
-		CreatedAt: time.Now(),
-		ProcessAt: time.Now(),
-	}
-
-	select {
-	case w.jobQueue <- batchJob:
-		w.deps.Logger.PrintInfo("Dispatched batch job", map[string]string{
-			"count": fmt.Sprintf("%d", len(messages)),
-		})
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
-		return fmt.Errorf("job queue is full, cannot enqueue batch")
-	}
+	return 0
 }

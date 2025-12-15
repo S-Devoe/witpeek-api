@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	redisx "github.com/witpeek/infra/redis"
+	"github.com/witpeek/infra/rabbitmq"
 	"github.com/witpeek/internal/deps"
 )
 
@@ -100,13 +100,13 @@ type BatchOperation struct {
 }
 
 // WorkerPool manages multiple workers
-type WorkerPool struct {
-	workers     []Worker
-	processors  map[JobType]JobProcessor
-	jobQueue    chan *Job
-	quit        chan bool
-	workerCount int
-}
+// type WorkerPool struct {
+// 	workers     []Worker
+// 	processors  map[JobType]JobProcessor
+// 	jobQueue    chan *Job
+// 	quit        chan bool
+// 	workerCount int
+// }
 
 // Config holds worker configuration
 type Config struct {
@@ -117,10 +117,8 @@ type Config struct {
 	RetryDelay   time.Duration `json:"retry_delay"`
 	MaxRetries   int           `json:"max_retries"`
 
-	// Redis stream configuration
-	RedisStreamName string `json:"redis_stream_name"`
-	ConsumerGroup   string `json:"consumer_group"`
-	ConsumerName    string `json:"consumer_name"`
+	// RabbitMQ queue configuration
+	RabbitMQQueueName string `json:"rabbitmq_queue_name"`
 
 	// Job processing configuration
 	HighPriorityThreshold int           `json:"high_priority_threshold"` // Jobs with priority >= this get processed first
@@ -137,10 +135,8 @@ func DefaultConfig() *Config {
 		BatchTimeout:          5 * time.Second,
 		RetryDelay:            time.Second,
 		MaxRetries:            3,
-		RedisStreamName:       redisx.StreamNamePosts,    // Use posts stream
-		ConsumerGroup:         redisx.ConsumerGroupPosts, // Use posts consumer group
-		ConsumerName:          redisx.ConsumerNamePosts,  // Use posts consumer name
-		HighPriorityThreshold: 5,                         // Priority >= 5 gets processed first
+		RabbitMQQueueName:     rabbitmq.QueueNamePosts, // RabbitMQ queue
+		HighPriorityThreshold: 5,                       // Priority >= 5 gets processed first
 		JobTimeout:            30 * time.Second,
 		CleanupInterval:       5 * time.Minute,
 	}
@@ -154,36 +150,28 @@ func PostsWorkerConfig() *Config {
 // CommentsWorkerConfig returns configuration for comments worker
 func CommentsWorkerConfig() *Config {
 	config := DefaultConfig()
-	config.RedisStreamName = redisx.StreamNameComments
-	config.ConsumerGroup = redisx.ConsumerGroupComments
-	config.ConsumerName = redisx.ConsumerNameComments
+	config.RabbitMQQueueName = rabbitmq.QueueNameComments
 	return config
 }
 
 // UsersWorkerConfig returns configuration for users worker
 func UsersWorkerConfig() *Config {
 	config := DefaultConfig()
-	config.RedisStreamName = redisx.StreamNameUsers
-	config.ConsumerGroup = redisx.ConsumerGroupUsers
-	config.ConsumerName = redisx.ConsumerNameUsers
+	config.RabbitMQQueueName = rabbitmq.QueueNameUsers
 	return config
 }
 
 // GeneralWorkerConfig returns configuration for general worker
 func GeneralWorkerConfig() *Config {
 	config := DefaultConfig()
-	config.RedisStreamName = redisx.StreamNameGeneral
-	config.ConsumerGroup = redisx.ConsumerGroupGeneral
-	config.ConsumerName = redisx.ConsumerNameGeneral
+	config.RabbitMQQueueName = rabbitmq.QueueNameGeneral
 	return config
 }
 
 // NotificationsWorkerConfig returns configuration for notifications worker
 func NotificationsWorkerConfig() *Config {
 	config := DefaultConfig()
-	config.RedisStreamName = redisx.StreamNameNotifications
-	config.ConsumerGroup = redisx.ConsumerGroupNotifications
-	config.ConsumerName = redisx.ConsumerNameNotifications
+	config.RabbitMQQueueName = rabbitmq.QueueNameNotifications
 	config.BatchSize = 50   // Higher throughput for notifications
 	config.WorkerCount = 4  // More workers for parallel processing
 	config.QueueSize = 1000 // Larger queue for notification bursts

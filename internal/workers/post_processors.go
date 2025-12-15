@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	redisx "github.com/witpeek/infra/redis"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
 )
@@ -54,9 +55,7 @@ func (p *LikeProcessor) Process(ctx context.Context, job *Job) error {
 }
 
 func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) error {
-
 	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
-
 		exists, err := q.PostExists(ctx, postID)
 		if err != nil {
 			return fmt.Errorf("failed to check post existence: %w", err)
@@ -66,7 +65,7 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 				"post_id": postID,
 				"user_id": userID,
 			})
-			return nil // Don't fail the job, just skip it
+			return nil
 		}
 
 		// Insert into post_likes table (ON CONFLICT DO NOTHING ensures idempotency)
@@ -90,13 +89,48 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 		return err
 	}
 
+	// Update Redis after successful DB operation
+	if p.deps.RedisClient != nil {
+		likesKey := redisx.PostLikeKey(postID)
+		metricsKey := redisx.PostMetricsKey(postID)
+		timestamp := time.Now().Unix()
+
+		// Add user to likes set
+		if err := p.deps.RedisClient.Client.SAdd(ctx, likesKey, userID).Err(); err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"action":  "redis_sadd_like",
+				"post_id": postID,
+				"user_id": userID,
+			})
+		}
+
+		// Increment likes count in metrics hash
+		if err := p.deps.RedisClient.Client.HIncrBy(ctx, metricsKey, "likes", 1).Err(); err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"action":  "redis_hincrby_likes",
+				"post_id": postID,
+			})
+		}
+
+		// Update timestamp
+		if err := p.deps.RedisClient.Client.HSet(ctx, metricsKey, "updated_at", timestamp).Err(); err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"action":  "redis_hset_updated_at",
+				"post_id": postID,
+			})
+		}
+
+		p.deps.Logger.PrintInfo("Like processed successfully", map[string]string{
+			"post_id": postID,
+			"user_id": userID,
+		})
+	}
+
 	return nil
 }
 
 func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string) error {
-
 	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
-
 		exists, err := q.PostExists(ctx, postID)
 		if err != nil {
 			return fmt.Errorf("failed to check post existence: %w", err)
@@ -106,7 +140,7 @@ func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string
 				"post_id": postID,
 				"user_id": userID,
 			})
-			return nil // Don't fail the job, just skip it
+			return nil
 		}
 
 		err = q.UnlikePost(ctx, db.UnlikePostParams{
@@ -127,6 +161,43 @@ func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string
 
 	if err != nil {
 		return err
+	}
+
+	// Update Redis after successful DB operation
+	if p.deps.RedisClient != nil {
+		likesKey := redisx.PostLikeKey(postID)
+		metricsKey := redisx.PostMetricsKey(postID)
+		timestamp := time.Now().Unix()
+
+		// Remove user from likes set
+		if err := p.deps.RedisClient.Client.SRem(ctx, likesKey, userID).Err(); err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"action":  "redis_srem_unlike",
+				"post_id": postID,
+				"user_id": userID,
+			})
+		}
+
+		// Decrement likes count in metrics hash
+		if err := p.deps.RedisClient.Client.HIncrBy(ctx, metricsKey, "likes", -1).Err(); err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"action":  "redis_hincrby_unlike",
+				"post_id": postID,
+			})
+		}
+
+		// Update timestamp
+		if err := p.deps.RedisClient.Client.HSet(ctx, metricsKey, "updated_at", timestamp).Err(); err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"action":  "redis_hset_updated_at",
+				"post_id": postID,
+			})
+		}
+
+		p.deps.Logger.PrintInfo("Unlike processed successfully", map[string]string{
+			"post_id": postID,
+			"user_id": userID,
+		})
 	}
 
 	return nil

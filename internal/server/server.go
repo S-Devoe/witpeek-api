@@ -10,6 +10,7 @@ import (
 	"github.com/witpeek/config"
 	"github.com/witpeek/infra/cloudinary"
 	getstream "github.com/witpeek/infra/get-stream"
+	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
 	termiisender "github.com/witpeek/infra/termii"
 	twiliosender "github.com/witpeek/infra/twilio"
@@ -89,6 +90,23 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 	// Initialize Termii client
 	termiiClient := termiisender.NewClient(config.TermiiApiKey, config.TermiiBaseUrl)
 
+	// Initialize RabbitMQ client
+	var rabbitMQClient *rabbitmq.RabbitMQClient
+	if config.RabbitMQURL != "" || config.RabbitMQUser != "" {
+		rabbitMQClient, err = rabbitmq.NewRabbitMQClient(config)
+		if err != nil {
+			logger.PrintError(fmt.Errorf("error connecting to RabbitMQ: %w", err), map[string]string{
+				"config": "rabbitmq",
+				"error":  err.Error(),
+			})
+			// Don't fail if RabbitMQ is not available - workers will use fallback
+			logger.PrintInfo("RabbitMQ not available - workers will use Redis streams as fallback", nil)
+			rabbitMQClient = nil
+		}
+	} else {
+		logger.PrintInfo("RabbitMQ not configured - workers will use Redis streams", nil)
+	}
+
 	server := &deps.Dependencies{
 		Store:           store,
 		App:             app,
@@ -98,6 +116,7 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		TokenMaker:      tokenMaker,
 		Twilio:          twilioClient,
 		RedisClient:     redisClient,
+		RabbitMQClient:  rabbitMQClient,
 		Ctx:             ctx,
 		Cancel:          cancel,
 		FCMService:      fcmService,
@@ -178,6 +197,16 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s.RedisClient != nil && s.RedisClient.Client != nil {
 		if err := s.RedisClient.Client.Close(); err != nil {
 			s.Logger.PrintError(fmt.Errorf("error closing Redis: %w", err), nil)
+		}
+	}
+
+	// Close RabbitMQ client
+	if s.RabbitMQClient != nil {
+		log.Println("Closing RabbitMQ connection...")
+		if err := s.RabbitMQClient.Close(); err != nil {
+			s.Logger.PrintError(fmt.Errorf("error closing RabbitMQ: %w", err), nil)
+		} else {
+			log.Println("RabbitMQ connection closed")
 		}
 	}
 

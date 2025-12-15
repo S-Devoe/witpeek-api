@@ -60,6 +60,11 @@ migrate/down1:
 sqlc:
 	sqlc generate
 
+## mock: generate mock implementations of the Store interface
+# This target uses the mockgen tool to generate mock implementations of the Store interface.
+mock:
+	mockgen -package mockdb -destination internal/db/mock/store.go github.com/witpeek/internal/db/sqlc Store
+
 ## test: run tests
 # This target runs all tests in the project with verbose output and coverage.
 # It uses the `go test` command with the `-v` flag for verbose output

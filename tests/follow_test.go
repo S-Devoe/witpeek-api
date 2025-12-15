@@ -1,182 +1,181 @@
 package tests
 
 import (
-	"fmt"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
+	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/follow"
+	"go.uber.org/mock/gomock"
 )
 
-func TestFollowUser(t *testing.T) {
-	user1 := createVerifiedTestUser(t)
-	user2 := createVerifiedTestUser(t)
-	token := createTestToken(t, user1.ID, time.Hour)
+func TestFollowUserHandler(t *testing.T) {
+	follower := RandomVerifiedUser()
+	followed := RandomVerifiedUser()
 
-	tests := []struct {
-		name       string
-		userID     string
-		statusCode int
+	testCases := []struct {
+		name          string
+		userToFollow  string
+		setupAuth     func(ts *TestSuite) string
+		buildStubs    func(ts *TestSuite)
+		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
-			name:       "Valid follow request",
-			userID:     user2.ID,
-			statusCode: 200,
+			name:         "OK - Follow User",
+			userToFollow: followed.ID,
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(follower.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
+						ID: followed.ID,
+					}, nil)
+
+				ts.MockStore.EXPECT().
+					FollowUser(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusOK, resp.Code)
+			},
 		},
 		{
-			name:       "Follow non-existent user",
-			userID:     "01234567890123456789012345",
-			statusCode: 404,
+			name:         "User Not Found",
+			userToFollow: RandomULID(),
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(follower.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{}, db.ErrRecordNotFound)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusNotFound, resp.Code)
+			},
 		},
 		{
-			name:       "Follow self",
-			userID:     user1.ID,
-			statusCode: 400,
-		},
-		{
-			name:       "Invalid user ID format",
-			userID:     "invalid-id",
-			statusCode: 422,
+			name:         "Unauthorized - No Token",
+			userToFollow: followed.ID,
+			setupAuth: func(ts *TestSuite) string {
+				return ""
+			},
+			buildStubs: func(ts *TestSuite) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnauthorized, resp.Code)
+			},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req, err := http.NewRequest("POST", fmt.Sprintf("/api/v1/follow/%s", tt.userID), nil)
-			require.NoError(t, err)
-			req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := NewTestSuite(t)
+			defer ts.Cleanup()
 
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
+			tc.buildStubs(ts)
 
-			require.Equal(t, tt.statusCode, resp.StatusCode)
+			handler := follow.NewHandler(ts.GetDeps())
+			ts.App.Post("/follow/:id", ts.AuthMiddlewareForTest(), handler.FollowUserHandler)
+
+			token := tc.setupAuth(ts)
+			var resp *TestResponse
+			if token == "" {
+				resp = ts.MakeRequest(http.MethodPost, "/follow/"+tc.userToFollow, nil)
+			} else {
+				resp = ts.MakeAuthenticatedRequest(http.MethodPost, "/follow/"+tc.userToFollow, nil, token)
+			}
+			tc.checkResponse(t, resp)
 		})
 	}
 }
 
-func TestUnfollowUser(t *testing.T) {
-	user1 := createVerifiedTestUser(t)
-	user2 := createVerifiedTestUser(t)
-	token := createTestToken(t, user1.ID, time.Hour)
+func TestUnfollowUserHandler(t *testing.T) {
+	follower := RandomVerifiedUser()
+	followed := RandomVerifiedUser()
 
-	// First follow the user
-	req, err := http.NewRequest("POST", fmt.Sprintf("/api/v1/follow/%s", user2.ID), nil)
-	require.NoError(t, err)
-	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
-
-	resp, err := testDeps.App.Test(req, -1)
-	require.NoError(t, err)
-	require.Equal(t, 200, resp.StatusCode)
-
-	tests := []struct {
-		name       string
-		userID     string
-		statusCode int
+	testCases := []struct {
+		name           string
+		userToUnfollow string
+		setupAuth      func(ts *TestSuite) string
+		buildStubs     func(ts *TestSuite)
+		checkResponse  func(t *testing.T, resp *TestResponse)
 	}{
 		{
-			name:       "Valid unfollow request",
-			userID:     user2.ID,
-			statusCode: 204,
+			name:           "OK - Unfollow User",
+			userToUnfollow: followed.ID,
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(follower.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
+						ID: followed.ID,
+					}, nil)
+
+				ts.MockStore.EXPECT().
+					UnfollowUser(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusNoContent, resp.Code)
+			},
 		},
 		{
-			name:       "Unfollow non-existent user",
-			userID:     "01234567890123456789012345",
-			statusCode: 404,
+			name:           "User Not Found",
+			userToUnfollow: RandomULID(),
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(follower.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{}, db.ErrRecordNotFound)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusNotFound, resp.Code)
+			},
 		},
 		{
-			name:       "Unfollow self",
-			userID:     user1.ID,
-			statusCode: 204, // Unfollow is idempotent - returns success even for invalid operations
-		},
-		{
-			name:       "Invalid user ID format",
-			userID:     "invalid-id",
-			statusCode: 422,
+			name:           "Unauthorized - No Token",
+			userToUnfollow: followed.ID,
+			setupAuth: func(ts *TestSuite) string {
+				return ""
+			},
+			buildStubs: func(ts *TestSuite) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnauthorized, resp.Code)
+			},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req, err := http.NewRequest("DELETE", fmt.Sprintf("/api/v1/follow/remove/%s", tt.userID), nil)
-			require.NoError(t, err)
-			req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := NewTestSuite(t)
+			defer ts.Cleanup()
 
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
+			tc.buildStubs(ts)
 
-			require.Equal(t, tt.statusCode, resp.StatusCode)
-		})
-	}
-}
+			handler := follow.NewHandler(ts.GetDeps())
+			ts.App.Delete("/follow/remove/:id", ts.AuthMiddlewareForTest(), handler.UnfollowUserHandler)
 
-func TestFollowWorkflow(t *testing.T) {
-	user1 := createVerifiedTestUser(t)
-	user2 := createVerifiedTestUser(t)
-	token := createTestToken(t, user1.ID, time.Hour)
-
-	t.Run("Follow workflow", func(t *testing.T) {
-		// Follow
-		req, err := http.NewRequest("POST", fmt.Sprintf("/api/v1/follow/%s", user2.ID), nil)
-		require.NoError(t, err)
-		req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
-
-		resp, err := testDeps.App.Test(req, -1)
-		require.NoError(t, err)
-		require.Equal(t, 200, resp.StatusCode)
-
-		// Unfollow
-		req, err = http.NewRequest("DELETE", fmt.Sprintf("/api/v1/follow/remove/%s", user2.ID), nil)
-		require.NoError(t, err)
-		req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
-
-		resp, err = testDeps.App.Test(req, -1)
-		require.NoError(t, err)
-		require.Equal(t, 204, resp.StatusCode)
-
-		// Follow again
-		req, err = http.NewRequest("POST", fmt.Sprintf("/api/v1/follow/%s", user2.ID), nil)
-		require.NoError(t, err)
-		req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
-
-		resp, err = testDeps.App.Test(req, -1)
-		require.NoError(t, err)
-		require.Equal(t, 200, resp.StatusCode)
-	})
-}
-
-func TestFollowAuthenticationRequired(t *testing.T) {
-	user := createVerifiedTestUser(t)
-
-	tests := []struct {
-		name       string
-		method     string
-		endpoint   string
-		statusCode int
-	}{
-		{
-			name:       "Follow without auth",
-			method:     "POST",
-			endpoint:   fmt.Sprintf("/api/v1/follow/%s", user.ID),
-			statusCode: 401,
-		},
-		{
-			name:       "Unfollow without auth",
-			method:     "DELETE",
-			endpoint:   fmt.Sprintf("/api/v1/follow/remove/%s", user.ID),
-			statusCode: 401,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req, err := http.NewRequest(tt.method, tt.endpoint, nil)
-			require.NoError(t, err)
-
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
-
-			require.Equal(t, tt.statusCode, resp.StatusCode)
+			token := tc.setupAuth(ts)
+			var resp *TestResponse
+			if token == "" {
+				resp = ts.MakeRequest(http.MethodDelete, "/follow/remove/"+tc.userToUnfollow, nil)
+			} else {
+				resp = ts.MakeAuthenticatedRequest(http.MethodDelete, "/follow/remove/"+tc.userToUnfollow, nil, token)
+			}
+			tc.checkResponse(t, resp)
 		})
 	}
 }

@@ -62,6 +62,13 @@ type Config struct {
 	// Termii
 	TermiiApiKey  string `env:"TERMII_API_KEY"`
 	TermiiBaseUrl string `env:"TERMII_BASE_URL"`
+
+	// RabbitMQ
+	RabbitMQURL      string `env:"RABBITMQ_URL"`
+	RabbitMQUser     string `env:"RABBITMQ_USERNAME"`
+	RabbitMQPassword string `env:"RABBITMQ_PASSWORD"`
+	RabbitMQHost     string `env:"RABBITMQ_HOST"`
+	RabbitMQPort     int    `env:"RABBITMQ_PORT"`
 }
 
 func LoadConfig() Config {
@@ -117,6 +124,12 @@ func LoadConfig() Config {
 		// Termii configs
 		TermiiApiKey:  getEnv("TERMII_API_KEY", ""),
 		TermiiBaseUrl: getEnv("TERMII_BASE_URL", ""),
+		// RabbitMQ configs
+		RabbitMQURL:      getEnv("RABBITMQ_URL", ""),
+		RabbitMQUser:     getEnv("RABBITMQ_USERNAME", ""),
+		RabbitMQPassword: getEnv("RABBITMQ_PASSWORD", ""),
+		RabbitMQHost:     getEnv("RABBITMQ_HOST", ""),
+		RabbitMQPort:     getEnvInt("RABBITMQ_PORT", 5672),
 	}
 
 }

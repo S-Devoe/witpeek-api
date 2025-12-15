@@ -65,7 +65,7 @@ func (h *Handler) ValidateLoginOtpHandler(ctx *fiber.Ctx) error {
 			"error":   errMsg,
 			"message": fmt.Sprintf("%s provided an invalid or expired OTP for login", user.FullPhoneNumber),
 		})
-		return responses.BadRequest(ctx, errors.New("Invalid or expired OTP"))
+		return responses.BadRequest(ctx, errors.New("invalid or expired OTP"))
 	}
 
 	aToken, _, err := h.Deps.TokenMaker.CreateToken(user.ID, h.Deps.Config.AccessTokenTTL)
@@ -133,9 +133,9 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 				"error":   twilioErr.Error(),
 				"message": "error sending OTP via Twilio",
 			})
-			return responses.ServerError(ctx, fmt.Errorf("Internal server error"))
+			return responses.ServerError(ctx, fmt.Errorf("internal server error"))
 		}
-		return responses.BadRequest(ctx, fmt.Errorf("Phone number %s is not verified, OTP resent", fullPhoneNumber))
+		return responses.BadRequest(ctx, fmt.Errorf("phone number %s is not verified, OTP resent", fullPhoneNumber))
 	}
 
 	token, err := tokens.ResendToken(h.Deps.Store, existingUser.ID, helpers.DefaultTokenTTL, helpers.TokenScopeLogin, helpers.DefaultTokenLength)
@@ -155,7 +155,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 			"error":   twilioErr.Error(),
 			"message": "error sending OTP via Twilio",
 		})
-		return responses.ServerError(ctx, fmt.Errorf("Twilio send OTP error: %s", twilioErr.Error()))
+		return responses.ServerError(ctx, fmt.Errorf("twilio send OTP error: %s", twilioErr.Error()))
 	}
 
 	return responses.OKResponse(ctx,
@@ -200,7 +200,7 @@ func (h *Handler) VerifyUserByPhoneNumberHandler(ctx *fiber.Ctx) error {
 	}
 
 	if existingUser.IsPhoneNumberVerified {
-		return responses.BadRequest(ctx, fmt.Errorf("Phone number %s is already verified", fullPhoneNumber))
+		return responses.BadRequest(ctx, fmt.Errorf("phone number %s is already verified", fullPhoneNumber))
 	}
 
 	isValid, err := tokens.IsTokenValid(h.Deps.Store, existingUser.ID, helpers.TokenScopeActivation, req.Otp)
@@ -209,7 +209,7 @@ func (h *Handler) VerifyUserByPhoneNumberHandler(ctx *fiber.Ctx) error {
 			"error":   err.Error(),
 			"message": fmt.Sprintf("%s provided an invalid or expired OTP for account activation", fullPhoneNumber),
 		})
-		return responses.BadRequest(ctx, errors.New("Invalid or expired OTP provided"))
+		return responses.BadRequest(ctx, errors.New("invalid or expired OTP provided"))
 	}
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)

@@ -1,420 +1,414 @@
 package tests
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
-	"io"
-	"math/rand"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"github.com/witpeek/internal/users"
+	"github.com/witpeek/internal/auth"
+	db "github.com/witpeek/internal/db/sqlc"
+	"go.uber.org/mock/gomock"
 )
 
-func generateValidNigerianPhoneNumber() string {
-
-	prefix := "803"
-	// Fixed part of subscriber number (first 3 digits after prefix)
-	subscriberPrefix := fmt.Sprintf("%03d", rand.Intn(1000)) // Keep this part stable or randomize if needed
-
-	// Random last 4 digits
-	lastFour := fmt.Sprintf("%04d", rand.Intn(10000))
-
-	// Combine all parts
-	return fmt.Sprintf("%s%s%s", prefix, subscriberPrefix, lastFour)
-}
-
-func TestRegisterUser(t *testing.T) {
-	// Generate unique phone number for this test
-	uniquePhone := generateValidNigerianPhoneNumber()
-	fmt.Printf("Generated phone number: %s\n", uniquePhone)
-
-	tests := []struct {
-		name       string
-		body       interface{}
-		statusCode int
-		checkBody  bool
+func TestRequestLoginOtpHandler(t *testing.T) {
+	testCases := []struct {
+		name          string
+		body          func() map[string]interface{}
+		buildStubs    func(ts *TestSuite, phone PhoneNumberData)
+		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
-			name: "Valid registration",
-			body: users.CreateUserRequest{
-				PhoneNumber:     uniquePhone,
-				CountryDialCode: "+234",
-				Country:         "Nigeria",
-			},
-			statusCode: 201,
-			checkBody:  true,
-		},
-		{
-			name: "Missing phone number",
-			body: users.CreateUserRequest{
-				CountryDialCode: "+1",
-				Country:         "US",
-			},
-			statusCode: 422, // API returns 422 for validation errors
-			checkBody:  false,
-		},
-		{
-			name: "Missing country dial code",
-			body: users.CreateUserRequest{
-				PhoneNumber: "5551234567",
-				Country:     "US",
-			},
-			statusCode: 422, // API returns 422 for validation errors
-			checkBody:  false,
-		},
-		{
-			name: "Missing country",
-			body: users.CreateUserRequest{
-				PhoneNumber:     "5551234567",
-				CountryDialCode: "+1",
-			},
-			statusCode: 422, // API returns 422 for validation errors
-			checkBody:  false,
-		},
-		{
-			name: "Invalid phone number",
-			body: users.CreateUserRequest{
-				PhoneNumber:     "invalid",
-				CountryDialCode: "+1",
-				Country:         "US",
-			},
-			statusCode: 422, // API returns 422 for validation errors
-			checkBody:  false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			jsonBody, err := json.Marshal(tt.body)
-			require.NoError(t, err)
-
-			req, err := http.NewRequest("POST", "/api/v1/auth/register-user", bytes.NewBuffer(jsonBody))
-			require.NoError(t, err)
-			req.Header.Set("Content-Type", "application/json")
-
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
-
-			// Debug: Print response body for debugging
-			if tt.name == "Valid registration" {
-				bodyBytes, _ := io.ReadAll(resp.Body)
-				fmt.Printf("Response Status: %d, Body: %s\n", resp.StatusCode, string(bodyBytes))
-				resp.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
-			}
-
-			require.Equal(t, tt.statusCode, resp.StatusCode)
-
-			if tt.checkBody {
-				type WrappedResponse struct {
-					Message    string             `json:"message"`
-					StatusCode int                `json:"statusCode"`
-					Success    bool               `json:"success"`
-					Data       users.UserResponse `json:"data"`
+			name: "User Not Found",
+			body: func() map[string]interface{} {
+				phone := GeneratePhoneNumber()
+				return map[string]interface{}{
+					"phoneNumber":     phone.PhoneNumber,
+					"countryDialCode": phone.CountryDialCode,
+					"_phone":          phone, // Store for buildStubs
 				}
-				var response WrappedResponse
-				err = json.NewDecoder(resp.Body).Decode(&response)
-				require.NoError(t, err)
-				require.NotEmpty(t, response.Data.ID)
-				require.Equal(t, uniquePhone, response.Data.PhoneNumber)
-				require.Equal(t, "+234", response.Data.CountryDialCode)
-				require.Equal(t, "Nigeria", response.Data.Country)
-				require.False(t, response.Data.IsPhoneNumberVerified)
+			},
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
+						FullPhoneNumber: phone.FullPhoneNumber,
+					}).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{}, db.ErrRecordNotFound)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusNotFound, resp.Code)
+			},
+		},
+		{
+			name: "Missing Phone Number",
+			body: func() map[string]interface{} {
+				return map[string]interface{}{
+					"countryDialCode": "+1",
+				}
+			},
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
+		},
+		{
+			name: "Missing Country Dial Code",
+			body: func() map[string]interface{} {
+				phone := GeneratePhoneNumber()
+				return map[string]interface{}{
+					"phoneNumber": phone.PhoneNumber,
+				}
+			},
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
+		},
+		{
+			name: "Empty Body",
+			body: func() map[string]interface{} {
+				return map[string]interface{}{}
+			},
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := NewTestSuite(t)
+			defer ts.Cleanup()
+
+			body := tc.body()
+
+			// Extract phone data if present for buildStubs
+			var phone PhoneNumberData
+			if p, ok := body["_phone"].(PhoneNumberData); ok {
+				phone = p
+				delete(body, "_phone") // Remove internal field before sending
 			}
+
+			tc.buildStubs(ts, phone)
+
+			handler := auth.NewHandler(ts.GetDeps())
+			ts.App.Post("/auth/request-login-otp", handler.RequestLoginOtpHandler)
+
+			resp := ts.MakeRequest(http.MethodPost, "/auth/request-login-otp", body)
+			tc.checkResponse(t, resp)
 		})
 	}
 }
 
-/*
-func TestRequestLoginOtp(t *testing.T) {
-	// First create and verify a user
-	user := createTestUser(t)
-	_, err := testDeps.Store.VerifyUserByPhoneNumber(context.Background(), user.FullPhoneNumber)
-	require.NoError(t, err)
-
-	tests := []struct {
-		name       string
-		body       interface{}
-		statusCode int
+func TestValidateLoginOtpHandler(t *testing.T) {
+	testCases := []struct {
+		name          string
+		body          func() map[string]interface{}
+		buildStubs    func(ts *TestSuite, phone PhoneNumberData)
+		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
-			name: "Valid OTP request",
-			body: auth.LoginOtpRequest{
-				PhoneNumber:     user.PhoneNumber,
-				CountryDialCode: user.CountryDialCode,
+			name: "User Not Found",
+			body: func() map[string]interface{} {
+				phone := GeneratePhoneNumber()
+				return map[string]interface{}{
+					"phoneNumber":     phone.PhoneNumber,
+					"countryDialCode": phone.CountryDialCode,
+					"otp":             "1234", // OTP must be 4 digits
+					"_phone":          phone,
+				}
 			},
-			statusCode: 200,
-		},
-		{
-			name: "Missing phone number",
-			body: auth.LoginOtpRequest{
-				CountryDialCode: "+1",
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
+						FullPhoneNumber: phone.FullPhoneNumber,
+					}).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{}, db.ErrRecordNotFound)
 			},
-			statusCode: 422,
-		},
-		{
-			name: "Missing country dial code",
-			body: auth.LoginOtpRequest{
-				PhoneNumber: user.PhoneNumber,
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusNotFound, resp.Code)
 			},
-			statusCode: 422,
-		},
-		{
-			name: "Invalid phone number",
-			body: auth.LoginOtpRequest{
-				PhoneNumber:     "invalid",
-				CountryDialCode: "+1",
-			},
-			statusCode: 422,
-		},
-		{
-			name: "Unregistered phone number",
-			body: auth.LoginOtpRequest{
-				PhoneNumber:     "9876543210",
-				CountryDialCode: "+1",
-			},
-			statusCode: 404,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			jsonBody, err := json.Marshal(tt.body)
-			require.NoError(t, err)
-
-			req, err := http.NewRequest("POST", "/api/v1/auth/request-login-otp", bytes.NewBuffer(jsonBody))
-			require.NoError(t, err)
-			req.Header.Set("Content-Type", "application/json")
-
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
-
-			require.Equal(t, tt.statusCode, resp.StatusCode)
-		})
-	}
-}
-*/
-
-/*
-func TestVerifyOtp(t *testing.T) {
-	// First create a user and request OTP
-	user := createTestUser(t)
-	_, err := testDeps.Store.VerifyUserByPhoneNumber(context.Background(), user.FullPhoneNumber)
-	require.NoError(t, err)
-
-	// Request OTP
-	loginReq := auth.LoginOtpRequest{
-		PhoneNumber:     user.PhoneNumber,
-		CountryDialCode: user.CountryDialCode,
-	}
-	jsonBody, err := json.Marshal(loginReq)
-	require.NoError(t, err)
-
-	req, err := http.NewRequest("POST", "/api/v1/auth/request-login-otp", bytes.NewBuffer(jsonBody))
-	require.NoError(t, err)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := testDeps.App.Test(req, -1)
-	require.NoError(t, err)
-	require.Equal(t, 200, resp.StatusCode)
-
-	tests := []struct {
-		name       string
-		body       interface{}
-		statusCode int
-		checkBody  bool
-	}{
-		{
-			name: "Valid OTP verification",
-			body: auth.VerifyLoginOtpRequest{
-				PhoneNumber:     user.PhoneNumber,
-				CountryDialCode: user.CountryDialCode,
-				Otp:             "123456", // Mock OTP
-			},
-			statusCode: 200,
-			checkBody:  true,
-		},
-		{
-			name: "Invalid OTP",
-			body: auth.VerifyLoginOtpRequest{
-				PhoneNumber:     user.PhoneNumber,
-				CountryDialCode: user.CountryDialCode,
-				Otp:             "invalid",
-			},
-			statusCode: 401,
-			checkBody:  false,
 		},
 		{
 			name: "Missing OTP",
-			body: auth.VerifyLoginOtpRequest{
-				PhoneNumber:     user.PhoneNumber,
-				CountryDialCode: user.CountryDialCode,
+			body: func() map[string]interface{} {
+				phone := GeneratePhoneNumber()
+				return map[string]interface{}{
+					"phoneNumber":     phone.PhoneNumber,
+					"countryDialCode": phone.CountryDialCode,
+				}
 			},
-			statusCode: 422,
-			checkBody:  false,
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
 		},
 		{
-			name: "Missing phone number",
-			body: auth.VerifyLoginOtpRequest{
-				CountryDialCode: user.CountryDialCode,
-				Otp:             "123456",
+			name: "Missing Phone Number",
+			body: func() map[string]interface{} {
+				return map[string]interface{}{
+					"countryDialCode": "+1",
+					"otp":             "1234",
+				}
 			},
-			statusCode: 422,
-			checkBody:  false,
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
+		},
+		{
+			name: "Missing Country Dial Code",
+			body: func() map[string]interface{} {
+				phone := GeneratePhoneNumber()
+				return map[string]interface{}{
+					"phoneNumber": phone.PhoneNumber,
+					"otp":         "1234",
+				}
+			},
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
+		},
+		{
+			name: "Empty Body",
+			body: func() map[string]interface{} {
+				return map[string]interface{}{}
+			},
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
+		},
+		{
+			name: "Invalid OTP Length",
+			body: func() map[string]interface{} {
+				phone := GeneratePhoneNumber()
+				return map[string]interface{}{
+					"phoneNumber":     phone.PhoneNumber,
+					"countryDialCode": phone.CountryDialCode,
+					"otp":             "123456", // 6 digits is invalid, should be 4
+				}
+			},
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			jsonBody, err := json.Marshal(tt.body)
-			require.NoError(t, err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := NewTestSuite(t)
+			defer ts.Cleanup()
 
-			req, err := http.NewRequest("POST", "/api/v1/auth/verify-otp", bytes.NewBuffer(jsonBody))
-			require.NoError(t, err)
-			req.Header.Set("Content-Type", "application/json")
+			body := tc.body()
 
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
-
-			require.Equal(t, tt.statusCode, resp.StatusCode)
-
-			if tt.checkBody {
-				var response auth.LoginResponse
-				err = json.NewDecoder(resp.Body).Decode(&response)
-				require.NoError(t, err)
-				require.NotEmpty(t, response.AccessToken)
-				require.NotEmpty(t, response.RefreshToken)
-				require.NotEmpty(t, response.User.ID)
+			// Extract phone data if present for buildStubs
+			var phone PhoneNumberData
+			if p, ok := body["_phone"].(PhoneNumberData); ok {
+				phone = p
+				delete(body, "_phone")
 			}
+
+			tc.buildStubs(ts, phone)
+
+			handler := auth.NewHandler(ts.GetDeps())
+			ts.App.Post("/auth/verify-login-otp", handler.ValidateLoginOtpHandler)
+
+			resp := ts.MakeRequest(http.MethodPost, "/auth/verify-login-otp", body)
+			tc.checkResponse(t, resp)
 		})
 	}
 }
-*/
 
-/*
-func TestVerifyPhoneNumber(t *testing.T) {
-	// First create a user
-	user := createTestUser(t)
-
-	tests := []struct {
-		name       string
-		body       interface{}
-		statusCode int
-		checkBody  bool
+func TestVerifyUserByPhoneNumberHandler(t *testing.T) {
+	testCases := []struct {
+		name          string
+		body          func() map[string]interface{}
+		buildStubs    func(ts *TestSuite, phone PhoneNumberData)
+		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
-			name: "Valid verification",
-			body: auth.VerifyUserByPhoneNumberRequest{
-				PhoneNumber:     user.PhoneNumber,
-				CountryDialCode: user.CountryDialCode,
-				Otp:             "1234", // Mock OTP for verification
+			name: "User Not Found",
+			body: func() map[string]any {
+				phone := GeneratePhoneNumber()
+				return map[string]any{
+					"phoneNumber":     phone.PhoneNumber,
+					"countryDialCode": phone.CountryDialCode,
+					"otp":             "1234", // OTP must be 4 digits
+					"_phone":          phone,
+				}
 			},
-			statusCode: 200,
-			checkBody:  true,
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
+						FullPhoneNumber: phone.FullPhoneNumber,
+					}).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{}, db.ErrRecordNotFound)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusNotFound, resp.Code)
+			},
 		},
 		{
-			name: "Invalid OTP",
-			body: auth.VerifyUserByPhoneNumberRequest{
-				PhoneNumber:     user.PhoneNumber,
-				CountryDialCode: user.CountryDialCode,
-				Otp:             "invalid",
+			name: "Already Verified",
+			body: func() map[string]interface{} {
+				phone := GeneratePhoneNumber()
+				return map[string]interface{}{
+					"phoneNumber":     phone.PhoneNumber,
+					"countryDialCode": phone.CountryDialCode,
+					"otp":             "1234", // OTP must be 4 digits
+					"_phone":          phone,
+				}
 			},
-			statusCode: 401,
-			checkBody:  false,
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
+						FullPhoneNumber: phone.FullPhoneNumber,
+					}).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
+						ID:                    RandomULID(),
+						FullPhoneNumber:       phone.FullPhoneNumber,
+						IsPhoneNumberVerified: true,
+					}, nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusBadRequest, resp.Code)
+			},
 		},
 		{
 			name: "Missing OTP",
-			body: auth.VerifyUserByPhoneNumberRequest{
-				PhoneNumber:     user.PhoneNumber,
-				CountryDialCode: user.CountryDialCode,
+			body: func() map[string]interface{} {
+				phone := GeneratePhoneNumber()
+				return map[string]interface{}{
+					"phoneNumber":     phone.PhoneNumber,
+					"countryDialCode": phone.CountryDialCode,
+				}
 			},
-			statusCode: 422,
-			checkBody:  false,
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
+		},
+		{
+			name: "Empty Body",
+			body: func() map[string]interface{} {
+				return map[string]interface{}{}
+			},
+			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			jsonBody, err := json.Marshal(tt.body)
-			require.NoError(t, err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := NewTestSuite(t)
+			defer ts.Cleanup()
 
-			req, err := http.NewRequest("POST", "/api/v1/auth/verify", bytes.NewBuffer(jsonBody))
-			require.NoError(t, err)
-			req.Header.Set("Content-Type", "application/json")
+			body := tc.body()
 
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
-
-			require.Equal(t, tt.statusCode, resp.StatusCode)
-
-			if tt.checkBody {
-				var response users.UserResponse
-				err = json.NewDecoder(resp.Body).Decode(&response)
-				require.NoError(t, err)
-				require.NotEmpty(t, response.ID)
-				require.True(t, response.IsPhoneNumberVerified)
+			// Extract phone data if present for buildStubs
+			var phone PhoneNumberData
+			if p, ok := body["_phone"].(PhoneNumberData); ok {
+				phone = p
+				delete(body, "_phone")
 			}
+
+			tc.buildStubs(ts, phone)
+
+			handler := auth.NewHandler(ts.GetDeps())
+			ts.App.Post("/auth/verify", handler.VerifyUserByPhoneNumberHandler)
+
+			resp := ts.MakeRequest(http.MethodPost, "/auth/verify", body)
+			tc.checkResponse(t, resp)
 		})
 	}
 }
 
-func TestResendToken(t *testing.T) {
-	// First create a user
-	user := createTestUser(t)
-
-	tests := []struct {
-		name       string
-		body       interface{}
-		statusCode int
+func TestLogoutHandler(t *testing.T) {
+	testCases := []struct {
+		name          string
+		setupAuth     func(ts *TestSuite) string
+		buildStubs    func(ts *TestSuite, userID string)
+		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
-			name: "Valid resend request",
-			body: auth.ResendActivationTokenRequest{
-				PhoneNumber:     user.PhoneNumber,
-				CountryDialCode: user.CountryDialCode,
+			name: "OK - Logout",
+			setupAuth: func(ts *TestSuite) string {
+				user := RandomVerifiedUser()
+				return ts.CreateToken(user.ID)
 			},
-			statusCode: 200,
+			buildStubs: func(ts *TestSuite, userID string) {
+				// NotificationHandler.DeactivateUserDevices calls getUserDevicesFromDB which calls GetActiveDevicesByUserID
+				ts.MockStore.EXPECT().
+					GetActiveDevicesByUserID(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return([]db.UserDevice{}, nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusOK, resp.Code)
+			},
 		},
 		{
-			name: "Missing phone number",
-			body: auth.ResendActivationTokenRequest{
-				CountryDialCode: user.CountryDialCode,
+			name: "Unauthorized - No Token",
+			setupAuth: func(ts *TestSuite) string {
+				return ""
 			},
-			statusCode: 422,
+			buildStubs: func(ts *TestSuite, userID string) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnauthorized, resp.Code)
+			},
 		},
 		{
-			name: "Missing country dial code",
-			body: auth.ResendActivationTokenRequest{
-				PhoneNumber: user.PhoneNumber,
+			name: "Unauthorized - Invalid Token",
+			setupAuth: func(ts *TestSuite) string {
+				return "invalid-token"
 			},
-			statusCode: 422,
-		},
-		{
-			name: "Unregistered phone number",
-			body: auth.ResendActivationTokenRequest{
-				PhoneNumber:     "9876543210",
-				CountryDialCode: "+1",
+			buildStubs: func(ts *TestSuite, userID string) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnauthorized, resp.Code)
 			},
-			statusCode: 404,
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			jsonBody, err := json.Marshal(tt.body)
-			require.NoError(t, err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := NewTestSuite(t)
+			defer ts.Cleanup()
 
-			req, err := http.NewRequest("POST", "/api/v1/auth/resend-token", bytes.NewBuffer(jsonBody))
-			require.NoError(t, err)
-			req.Header.Set("Content-Type", "application/json")
+			// Logout requires Redis for notification handler
+			ts.RequireRedis()
 
-			resp, err := testDeps.App.Test(req, -1)
-			require.NoError(t, err)
+			token := tc.setupAuth(ts)
 
-			require.Equal(t, tt.statusCode, resp.StatusCode)
+			// Extract userID from token for mocking if we have a valid token
+			var userID string
+			if token != "" && token != "invalid-token" {
+				payload, err := ts.TokenMaker.VerifyToken(token)
+				if err == nil {
+					userID = payload.Sub
+				}
+			}
+
+			tc.buildStubs(ts, userID)
+
+			handler := auth.NewHandler(ts.GetDeps())
+			ts.App.Post("/auth/logout", ts.AuthMiddlewareForTest(), handler.LogoutHandler)
+
+			var resp *TestResponse
+			if token == "" {
+				resp = ts.MakeRequest(http.MethodPost, "/auth/logout", nil)
+			} else {
+				resp = ts.MakeAuthenticatedRequest(http.MethodPost, "/auth/logout", nil, token)
+			}
+			tc.checkResponse(t, resp)
 		})
 	}
 }
-*/

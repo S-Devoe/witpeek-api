@@ -1,7 +1,10 @@
 package helpers
 
 import (
+	"encoding/json"
+	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,4 +68,28 @@ func PGTimestamptzToTimeOrNil(t pgtype.Timestamptz) *time.Time {
 		return &t.Time
 	}
 	return nil
+}
+
+func GetFloatValue(payload map[string]any, key string) (float64, error) {
+	value, exists := payload[key]
+	if !exists {
+		return 0, fmt.Errorf("%s is missing", key)
+	}
+
+	switch v := value.(type) {
+	case float64:
+		return v, nil
+	case float32:
+		return float64(v), nil
+	case int:
+		return float64(v), nil
+	case int64:
+		return float64(v), nil
+	case json.Number:
+		return v.Float64()
+	case string:
+		return strconv.ParseFloat(v, 64)
+	default:
+		return 0, fmt.Errorf("%s has unsupported type %T", key, value)
+	}
 }
