@@ -91,6 +91,8 @@ SELECT
     u.username,
     u.profile_type,
     u.image_url,
+    u.created_at,
+    u.updated_at,
     EXISTS (
         SELECT 1
         FROM follows f
@@ -114,6 +116,8 @@ type GetAnotherUserProfileRow struct {
 	Username    pgtype.Text     `json:"username"`
 	ProfileType UserProfileType `json:"profileType"`
 	ImageUrl    pgtype.Text     `json:"imageUrl"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
 	IsFollowing bool            `json:"isFollowing"`
 }
 
@@ -128,6 +132,8 @@ func (q *Queries) GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserP
 		&i.Username,
 		&i.ProfileType,
 		&i.ImageUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 		&i.IsFollowing,
 	)
 	return i, err

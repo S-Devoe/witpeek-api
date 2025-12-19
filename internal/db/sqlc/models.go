@@ -623,7 +623,6 @@ type IncidentResponseSetting struct {
 	DeactivationReason pgtype.Text        `json:"deactivationReason"`
 	CreatedAt          time.Time          `json:"createdAt"`
 	UpdatedAt          time.Time          `json:"updatedAt"`
-	IncidentExists     bool               `json:"incidentExists"`
 }
 
 type LiveStream struct {

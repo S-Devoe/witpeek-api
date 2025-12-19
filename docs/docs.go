@@ -2456,6 +2456,9 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "incidentExists": {
+                    "type": "boolean"
+                },
                 "isResponseActive": {
                     "type": "boolean"
                 },
