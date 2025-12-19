@@ -34,16 +34,31 @@ func TestCreatePostHandler(t *testing.T) {
 				return ts.CreateToken(user.ID)
 			},
 			buildStubs: func(ts *TestSuite, userID string) {
+				postID := RandomULID()
 				ts.MockStore.EXPECT().
 					CreatePost(gomock.Any(), gomock.Any()).
 					Times(1).
 					Return(db.CreatePostRow{
-						ID:           RandomULID(),
+						ID:           postID,
 						AuthorID:     userID,
 						Content:      pgtype.Text{String: "This is a test post", Valid: true},
 						PostType:     db.PostLocationTypeLocal,
 						LocationCode: "US-NY",
 						CreatedAt:    time.Now(),
+					}, nil)
+
+				// Incident response settings should be created after post
+				ts.MockStore.EXPECT().
+					CreateIncidentResponseSettings(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.IncidentResponseSetting{
+						ID:               RandomULID(),
+						SourceType:       db.IncidentSourceType("post"),
+						SourceID:         postID,
+						AuthorID:         userID,
+						IsResponseActive: true,
+						CreatedAt:        time.Now(),
+						UpdatedAt:        time.Now(),
 					}, nil)
 
 				// GetUserByID is called to get author info for notification
