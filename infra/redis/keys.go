@@ -8,6 +8,18 @@ func UserProfileKey(userID string) string {
 	return UserProfileKeyPrefix + userID
 }
 
+// UserProfileViewerKey returns a cache key for a user profile as seen by a specific viewer
+// This includes viewer-specific data like IsFollowing
+func UserProfileViewerKey(userID, viewerID string) string {
+	return fmt.Sprintf("user:profile:%s:viewer:%s", userID, viewerID)
+}
+
+// UserProfileViewerPattern returns a pattern to match all viewer-specific cache keys for a user
+// Used for invalidating all cached profiles when user updates their profile
+func UserProfileViewerPattern(userID string) string {
+	return fmt.Sprintf("user:profile:%s:viewer:*", userID)
+}
+
 // posts
 func PostLikeKey(postID string) string {
 	return fmt.Sprintf("post:{%s}:likes:set", postID)

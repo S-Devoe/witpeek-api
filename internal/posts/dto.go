@@ -7,13 +7,14 @@ import (
 )
 
 type CreatePostResponse struct {
-	ID           string              `json:"id"`
-	AuthorID     string              `json:"authorId"`
-	Content      *string             `json:"content"`
-	PostType     db.PostLocationType `json:"postType"`
-	MediaData    *MediaDataParams    `json:"mediaData,omitempty"`
-	LocationCode string              `json:"locationCode"`
-	CreatedAt    time.Time           `json:"createdAt"`
+	ID                 string              `json:"id"`
+	AuthorID           string              `json:"authorId"`
+	Content            *string             `json:"content"`
+	PostType           db.PostLocationType `json:"postType"`
+	MediaData          *MediaDataParams    `json:"mediaData,omitempty"`
+	LocationCode       string              `json:"locationCode"`
+	CreatedAt          time.Time           `json:"createdAt"`
+	IncidentResponseID *string             `json:"incidentId,omitempty"`
 }
 
 type PostResponse struct {

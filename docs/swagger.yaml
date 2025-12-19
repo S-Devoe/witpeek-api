@@ -332,6 +332,74 @@ definitions:
       message:
         type: string
     type: object
+  incidents.DeactivateIncidentRequest:
+    properties:
+      reason:
+        type: string
+    type: object
+  incidents.IncidentResponse:
+    properties:
+      activeResponderCount:
+        type: integer
+      authorId:
+        type: string
+      createdAt:
+        type: string
+      deactivatedAt:
+        type: string
+      deactivationReason:
+        type: string
+      id:
+        type: string
+      isResponseActive:
+        type: boolean
+      responderCount:
+        type: integer
+      sourceId:
+        type: string
+      sourceType:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  incidents.MessageResponse:
+    properties:
+      message:
+        type: string
+    type: object
+  incidents.RespondToIncidentRequest:
+    properties:
+      message:
+        type: string
+    type: object
+  incidents.ResponderResponse:
+    properties:
+      cancelledAt:
+        type: string
+      completedAt:
+        type: string
+      firstName:
+        description: User info
+        type: string
+      id:
+        type: string
+      imageUrl:
+        type: string
+      incidentId:
+        type: string
+      lastName:
+        type: string
+      respondedAt:
+        type: string
+      responderId:
+        type: string
+      responseMessage:
+        type: string
+      status:
+        type: string
+      username:
+        type: string
+    type: object
   livestream.CreateLiveStreamRequest:
     properties:
       latitude:
@@ -550,6 +618,8 @@ definitions:
       createdAt:
         type: string
       id:
+        type: string
+      incidentId:
         type: string
       locationCode:
         type: string
@@ -1158,6 +1228,223 @@ paths:
       summary: Unfollow a user
       tags:
       - follow
+  /incidents/{incidentId}/deactivate:
+    post:
+      consumes:
+      - application/json
+      description: Author can deactivate responses for their incident (no more responses
+        allowed)
+      parameters:
+      - description: Incident ID
+        in: path
+        name: incidentId
+        required: true
+        type: string
+      - description: Deactivation reason
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/incidents.DeactivateIncidentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Incident deactivated
+          schema:
+            $ref: '#/definitions/incidents.IncidentResponse'
+      security:
+      - BearerAuth: []
+      summary: Deactivate incident responses
+      tags:
+      - incidents
+  /incidents/{incidentId}/reactivate:
+    post:
+      consumes:
+      - application/json
+      description: Author can reactivate responses for their incident
+      parameters:
+      - description: Incident ID
+        in: path
+        name: incidentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Incident reactivated
+          schema:
+            $ref: '#/definitions/incidents.IncidentResponse'
+      security:
+      - BearerAuth: []
+      summary: Reactivate incident responses
+      tags:
+      - incidents
+  /incidents/{incidentId}/respond:
+    post:
+      consumes:
+      - application/json
+      description: Allows a user to respond to a security incident
+      parameters:
+      - description: Incident ID
+        in: path
+        name: incidentId
+        required: true
+        type: string
+      - description: Response details
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/incidents.RespondToIncidentRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Response created
+          schema:
+            $ref: '#/definitions/incidents.ResponderResponse'
+      security:
+      - BearerAuth: []
+      summary: Respond to an incident
+      tags:
+      - incidents
+  /incidents/{incidentId}/responders:
+    get:
+      consumes:
+      - application/json
+      description: Gets list of users who responded to an incident
+      parameters:
+      - description: Incident ID
+        in: path
+        name: incidentId
+        required: true
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: List of responders
+          schema:
+            items:
+              $ref: '#/definitions/incidents.ResponderResponse'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: Get incident responders
+      tags:
+      - incidents
+  /incidents/{sourceType}/{sourceId}:
+    get:
+      consumes:
+      - application/json
+      description: Gets incident response settings for a specific post or livestream
+      parameters:
+      - description: Source type (post or livestream)
+        in: path
+        name: sourceType
+        required: true
+        type: string
+      - description: Source ID (post ID or livestream ID)
+        in: path
+        name: sourceId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Incident details
+          schema:
+            $ref: '#/definitions/incidents.IncidentResponse'
+      security:
+      - BearerAuth: []
+      summary: Get incident details by source
+      tags:
+      - incidents
+  /incidents/my-responses:
+    get:
+      consumes:
+      - application/json
+      description: Get all incidents the current user has responded to
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: List of user's responses
+          schema:
+            items:
+              $ref: '#/definitions/incidents.ResponderResponse'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: Get my incident responses
+      tags:
+      - incidents
+  /incidents/responders/{responderId}/cancel:
+    post:
+      consumes:
+      - application/json
+      description: Responder can cancel their own response
+      parameters:
+      - description: Responder record ID
+        in: path
+        name: responderId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Response cancelled
+          schema:
+            $ref: '#/definitions/incidents.MessageResponse'
+      security:
+      - BearerAuth: []
+      summary: Cancel your response to an incident
+      tags:
+      - incidents
+  /incidents/responders/{responderId}/complete:
+    post:
+      consumes:
+      - application/json
+      description: Responder can mark their response as completed
+      parameters:
+      - description: Responder record ID
+        in: path
+        name: responderId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Response completed
+          schema:
+            $ref: '#/definitions/incidents.MessageResponse'
+      security:
+      - BearerAuth: []
+      summary: Mark your response as completed
+      tags:
+      - incidents
   /livestreams:
     post:
       consumes:
@@ -1567,8 +1854,8 @@ paths:
     delete:
       consumes:
       - application/json
-      description: Allows the logged-in user to unlike a post. Immediate feedback
-        via Redis; database sync happens asynchronously.
+      description: Allows the logged-in user to unlike a post. Request is queued for
+        processing via RabbitMQ.
       parameters:
       - description: Post ID
         in: path
@@ -1579,7 +1866,7 @@ paths:
       - application/json
       responses:
         "200":
-          description: Post unliked successfully
+          description: Post unlike request queued
           schema:
             $ref: '#/definitions/posts.LikedPostResponse'
       security:
@@ -1590,8 +1877,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Allows the logged-in user to like a post. Immediate feedback via
-        Redis; database sync happens asynchronously.
+      description: Allows the logged-in user to like a post. Request is queued for
+        processing via RabbitMQ.
       parameters:
       - description: Post ID
         in: path
@@ -1602,7 +1889,7 @@ paths:
       - application/json
       responses:
         "200":
-          description: Post liked successfully
+          description: Post like request queued
           schema:
             $ref: '#/definitions/posts.LikedPostResponse'
       security:

@@ -88,15 +88,24 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	profileCacheKey := redisx.UserProfileKey(updatedUser.ID)
+	// Invalidate all viewer-specific profile caches for this user
+	if h.Deps.RedisClient != nil {
+		// Delete the old simple profile key
+		profileCacheKey := redisx.UserProfileKey(updatedUser.ID)
+		h.Deps.RedisClient.Client.Del(goCtx, profileCacheKey)
 
-	err = h.Deps.RedisClient.Client.Del(goCtx, profileCacheKey).Err()
-
-	if err != nil {
-		h.Deps.Logger.PrintError(err, map[string]string{
-			"error":   err.Error(),
-			"message": "Error deleting user profile cache",
-		})
+		// Delete all viewer-specific profile caches using pattern matching
+		pattern := redisx.UserProfileViewerPattern(updatedUser.ID)
+		iter := h.Deps.RedisClient.Client.Scan(goCtx, 0, pattern, 100).Iterator()
+		for iter.Next(goCtx) {
+			h.Deps.RedisClient.Client.Del(goCtx, iter.Val())
+		}
+		if err := iter.Err(); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"action":  "invalidate_viewer_profile_caches",
+				"user_id": updatedUser.ID,
+			})
+		}
 	}
 
 	return responses.OKResponse(ctx, &UserResponseWithLocation{

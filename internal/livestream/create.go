@@ -172,6 +172,20 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		})
 	}
 
+	incidentId, _ := helpers.GenerateULID()
+	_, err = h.Deps.Store.CreateIncidentResponseSettings(goCtx, db.CreateIncidentResponseSettingsParams{
+		ID:         incidentId.String(),
+		SourceType: db.IncidentSourceTypeLivestream,
+		SourceID:   stream.ID,
+		AuthorID:   stream.HostID,
+	})
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "error creating incident response settings",
+		})
+	}
+
 	response := LiveStreamResponse{
 		ID:                stream.ID,
 		HostID:            stream.HostID,

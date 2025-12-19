@@ -102,6 +102,21 @@ func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
 		}
 	}
 
+	incidentId, _ := helpers.GenerateULID()
+
+	incident, err := h.Deps.Store.CreateIncidentResponseSettings(goCtx, db.CreateIncidentResponseSettingsParams{
+		ID:         incidentId.String(),
+		SourceType: db.IncidentSourceTypePost,
+		SourceID:   post.ID,
+		AuthorID:   post.AuthorID,
+	})
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "error creating incident response settings",
+		})
+	}
+
 	mediaData, err := UnmarshalMediaData(post.MediaData)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
@@ -111,12 +126,13 @@ func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
 	}
 
 	return responses.CreatedResponse(ctx, &CreatePostResponse{
-		ID:           post.ID,
-		AuthorID:     post.AuthorID,
-		Content:      helpers.PGTextToStringOrNil(post.Content),
-		PostType:     post.PostType,
-		LocationCode: post.LocationCode,
-		MediaData:    mediaData,
-		CreatedAt:    post.CreatedAt,
+		ID:                 post.ID,
+		AuthorID:           post.AuthorID,
+		Content:            helpers.PGTextToStringOrNil(post.Content),
+		PostType:           post.PostType,
+		LocationCode:       post.LocationCode,
+		MediaData:          mediaData,
+		CreatedAt:          post.CreatedAt,
+		IncidentResponseID: &incident.ID,
 	}, "Post created successfully")
 }
