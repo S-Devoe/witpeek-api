@@ -351,6 +351,8 @@ definitions:
         type: string
       id:
         type: string
+      incidentExists:
+        type: boolean
       isResponseActive:
         type: boolean
       responderCount:

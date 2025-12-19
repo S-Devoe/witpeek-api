@@ -63,10 +63,9 @@ func (h *Handler) GetIncidentBySourceHandler(c *fiber.Ctx) error {
 			DeactivatedAt:    pgtype.Timestamptz{Valid: false},
 			CreatedAt:        time.Now(),
 			UpdatedAt:        time.Now(),
-			IncidentExists:   false,
 		}
 
-		return responses.OKResponse(c, ToIncidentResponse(incident, 0, 0))
+		return responses.OKResponse(c, ToIncidentResponse(incident, false, 0, 0))
 	}
 
 	result, err := h.Deps.Store.GetIncidentBySourceWithResponderCount(goCtx, db.GetIncidentBySourceWithResponderCountParams{
@@ -90,10 +89,9 @@ func (h *Handler) GetIncidentBySourceHandler(c *fiber.Ctx) error {
 		DeactivationReason: result.DeactivationReason,
 		CreatedAt:          result.CreatedAt,
 		UpdatedAt:          result.UpdatedAt,
-		IncidentExists:     true,
 	}
 
-	return responses.OKResponse(c, ToIncidentResponse(incident, result.ResponderCount, result.ActiveResponderCount))
+	return responses.OKResponse(c, ToIncidentResponse(incident, true, result.ResponderCount, result.ActiveResponderCount))
 }
 
 // @Accept json
@@ -294,7 +292,7 @@ func (h *Handler) DeactivateIncidentHandler(c *fiber.Ctx) error {
 	// Get responder counts
 	result, _ := h.Deps.Store.GetIncidentWithResponderCount(goCtx, incidentID)
 
-	return responses.OKResponse(c, ToIncidentResponse(incident, result.ResponderCount, result.ActiveResponderCount))
+	return responses.OKResponse(c, ToIncidentResponse(incident, true, result.ResponderCount, result.ActiveResponderCount))
 }
 
 // @Accept json
@@ -351,7 +349,7 @@ func (h *Handler) ReactivateIncidentHandler(c *fiber.Ctx) error {
 	// Get responder counts
 	result, _ := h.Deps.Store.GetIncidentWithResponderCount(goCtx, incidentID)
 
-	return responses.OKResponse(c, ToIncidentResponse(incident, result.ResponderCount, result.ActiveResponderCount))
+	return responses.OKResponse(c, ToIncidentResponse(incident, true, result.ResponderCount, result.ActiveResponderCount))
 }
 
 // @Accept json

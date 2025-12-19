@@ -1,6 +1,8 @@
 package incidents
 
-import db "github.com/witpeek/internal/db/sqlc"
+import (
+	db "github.com/witpeek/internal/db/sqlc"
+)
 
 // Request DTOs
 // (No CreateIncidentRequest, incidents are created automatically with posts/livestreams)
@@ -30,6 +32,7 @@ type IncidentResponse struct {
 	ActiveResponderCount int64   `json:"activeResponderCount"`
 	CreatedAt            string  `json:"createdAt"`
 	UpdatedAt            string  `json:"updatedAt"`
+	IncidentExists       bool    `json:"incidentExists"`
 }
 
 type ResponderResponse struct {
@@ -53,7 +56,7 @@ type MessageResponse struct {
 }
 
 // Helper functions to convert DB models to responses
-func ToIncidentResponse(incident db.IncidentResponseSetting, responderCount, activeCount int64) *IncidentResponse {
+func ToIncidentResponse(incident db.IncidentResponseSetting, incidentExists bool, responderCount, activeCount int64) *IncidentResponse {
 	resp := &IncidentResponse{
 		ID:                   incident.ID,
 		SourceType:           string(incident.SourceType),
@@ -64,6 +67,7 @@ func ToIncidentResponse(incident db.IncidentResponseSetting, responderCount, act
 		ActiveResponderCount: activeCount,
 		CreatedAt:            incident.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt:            incident.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		IncidentExists:       incidentExists,
 	}
 
 	if incident.DeactivatedAt.Valid {

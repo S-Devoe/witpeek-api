@@ -131,6 +131,8 @@ SELECT
     u.username,
     u.profile_type,
     u.image_url,
+    u.created_at,
+    u.updated_at,
     EXISTS (
         SELECT 1
         FROM follows f
