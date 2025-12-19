@@ -15,7 +15,7 @@ func createNewPost(t *testing.T) Post {
 
 	user := CreateRandomUserWithName(t)
 
-	mediaData := map[string]interface{}{
+	mediaData := map[string]any{
 		"fileUrl":  "https://example.com/files/picture.png",
 		"name":     "picture.png",
 		"mimeType": "image/jpg",

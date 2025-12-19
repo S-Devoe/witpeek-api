@@ -83,7 +83,7 @@ func (h *Handler) GetUsersNearbyHandler(c *fiber.Ctx) error {
 
 	var query GetNearbyUsersQuery
 	if err := c.QueryParser(&query); err != nil {
-		return responses.BadRequest(c, fmt.Errorf("Invalid query parameters: %w", err))
+		return responses.BadRequest(c, fmt.Errorf("invalid query parameters: %w", err))
 	}
 
 	v := validator.New()
@@ -101,9 +101,16 @@ func (h *Handler) GetUsersNearbyHandler(c *fiber.Ctx) error {
 		Radius:        constants.DefaultRadiusRange,
 		CurrentUserID: accessTokenPayload.Sub,
 	})
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "Error retrieving nearby users count",
+		})
+		return responses.ServerError(c, err)
+	}
 	paginationParams, err := helpers.GetPaginationParamsWithCap(c, int(count))
 	if err != nil {
-		return responses.BadRequest(c, fmt.Errorf("Invalid pagination parameters: %w", err))
+		return responses.BadRequest(c, fmt.Errorf("invalid pagination parameters: %w", err))
 	}
 
 	users, err := h.Deps.Store.GetNearbyUsers(goCtx, db.GetNearbyUsersParams{
@@ -163,6 +170,7 @@ func (h *Handler) GetUsersNearbyHandler(c *fiber.Ctx) error {
 // @Router /users/{id} [get]
 func (h *Handler) GetOtherUserProfileHandler(c *fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	viewerID := accessTokenPayload.Sub
 
 	userId := c.Params("id")
 
@@ -171,23 +179,28 @@ func (h *Handler) GetOtherUserProfileHandler(c *fiber.Ctx) error {
 	if !v.Valid() {
 		return responses.ValidationFailed(c, v.Errors)
 	}
-	profileCacheKey := redisx.UserProfileKey(userId)
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	jsonStr, err := h.Deps.RedisClient.Client.Get(goCtx, profileCacheKey).Result()
-	if err == nil {
-		var cachedUser db.GetAnotherUserProfileRow
-		err := json.Unmarshal([]byte(jsonStr), &cachedUser)
+	// Use viewer-specific cache key so IsFollowing is correct per viewer
+	cacheKey := redisx.UserProfileViewerKey(userId, viewerID)
+
+	// Try to get from cache first
+	if h.Deps.RedisClient != nil {
+		cachedData, err := h.Deps.RedisClient.Client.Get(goCtx, cacheKey).Result()
 		if err == nil {
-			return responses.OKResponse(c, cachedUser)
+			var cachedUser db.GetAnotherUserProfileRow
+			if json.Unmarshal([]byte(cachedData), &cachedUser) == nil {
+				return responses.OKResponse(c, cachedUser)
+			}
 		}
 	}
 
+	// Cache miss - fetch from DB
 	user, err := h.Deps.Store.GetAnotherUserProfile(goCtx, db.GetAnotherUserProfileParams{
 		ID:         userId,
-		FollowerID: accessTokenPayload.Sub,
+		FollowerID: viewerID,
 	})
 	if err != nil {
 		if errors.Is(err, db.ErrRecordNotFound) {
@@ -196,22 +209,17 @@ func (h *Handler) GetOtherUserProfileHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	jsonData, err := json.Marshal(user)
-	if err != nil {
-		h.Deps.Logger.PrintError(err, map[string]string{
-			"error":   err.Error(),
-			"message": "Error serializing user profile to JSON",
-		})
-	} else {
-		err = h.Deps.RedisClient.Client.Set(goCtx, profileCacheKey, jsonData, redisx.ThirtyDaysCacheTTL).Err()
-		if err != nil {
-			h.Deps.Logger.PrintError(err, map[string]string{
-				"error":   err.Error(),
-				"message": "Error caching user profile",
-			})
+	// Cache the result with 1 day TTL
+	if h.Deps.RedisClient != nil {
+		if jsonData, err := json.Marshal(user); err == nil {
+			if err := h.Deps.RedisClient.Client.Set(goCtx, cacheKey, jsonData, redisx.OneDayCacheTTL).Err(); err != nil {
+				h.Deps.Logger.PrintError(err, map[string]string{
+					"action":  "cache_user_profile",
+					"user_id": userId,
+				})
+			}
 		}
 	}
 
 	return responses.OKResponse(c, user)
-
 }

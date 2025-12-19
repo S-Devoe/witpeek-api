@@ -542,6 +542,350 @@ const docTemplate = `{
                 }
             }
         },
+        "/incidents/my-responses": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get all incidents the current user has responded to",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "incidents"
+                ],
+                "summary": "Get my incident responses",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Items per page",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "List of user's responses",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/incidents.ResponderResponse"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/incidents/responders/{responderId}/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Responder can cancel their own response",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "incidents"
+                ],
+                "summary": "Cancel your response to an incident",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Responder record ID",
+                        "name": "responderId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Response cancelled",
+                        "schema": {
+                            "$ref": "#/definitions/incidents.MessageResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/incidents/responders/{responderId}/complete": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Responder can mark their response as completed",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "incidents"
+                ],
+                "summary": "Mark your response as completed",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Responder record ID",
+                        "name": "responderId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Response completed",
+                        "schema": {
+                            "$ref": "#/definitions/incidents.MessageResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/incidents/{incidentId}/deactivate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Author can deactivate responses for their incident (no more responses allowed)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "incidents"
+                ],
+                "summary": "Deactivate incident responses",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Incident ID",
+                        "name": "incidentId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Deactivation reason",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/incidents.DeactivateIncidentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Incident deactivated",
+                        "schema": {
+                            "$ref": "#/definitions/incidents.IncidentResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/incidents/{incidentId}/reactivate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Author can reactivate responses for their incident",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "incidents"
+                ],
+                "summary": "Reactivate incident responses",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Incident ID",
+                        "name": "incidentId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Incident reactivated",
+                        "schema": {
+                            "$ref": "#/definitions/incidents.IncidentResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/incidents/{incidentId}/respond": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Allows a user to respond to a security incident",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "incidents"
+                ],
+                "summary": "Respond to an incident",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Incident ID",
+                        "name": "incidentId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Response details",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/incidents.RespondToIncidentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Response created",
+                        "schema": {
+                            "$ref": "#/definitions/incidents.ResponderResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/incidents/{incidentId}/responders": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Gets list of users who responded to an incident",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "incidents"
+                ],
+                "summary": "Get incident responders",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Incident ID",
+                        "name": "incidentId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Items per page",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "List of responders",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/incidents.ResponderResponse"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/incidents/{sourceType}/{sourceId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Gets incident response settings for a specific post or livestream",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "incidents"
+                ],
+                "summary": "Get incident details by source",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Source type (post or livestream)",
+                        "name": "sourceType",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Source ID (post ID or livestream ID)",
+                        "name": "sourceId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Incident details",
+                        "schema": {
+                            "$ref": "#/definitions/incidents.IncidentResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/livestreams": {
             "post": {
                 "security": [
@@ -1235,7 +1579,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Allows the logged-in user to like a post. Immediate feedback via Redis; database sync happens asynchronously.",
+                "description": "Allows the logged-in user to like a post. Request is queued for processing via RabbitMQ.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1257,7 +1601,7 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Post liked successfully",
+                        "description": "Post like request queued",
                         "schema": {
                             "$ref": "#/definitions/posts.LikedPostResponse"
                         }
@@ -1270,7 +1614,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Allows the logged-in user to unlike a post. Immediate feedback via Redis; database sync happens asynchronously.",
+                "description": "Allows the logged-in user to unlike a post. Request is queued for processing via RabbitMQ.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1292,7 +1636,7 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Post unliked successfully",
+                        "description": "Post unlike request queued",
                         "schema": {
                             "$ref": "#/definitions/posts.LikedPostResponse"
                         }
@@ -2083,6 +2427,110 @@ const docTemplate = `{
                 }
             }
         },
+        "incidents.DeactivateIncidentRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "incidents.IncidentResponse": {
+            "type": "object",
+            "properties": {
+                "activeResponderCount": {
+                    "type": "integer"
+                },
+                "authorId": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "deactivatedAt": {
+                    "type": "string"
+                },
+                "deactivationReason": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isResponseActive": {
+                    "type": "boolean"
+                },
+                "responderCount": {
+                    "type": "integer"
+                },
+                "sourceId": {
+                    "type": "string"
+                },
+                "sourceType": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "incidents.MessageResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "incidents.RespondToIncidentRequest": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "incidents.ResponderResponse": {
+            "type": "object",
+            "properties": {
+                "cancelledAt": {
+                    "type": "string"
+                },
+                "completedAt": {
+                    "type": "string"
+                },
+                "firstName": {
+                    "description": "User info",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "imageUrl": {
+                    "type": "string"
+                },
+                "incidentId": {
+                    "type": "string"
+                },
+                "lastName": {
+                    "type": "string"
+                },
+                "respondedAt": {
+                    "type": "string"
+                },
+                "responderId": {
+                    "type": "string"
+                },
+                "responseMessage": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
         "livestream.CreateLiveStreamRequest": {
             "type": "object",
             "required": [
@@ -2421,6 +2869,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "id": {
+                    "type": "string"
+                },
+                "incidentId": {
                     "type": "string"
                 },
                 "locationCode": {
