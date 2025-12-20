@@ -1685,6 +1685,36 @@ func (mr *MockStoreMockRecorder) GetUserChatsWithLastMessage(ctx, userID any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserChatsWithLastMessage", reflect.TypeOf((*MockStore)(nil).GetUserChatsWithLastMessage), ctx, userID)
 }
 
+// GetUserFollowersDetailsByUserID mocks base method.
+func (m *MockStore) GetUserFollowersDetailsByUserID(ctx context.Context, arg db.GetUserFollowersDetailsByUserIDParams) ([]db.GetUserFollowersDetailsByUserIDRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserFollowersDetailsByUserID", ctx, arg)
+	ret0, _ := ret[0].([]db.GetUserFollowersDetailsByUserIDRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserFollowersDetailsByUserID indicates an expected call of GetUserFollowersDetailsByUserID.
+func (mr *MockStoreMockRecorder) GetUserFollowersDetailsByUserID(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserFollowersDetailsByUserID", reflect.TypeOf((*MockStore)(nil).GetUserFollowersDetailsByUserID), ctx, arg)
+}
+
+// GetUserFollowingDetailsByUserID mocks base method.
+func (m *MockStore) GetUserFollowingDetailsByUserID(ctx context.Context, arg db.GetUserFollowingDetailsByUserIDParams) ([]db.GetUserFollowingDetailsByUserIDRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserFollowingDetailsByUserID", ctx, arg)
+	ret0, _ := ret[0].([]db.GetUserFollowingDetailsByUserIDRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserFollowingDetailsByUserID indicates an expected call of GetUserFollowingDetailsByUserID.
+func (mr *MockStoreMockRecorder) GetUserFollowingDetailsByUserID(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserFollowingDetailsByUserID", reflect.TypeOf((*MockStore)(nil).GetUserFollowingDetailsByUserID), ctx, arg)
+}
+
 // GetUserIncidentResponses mocks base method.
 func (m *MockStore) GetUserIncidentResponses(ctx context.Context, arg db.GetUserIncidentResponsesParams) ([]db.GetUserIncidentResponsesRow, error) {
 	m.ctrl.T.Helper()

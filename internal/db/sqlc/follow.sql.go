@@ -7,6 +7,9 @@ package db
 
 import (
 	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const followUser = `-- name: FollowUser :exec
@@ -75,6 +78,130 @@ func (q *Queries) GetFollowerIDsByUserID(ctx context.Context, arg GetFollowerIDs
 	for rows.Next() {
 		var i GetFollowerIDsByUserIDRow
 		if err := rows.Scan(&i.UserID, &i.Cursor); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getUserFollowersDetailsByUserID = `-- name: GetUserFollowersDetailsByUserID :many
+SELECT 
+  u.id AS user_id,
+  u.username,
+  u.name,
+  u.image_url,
+  u.created_at,
+  f.id AS cursor
+FROM follows f
+JOIN users u ON f.follower_id = u.id
+WHERE f.followed_id = $2
+  AND u.is_suspended = false
+  AND (
+    NULLIF($3, '') IS NULL
+    OR f.id < $3
+  )
+ORDER BY f.id DESC
+LIMIT $1
+`
+
+type GetUserFollowersDetailsByUserIDParams struct {
+	Limit      int32       `json:"limit"`
+	FollowedID string      `json:"followedId"`
+	Cursor     interface{} `json:"cursor"`
+}
+
+type GetUserFollowersDetailsByUserIDRow struct {
+	UserID    string      `json:"userId"`
+	Username  pgtype.Text `json:"username"`
+	Name      pgtype.Text `json:"name"`
+	ImageUrl  pgtype.Text `json:"imageUrl"`
+	CreatedAt time.Time   `json:"createdAt"`
+	Cursor    string      `json:"cursor"`
+}
+
+func (q *Queries) GetUserFollowersDetailsByUserID(ctx context.Context, arg GetUserFollowersDetailsByUserIDParams) ([]GetUserFollowersDetailsByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, getUserFollowersDetailsByUserID, arg.Limit, arg.FollowedID, arg.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetUserFollowersDetailsByUserIDRow{}
+	for rows.Next() {
+		var i GetUserFollowersDetailsByUserIDRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Username,
+			&i.Name,
+			&i.ImageUrl,
+			&i.CreatedAt,
+			&i.Cursor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getUserFollowingDetailsByUserID = `-- name: GetUserFollowingDetailsByUserID :many
+SELECT 
+  u.id AS user_id,
+  u.username,
+  u.name,
+  u.image_url,
+  u.created_at,
+  f.id AS cursor
+FROM follows f
+JOIN users u ON f.followed_id = u.id
+WHERE f.follower_id = $2
+  AND u.is_suspended = false
+  AND (
+    NULLIF($3, '') IS NULL
+    OR f.id < $3
+  )
+ORDER BY f.id DESC
+LIMIT $1
+`
+
+type GetUserFollowingDetailsByUserIDParams struct {
+	Limit      int32       `json:"limit"`
+	FollowerID string      `json:"followerId"`
+	Cursor     interface{} `json:"cursor"`
+}
+
+type GetUserFollowingDetailsByUserIDRow struct {
+	UserID    string      `json:"userId"`
+	Username  pgtype.Text `json:"username"`
+	Name      pgtype.Text `json:"name"`
+	ImageUrl  pgtype.Text `json:"imageUrl"`
+	CreatedAt time.Time   `json:"createdAt"`
+	Cursor    string      `json:"cursor"`
+}
+
+func (q *Queries) GetUserFollowingDetailsByUserID(ctx context.Context, arg GetUserFollowingDetailsByUserIDParams) ([]GetUserFollowingDetailsByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, getUserFollowingDetailsByUserID, arg.Limit, arg.FollowerID, arg.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetUserFollowingDetailsByUserIDRow{}
+	for rows.Next() {
+		var i GetUserFollowingDetailsByUserIDRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Username,
+			&i.Name,
+			&i.ImageUrl,
+			&i.CreatedAt,
+			&i.Cursor,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

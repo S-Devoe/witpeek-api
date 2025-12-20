@@ -142,6 +142,8 @@ type Querier interface {
 	GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg GetUserByIdOrEmailorFullPhoneNumberParams) (GetUserByIdOrEmailorFullPhoneNumberRow, error)
 	GetUserChatHistory(ctx context.Context, arg GetUserChatHistoryParams) ([]GetUserChatHistoryRow, error)
 	GetUserChatsWithLastMessage(ctx context.Context, userID string) ([]GetUserChatsWithLastMessageRow, error)
+	GetUserFollowersDetailsByUserID(ctx context.Context, arg GetUserFollowersDetailsByUserIDParams) ([]GetUserFollowersDetailsByUserIDRow, error)
+	GetUserFollowingDetailsByUserID(ctx context.Context, arg GetUserFollowingDetailsByUserIDParams) ([]GetUserFollowingDetailsByUserIDRow, error)
 	GetUserIncidentResponses(ctx context.Context, arg GetUserIncidentResponsesParams) ([]GetUserIncidentResponsesRow, error)
 	GetUserLiveStreamHistory(ctx context.Context, arg GetUserLiveStreamHistoryParams) ([]GetUserLiveStreamHistoryRow, error)
 	GetUserMessageStatus(ctx context.Context, arg GetUserMessageStatusParams) (MessageState, error)
