@@ -72,11 +72,11 @@ func (h *CommentHandler) GetCommentsHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	var comment_responses []GetCommentsResponse = []GetCommentsResponse{}
+	var commentResponses []GetCommentsResponse = []GetCommentsResponse{}
 
 	for _, comment := range comments {
 
-		comment_responses = append(comment_responses, GetCommentsResponse{
+		commentResponses = append(commentResponses, GetCommentsResponse{
 			ID:                comment.ID,
 			AuthorID:          comment.AuthorID,
 			AuthorName:        helpers.PGTextToStringOrNil(comment.AuthorName),
@@ -94,14 +94,14 @@ func (h *CommentHandler) GetCommentsHandler(ctx *fiber.Ctx) error {
 	nextCursor := ""
 	if int32(len(comments)) > int32(constants.DefaultPageSize) {
 		hasMore = true
-		comment_responses = comment_responses[:constants.DefaultPageSize]
+		commentResponses = commentResponses[:constants.DefaultPageSize]
 	}
 	if len(comments) > 0 && hasMore {
-		nextCursor = comment_responses[len(comment_responses)-1].ID
+		nextCursor = commentResponses[len(commentResponses)-1].ID
 	}
 
 	return responses.OKResponse(ctx, GetPostCommentsResponse{
-		Results:    comment_responses,
+		Results:    commentResponses,
 		HasMore:    hasMore,
 		NextCursor: nextCursor,
 	})
