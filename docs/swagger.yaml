@@ -332,6 +332,32 @@ definitions:
       message:
         type: string
     type: object
+  follow.GetUserFollowsDetailsRows:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: string
+      imageUrl:
+        type: string
+      name:
+        type: string
+      userId:
+        type: string
+      username:
+        type: string
+    type: object
+  follow.UserFollowsResponse:
+    properties:
+      hasMore:
+        type: boolean
+      nextCursor:
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/follow.GetUserFollowsDetailsRows'
+        type: array
+    type: object
   incidents.DeactivateIncidentRequest:
     properties:
       reason:
@@ -1228,6 +1254,60 @@ paths:
       security:
       - BearerAuth: []
       summary: Unfollow a user
+      tags:
+      - follow
+  /followers/{userID}:
+    get:
+      consumes:
+      - application/json
+      description: Retrieves a paginated list of followers for a specified user
+      parameters:
+      - description: ID of the user whose followers are to be retrieved
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cursor for pagination
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: List of followers retrieved successfully
+          schema:
+            $ref: '#/definitions/follow.UserFollowsResponse'
+      security:
+      - BearerAuth: []
+      summary: Get followers of a user
+      tags:
+      - follow
+  /following/{userID}:
+    get:
+      consumes:
+      - application/json
+      description: Retrieves a paginated list of users that a specified user is following
+      parameters:
+      - description: ID of the user whose following list is to be retrieved
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cursor for pagination
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: List of followed users retrieved successfully
+          schema:
+            $ref: '#/definitions/follow.UserFollowsResponse'
+      security:
+      - BearerAuth: []
+      summary: Get users followed by a user
       tags:
       - follow
   /incidents/{incidentId}/deactivate:

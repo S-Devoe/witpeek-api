@@ -54,7 +54,7 @@ SELECT
   u.name,
   u.image_url,
   u.created_at,
-  f.id AS cursor
+  f.id AS cursor -- this is the follow id, and it is used for pagination here 
 FROM follows f
 JOIN users u ON f.follower_id = u.id
 WHERE f.followed_id = sqlc.arg(followed_id)
