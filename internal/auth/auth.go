@@ -12,6 +12,7 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
+	twiliosender "github.com/witpeek/infra/twilio"
 
 	"github.com/witpeek/internal/tokens"
 	"github.com/witpeek/internal/users"
@@ -127,7 +128,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 			return responses.RateLimitExceeded(ctx, err.Error())
 		}
 
-		twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
+		twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext, twiliosender.CodeTypeVerification)
 		if twilioErr != nil {
 			h.Deps.Logger.PrintError(twilioErr, map[string]string{
 				"error":   twilioErr.Error(),
@@ -149,7 +150,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 
 	// log.Println("Generated OTP token:", token.Plaintext)
 
-	twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext)
+	twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext, twiliosender.CodeTypeLogin)
 	if twilioErr != nil {
 		h.Deps.Logger.PrintError(twilioErr, map[string]string{
 			"error":   twilioErr.Error(),

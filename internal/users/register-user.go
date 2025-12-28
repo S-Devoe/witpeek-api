@@ -10,6 +10,7 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
+	twiliosender "github.com/witpeek/infra/twilio"
 	db "github.com/witpeek/internal/db/sqlc"
 
 	"github.com/witpeek/internal/tokens"
@@ -69,7 +70,7 @@ func (h *Handler) RegisterUserHandler(ctx *fiber.Ctx) error {
 			})
 		}
 
-		twilioErr := h.Deps.Twilio.SendOTP(userPhoneNumber, token.Plaintext)
+		twilioErr := h.Deps.Twilio.SendOTP(userPhoneNumber, token.Plaintext, twiliosender.CodeTypeVerification)
 		if twilioErr != nil {
 			h.Deps.Logger.PrintError(twilioErr, map[string]string{
 				"error":   twilioErr.Error(),
