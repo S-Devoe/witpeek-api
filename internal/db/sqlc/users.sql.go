@@ -39,16 +39,17 @@ func (q *Queries) CountNearbyUsersForNotification(ctx context.Context, arg Count
 }
 
 const createUserPartial = `-- name: CreateUserPartial :one
-INSERT INTO users (id, phone_number, country_dial_code, country)
-VALUES ($1, $2, $3, $4)
-RETURNING id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, email, profile_type, created_at, updated_at, location, location_enabled
+INSERT INTO users (id, phone_number, country_dial_code, country, email)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, created_at, updated_at, location, location_enabled
 `
 
 type CreateUserPartialParams struct {
-	ID              string `json:"id"`
-	PhoneNumber     string `json:"phoneNumber"`
-	CountryDialCode string `json:"countryDialCode"`
-	Country         string `json:"country"`
+	ID              string      `json:"id"`
+	PhoneNumber     string      `json:"phoneNumber"`
+	CountryDialCode string      `json:"countryDialCode"`
+	Country         string      `json:"country"`
+	Email           pgtype.Text `json:"email"`
 }
 
 func (q *Queries) CreateUserPartial(ctx context.Context, arg CreateUserPartialParams) (User, error) {
@@ -57,6 +58,7 @@ func (q *Queries) CreateUserPartial(ctx context.Context, arg CreateUserPartialPa
 		arg.PhoneNumber,
 		arg.CountryDialCode,
 		arg.Country,
+		arg.Email,
 	)
 	var i User
 	err := row.Scan(
@@ -68,7 +70,7 @@ func (q *Queries) CreateUserPartial(ctx context.Context, arg CreateUserPartialPa
 		&i.PhoneNumber,
 		&i.CountryDialCode,
 		&i.Country,
-		&i.IsPhoneNumberVerified,
+		&i.IsAccountVerified,
 		&i.IsSuspended,
 		&i.ImageUrl,
 		&i.FullPhoneNumber,
@@ -307,8 +309,82 @@ func (q *Queries) GetNearbyUsersCount(ctx context.Context, arg GetNearbyUsersCou
 	return count, err
 }
 
+const getUserByEmail = `-- name: GetUserByEmail :one
+SELECT  
+  id,
+  first_name,
+  last_name,
+  name,
+  username,
+  profile_type,
+  phone_number,
+  country_dial_code,
+  country,
+  full_phone_number,
+  image_url,
+  email,
+  is_account_verified,
+  location_enabled,
+  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
+  is_suspended,
+  created_at,
+  updated_at FROM users
+WHERE email = $1
+LIMIT 1
+`
+
+type GetUserByEmailRow struct {
+	ID                string          `json:"id"`
+	FirstName         pgtype.Text     `json:"firstName"`
+	LastName          pgtype.Text     `json:"lastName"`
+	Name              pgtype.Text     `json:"name"`
+	Username          pgtype.Text     `json:"username"`
+	ProfileType       UserProfileType `json:"profileType"`
+	PhoneNumber       string          `json:"phoneNumber"`
+	CountryDialCode   string          `json:"countryDialCode"`
+	Country           string          `json:"country"`
+	FullPhoneNumber   string          `json:"fullPhoneNumber"`
+	ImageUrl          pgtype.Text     `json:"imageUrl"`
+	Email             pgtype.Text     `json:"email"`
+	IsAccountVerified bool            `json:"isAccountVerified"`
+	LocationEnabled   bool            `json:"locationEnabled"`
+	Latitude          float64         `json:"latitude"`
+	Longitude         float64         `json:"longitude"`
+	IsSuspended       bool            `json:"isSuspended"`
+	CreatedAt         time.Time       `json:"createdAt"`
+	UpdatedAt         time.Time       `json:"updatedAt"`
+}
+
+func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUserByEmailRow, error) {
+	row := q.db.QueryRow(ctx, getUserByEmail, email)
+	var i GetUserByEmailRow
+	err := row.Scan(
+		&i.ID,
+		&i.FirstName,
+		&i.LastName,
+		&i.Name,
+		&i.Username,
+		&i.ProfileType,
+		&i.PhoneNumber,
+		&i.CountryDialCode,
+		&i.Country,
+		&i.FullPhoneNumber,
+		&i.ImageUrl,
+		&i.Email,
+		&i.IsAccountVerified,
+		&i.LocationEnabled,
+		&i.Latitude,
+		&i.Longitude,
+		&i.IsSuspended,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_phone_number_verified, is_suspended, image_url, full_phone_number, email, profile_type, created_at, updated_at, location, location_enabled FROM users
+SELECT id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, created_at, updated_at, location, location_enabled FROM users
 WHERE id = $1
 LIMIT 1
 `
@@ -325,7 +401,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.PhoneNumber,
 		&i.CountryDialCode,
 		&i.Country,
-		&i.IsPhoneNumberVerified,
+		&i.IsAccountVerified,
 		&i.IsSuspended,
 		&i.ImageUrl,
 		&i.FullPhoneNumber,
@@ -353,7 +429,7 @@ SELECT
   full_phone_number,
   image_url,
   email,
-  is_phone_number_verified,
+  is_account_verified,
   location_enabled,
   COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
@@ -371,25 +447,25 @@ type GetUserByIdOrEmailorFullPhoneNumberParams struct {
 }
 
 type GetUserByIdOrEmailorFullPhoneNumberRow struct {
-	ID                    string          `json:"id"`
-	FirstName             pgtype.Text     `json:"firstName"`
-	LastName              pgtype.Text     `json:"lastName"`
-	Name                  pgtype.Text     `json:"name"`
-	Username              pgtype.Text     `json:"username"`
-	ProfileType           UserProfileType `json:"profileType"`
-	PhoneNumber           string          `json:"phoneNumber"`
-	CountryDialCode       string          `json:"countryDialCode"`
-	Country               string          `json:"country"`
-	FullPhoneNumber       string          `json:"fullPhoneNumber"`
-	ImageUrl              pgtype.Text     `json:"imageUrl"`
-	Email                 pgtype.Text     `json:"email"`
-	IsPhoneNumberVerified bool            `json:"isPhoneNumberVerified"`
-	LocationEnabled       bool            `json:"locationEnabled"`
-	Latitude              float64         `json:"latitude"`
-	Longitude             float64         `json:"longitude"`
-	IsSuspended           bool            `json:"isSuspended"`
-	CreatedAt             time.Time       `json:"createdAt"`
-	UpdatedAt             time.Time       `json:"updatedAt"`
+	ID                string          `json:"id"`
+	FirstName         pgtype.Text     `json:"firstName"`
+	LastName          pgtype.Text     `json:"lastName"`
+	Name              pgtype.Text     `json:"name"`
+	Username          pgtype.Text     `json:"username"`
+	ProfileType       UserProfileType `json:"profileType"`
+	PhoneNumber       string          `json:"phoneNumber"`
+	CountryDialCode   string          `json:"countryDialCode"`
+	Country           string          `json:"country"`
+	FullPhoneNumber   string          `json:"fullPhoneNumber"`
+	ImageUrl          pgtype.Text     `json:"imageUrl"`
+	Email             pgtype.Text     `json:"email"`
+	IsAccountVerified bool            `json:"isAccountVerified"`
+	LocationEnabled   bool            `json:"locationEnabled"`
+	Latitude          float64         `json:"latitude"`
+	Longitude         float64         `json:"longitude"`
+	IsSuspended       bool            `json:"isSuspended"`
+	CreatedAt         time.Time       `json:"createdAt"`
+	UpdatedAt         time.Time       `json:"updatedAt"`
 }
 
 func (q *Queries) GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg GetUserByIdOrEmailorFullPhoneNumberParams) (GetUserByIdOrEmailorFullPhoneNumberRow, error) {
@@ -408,7 +484,7 @@ func (q *Queries) GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg G
 		&i.FullPhoneNumber,
 		&i.ImageUrl,
 		&i.Email,
-		&i.IsPhoneNumberVerified,
+		&i.IsAccountVerified,
 		&i.LocationEnabled,
 		&i.Latitude,
 		&i.Longitude,
@@ -464,7 +540,7 @@ RETURNING
   full_phone_number,
   image_url,
   email,
-  is_phone_number_verified,
+  is_account_verified,
   location_enabled,
   COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
@@ -484,25 +560,25 @@ type UpdateUserProfileParams struct {
 }
 
 type UpdateUserProfileRow struct {
-	ID                    string          `json:"id"`
-	FirstName             pgtype.Text     `json:"firstName"`
-	LastName              pgtype.Text     `json:"lastName"`
-	Name                  pgtype.Text     `json:"name"`
-	Username              pgtype.Text     `json:"username"`
-	ProfileType           UserProfileType `json:"profileType"`
-	PhoneNumber           string          `json:"phoneNumber"`
-	CountryDialCode       string          `json:"countryDialCode"`
-	Country               string          `json:"country"`
-	FullPhoneNumber       string          `json:"fullPhoneNumber"`
-	ImageUrl              pgtype.Text     `json:"imageUrl"`
-	Email                 pgtype.Text     `json:"email"`
-	IsPhoneNumberVerified bool            `json:"isPhoneNumberVerified"`
-	LocationEnabled       bool            `json:"locationEnabled"`
-	Latitude              float64         `json:"latitude"`
-	Longitude             float64         `json:"longitude"`
-	IsSuspended           bool            `json:"isSuspended"`
-	CreatedAt             time.Time       `json:"createdAt"`
-	UpdatedAt             time.Time       `json:"updatedAt"`
+	ID                string          `json:"id"`
+	FirstName         pgtype.Text     `json:"firstName"`
+	LastName          pgtype.Text     `json:"lastName"`
+	Name              pgtype.Text     `json:"name"`
+	Username          pgtype.Text     `json:"username"`
+	ProfileType       UserProfileType `json:"profileType"`
+	PhoneNumber       string          `json:"phoneNumber"`
+	CountryDialCode   string          `json:"countryDialCode"`
+	Country           string          `json:"country"`
+	FullPhoneNumber   string          `json:"fullPhoneNumber"`
+	ImageUrl          pgtype.Text     `json:"imageUrl"`
+	Email             pgtype.Text     `json:"email"`
+	IsAccountVerified bool            `json:"isAccountVerified"`
+	LocationEnabled   bool            `json:"locationEnabled"`
+	Latitude          float64         `json:"latitude"`
+	Longitude         float64         `json:"longitude"`
+	IsSuspended       bool            `json:"isSuspended"`
+	CreatedAt         time.Time       `json:"createdAt"`
+	UpdatedAt         time.Time       `json:"updatedAt"`
 }
 
 func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error) {
@@ -529,7 +605,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.FullPhoneNumber,
 		&i.ImageUrl,
 		&i.Email,
-		&i.IsPhoneNumberVerified,
+		&i.IsAccountVerified,
 		&i.LocationEnabled,
 		&i.Latitude,
 		&i.Longitude,
@@ -555,10 +631,10 @@ func (q *Queries) UserNameTaken(ctx context.Context, username pgtype.Text) (bool
 	return is_taken, err
 }
 
-const verifyUserByPhoneNumber = `-- name: VerifyUserByPhoneNumber :one
+const verifyUserByEmail = `-- name: VerifyUserByEmail :one
 UPDATE users
-SET is_phone_number_verified = true, updated_at = now()
-WHERE full_phone_number = $1
+SET is_account_verified = true, updated_at = now()
+WHERE email = $1
 RETURNING 
   id,
   first_name,
@@ -572,34 +648,34 @@ RETURNING
   full_phone_number,
   image_url,
   email,
-  is_phone_number_verified,
+  is_account_verified,
   is_suspended,
   created_at,
   updated_at
 `
 
-type VerifyUserByPhoneNumberRow struct {
-	ID                    string          `json:"id"`
-	FirstName             pgtype.Text     `json:"firstName"`
-	LastName              pgtype.Text     `json:"lastName"`
-	Name                  pgtype.Text     `json:"name"`
-	Username              pgtype.Text     `json:"username"`
-	ProfileType           UserProfileType `json:"profileType"`
-	PhoneNumber           string          `json:"phoneNumber"`
-	CountryDialCode       string          `json:"countryDialCode"`
-	Country               string          `json:"country"`
-	FullPhoneNumber       string          `json:"fullPhoneNumber"`
-	ImageUrl              pgtype.Text     `json:"imageUrl"`
-	Email                 pgtype.Text     `json:"email"`
-	IsPhoneNumberVerified bool            `json:"isPhoneNumberVerified"`
-	IsSuspended           bool            `json:"isSuspended"`
-	CreatedAt             time.Time       `json:"createdAt"`
-	UpdatedAt             time.Time       `json:"updatedAt"`
+type VerifyUserByEmailRow struct {
+	ID                string          `json:"id"`
+	FirstName         pgtype.Text     `json:"firstName"`
+	LastName          pgtype.Text     `json:"lastName"`
+	Name              pgtype.Text     `json:"name"`
+	Username          pgtype.Text     `json:"username"`
+	ProfileType       UserProfileType `json:"profileType"`
+	PhoneNumber       string          `json:"phoneNumber"`
+	CountryDialCode   string          `json:"countryDialCode"`
+	Country           string          `json:"country"`
+	FullPhoneNumber   string          `json:"fullPhoneNumber"`
+	ImageUrl          pgtype.Text     `json:"imageUrl"`
+	Email             pgtype.Text     `json:"email"`
+	IsAccountVerified bool            `json:"isAccountVerified"`
+	IsSuspended       bool            `json:"isSuspended"`
+	CreatedAt         time.Time       `json:"createdAt"`
+	UpdatedAt         time.Time       `json:"updatedAt"`
 }
 
-func (q *Queries) VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (VerifyUserByPhoneNumberRow, error) {
-	row := q.db.QueryRow(ctx, verifyUserByPhoneNumber, fullPhoneNumber)
-	var i VerifyUserByPhoneNumberRow
+func (q *Queries) VerifyUserByEmail(ctx context.Context, email pgtype.Text) (VerifyUserByEmailRow, error) {
+	row := q.db.QueryRow(ctx, verifyUserByEmail, email)
+	var i VerifyUserByEmailRow
 	err := row.Scan(
 		&i.ID,
 		&i.FirstName,
@@ -613,7 +689,7 @@ func (q *Queries) VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber s
 		&i.FullPhoneNumber,
 		&i.ImageUrl,
 		&i.Email,
-		&i.IsPhoneNumberVerified,
+		&i.IsAccountVerified,
 		&i.IsSuspended,
 		&i.CreatedAt,
 		&i.UpdatedAt,

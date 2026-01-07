@@ -9,6 +9,7 @@ import (
 	jsonlog "github.com/witpeek/helpers/logger"
 	"github.com/witpeek/infra/cloudinary"
 	getstream "github.com/witpeek/infra/get-stream"
+	"github.com/witpeek/infra/mailer"
 	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
 	termiisender "github.com/witpeek/infra/termii"
@@ -34,4 +35,5 @@ type Dependencies struct {
 	FCMService      *fcm.FCMService
 	GetStreamClient *getstream.GetStreamClient
 	Termii          *termiisender.Client
+	Mailer          *mailer.Mailer
 }

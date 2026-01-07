@@ -272,9 +272,9 @@ func TestVerifyUserByPhoneNumberHandler(t *testing.T) {
 					}).
 					Times(1).
 					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
-						ID:                    RandomULID(),
-						FullPhoneNumber:       phone.FullPhoneNumber,
-						IsPhoneNumberVerified: true,
+						ID:                RandomULID(),
+						FullPhoneNumber:   phone.FullPhoneNumber,
+						IsAccountVerified: true,
 					}, nil)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
@@ -324,7 +324,7 @@ func TestVerifyUserByPhoneNumberHandler(t *testing.T) {
 			tc.buildStubs(ts, phone)
 
 			handler := auth.NewHandler(ts.GetDeps())
-			ts.App.Post("/auth/verify", handler.VerifyUserByPhoneNumberHandler)
+			ts.App.Post("/auth/verify", handler.VerifyUserByEmailHandler)
 
 			resp := ts.MakeRequest(http.MethodPost, "/auth/verify", body)
 			tc.checkResponse(t, resp)

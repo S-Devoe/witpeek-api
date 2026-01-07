@@ -36,7 +36,7 @@ func CreateRandomUserWithoutName(t *testing.T) User {
 	require.Equal(t, arg.CountryDialCode, user.CountryDialCode)
 	require.Empty(t, user.Name)
 	require.Equal(t, arg.CountryDialCode, user.CountryDialCode)
-	require.False(t, user.IsPhoneNumberVerified)
+	require.False(t, user.IsAccountVerified)
 	require.False(t, user.IsSuspended)
 	require.NotEmpty(t, user.CreatedAt)
 	require.NotEmpty(t, user.UpdatedAt)
@@ -67,7 +67,7 @@ func TestGetUserByFullPhoneNumber(t *testing.T) {
 	require.Equal(t, user.CountryDialCode, retrievedUser.CountryDialCode)
 	require.Equal(t, user.Country, retrievedUser.Country)
 	require.Equal(t, user.FullPhoneNumber, retrievedUser.FullPhoneNumber)
-	require.Equal(t, user.IsPhoneNumberVerified, retrievedUser.IsPhoneNumberVerified)
+	require.Equal(t, user.IsAccountVerified, retrievedUser.IsAccountVerified)
 	require.Equal(t, user.IsSuspended, retrievedUser.IsSuspended)
 	require.Equal(t, user.CreatedAt, retrievedUser.CreatedAt)
 	require.Equal(t, user.UpdatedAt, retrievedUser.UpdatedAt)
@@ -96,7 +96,7 @@ func TestGetUserById(t *testing.T) {
 	require.Equal(t, user.CountryDialCode, retrievedUser.CountryDialCode)
 	require.Equal(t, user.Country, retrievedUser.Country)
 	require.Equal(t, user.FullPhoneNumber, retrievedUser.FullPhoneNumber)
-	require.Equal(t, user.IsPhoneNumberVerified, retrievedUser.IsPhoneNumberVerified)
+	require.Equal(t, user.IsAccountVerified, retrievedUser.IsAccountVerified)
 	require.Equal(t, user.IsSuspended, retrievedUser.IsSuspended)
 	require.Equal(t, user.CreatedAt, retrievedUser.CreatedAt)
 	require.Equal(t, user.UpdatedAt, retrievedUser.UpdatedAt)
@@ -138,7 +138,7 @@ func TestGetUserByEmail(t *testing.T) {
 	require.Equal(t, user.CountryDialCode, retrievedUser.CountryDialCode)
 	require.Equal(t, user.Country, retrievedUser.Country)
 	require.Equal(t, user.FullPhoneNumber, retrievedUser.FullPhoneNumber)
-	require.Equal(t, user.IsPhoneNumberVerified, retrievedUser.IsPhoneNumberVerified)
+	require.Equal(t, user.IsAccountVerified, retrievedUser.IsAccountVerified)
 	require.Equal(t, user.IsSuspended, retrievedUser.IsSuspended)
 	require.Equal(t, user.CreatedAt, retrievedUser.CreatedAt)
 	require.Equal(t, updatedUser.UpdatedAt, retrievedUser.UpdatedAt)
@@ -174,7 +174,7 @@ func CreateRandomUser(t *testing.T) User {
 	require.Equal(t, user.CountryDialCode, updatedUser.CountryDialCode)
 	require.Equal(t, user.Country, updatedUser.Country)
 	require.Equal(t, user.FullPhoneNumber, updatedUser.FullPhoneNumber)
-	require.Equal(t, user.IsPhoneNumberVerified, updatedUser.IsPhoneNumberVerified)
+	require.Equal(t, user.IsAccountVerified, updatedUser.IsAccountVerified)
 	require.Equal(t, user.IsSuspended, updatedUser.IsSuspended)
 	require.Equal(t, user.CreatedAt, updatedUser.CreatedAt)
 	require.NotEmpty(t, updatedUser.Name)
@@ -184,18 +184,18 @@ func CreateRandomUser(t *testing.T) User {
 	require.NotEmpty(t, updatedUser.FullPhoneNumber)
 
 	return User{
-		ID:                    updatedUser.ID,
-		PhoneNumber:           updatedUser.PhoneNumber,
-		CountryDialCode:       updatedUser.CountryDialCode,
-		Country:               updatedUser.Country,
-		FullPhoneNumber:       updatedUser.FullPhoneNumber,
-		IsPhoneNumberVerified: updatedUser.IsPhoneNumberVerified,
-		IsSuspended:           updatedUser.IsSuspended,
-		CreatedAt:             updatedUser.CreatedAt,
-		UpdatedAt:             updatedUser.UpdatedAt,
-		Name:                  updatedUser.Name,
-		ImageUrl:              updatedUser.ImageUrl,
-		Email:                 updatedUser.Email,
+		ID:                updatedUser.ID,
+		PhoneNumber:       updatedUser.PhoneNumber,
+		CountryDialCode:   updatedUser.CountryDialCode,
+		Country:           updatedUser.Country,
+		FullPhoneNumber:   updatedUser.FullPhoneNumber,
+		IsAccountVerified: updatedUser.IsAccountVerified,
+		IsSuspended:       updatedUser.IsSuspended,
+		CreatedAt:         updatedUser.CreatedAt,
+		UpdatedAt:         updatedUser.UpdatedAt,
+		Name:              updatedUser.Name,
+		ImageUrl:          updatedUser.ImageUrl,
+		Email:             updatedUser.Email,
 	}
 }
 

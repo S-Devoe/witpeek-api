@@ -118,7 +118,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	if !existingUser.IsPhoneNumberVerified {
+	if !existingUser.IsAccountVerified {
 		token, err := tokens.ResendToken(h.Deps.Store, existingUser.ID, helpers.DefaultTokenTTL, helpers.TokenScopeActivation, helpers.DefaultTokenLength)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
@@ -165,7 +165,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 		})
 }
 
-type VerifyUserPhoneNumberResponse struct {
+type VerifyUserEmailResponse struct {
 	AccessToken  string             `json:"accessToken"`
 	RefreshToken string             `json:"refreshToken"`
 	User         users.UserResponse `json:"user"`
@@ -176,39 +176,39 @@ type VerifyUserPhoneNumberResponse struct {
 // @Description Verifies the user's phone number using the provided OTP
 // @Tags auth
 // @Produce json
-// @Param body body VerifyUserByPhoneNumberRequest true "Phone number, country dial code, and OTP for verification"
+// @Param body body VerifyUserByEmailRequest true "Phone number, country dial code, and OTP for verification"
 // @Success 200 {object} LoginResponse "User verified successfully"
 // @Router /auth/verify [post]
-func (h *Handler) VerifyUserByPhoneNumberHandler(ctx *fiber.Ctx) error {
-	req := new(VerifyUserByPhoneNumberRequest)
+func (h *Handler) VerifyUserByEmailHandler(ctx *fiber.Ctx) error {
+	req := new(VerifyUserByEmailRequest)
 	if err := validations.ReadJSON(ctx, &req); err != nil {
 		return responses.BadRequest(ctx, err)
 	}
 
 	v := validator.New()
-	validateVerifyUserByPhoneNumberRequest(v, req)
+	validateVerifyUserByEmailRequest(v, req)
 	if !v.Valid() {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	fullPhoneNumber := fmt.Sprintf("%s%s", req.CountryDialCode, req.PhoneNumber)
-	existingUser, err := users.GetUserByFullPhoneNumberHelper(h.Deps.Store, fullPhoneNumber)
+	email := req.Email
+	existingUser, err := users.GetUserByEmailHelper(h.Deps.Store, email)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), users.UserNotFoundConst) {
-			return responses.NotFound(ctx, fmt.Sprintf("User with this phone number (%s) not found", fullPhoneNumber))
+			return responses.NotFound(ctx, fmt.Sprintf("User with this email (%s) not found", email))
 		}
 		return responses.ServerError(ctx, err)
 	}
 
-	if existingUser.IsPhoneNumberVerified {
-		return responses.BadRequest(ctx, fmt.Errorf("phone number %s is already verified", fullPhoneNumber))
+	if existingUser.IsAccountVerified {
+		return responses.BadRequest(ctx, fmt.Errorf("email %s is already verified", email))
 	}
 
 	isValid, err := tokens.IsTokenValid(h.Deps.Store, existingUser.ID, helpers.TokenScopeActivation, req.Otp)
 	if !isValid || err != nil {
 		h.Deps.Logger.PrintInfo("Error validating OTP", map[string]string{
 			"error":   err.Error(),
-			"message": fmt.Sprintf("%s provided an invalid or expired OTP for account activation", fullPhoneNumber),
+			"message": fmt.Sprintf("%s provided an invalid or expired OTP for account activation", email),
 		})
 		return responses.BadRequest(ctx, errors.New("invalid or expired OTP provided"))
 	}
@@ -216,11 +216,12 @@ func (h *Handler) VerifyUserByPhoneNumberHandler(ctx *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	user, err := h.Deps.Store.VerifyUserByPhoneNumber(goCtx, fullPhoneNumber)
+	userEmail := helpers.StringToPGText(email)
+	user, err := h.Deps.Store.VerifyUserByEmail(goCtx, userEmail)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":   err.Error(),
-			"message": fmt.Sprintf("Error verifying user with phone number %s", fullPhoneNumber),
+			"message": fmt.Sprintf("Error verifying user with email %s", email),
 		})
 		return responses.ServerError(ctx, err)
 	}
@@ -234,26 +235,27 @@ func (h *Handler) VerifyUserByPhoneNumberHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	return responses.OKResponse(ctx, &VerifyUserPhoneNumberResponse{
+	return responses.OKResponse(ctx, &VerifyUserEmailResponse{
 		AccessToken:  aToken,
 		RefreshToken: "",
 		User: users.UserResponse{
-			ID:                    user.ID,
-			Name:                  helpers.PGTextToStringOrNil(user.Name),
-			PhoneNumber:           user.PhoneNumber,
-			CountryDialCode:       user.CountryDialCode,
-			Country:               user.Country,
-			FullPhoneNumber:       user.FullPhoneNumber,
-			ImageUrl:              helpers.PGTextToStringOrNil(user.ImageUrl),
-			Email:                 helpers.PGTextToStringOrNil(user.Email),
-			IsPhoneNumberVerified: user.IsPhoneNumberVerified,
-			IsSuspended:           user.IsSuspended,
-			CreatedAt:             user.CreatedAt,
-			UpdatedAt:             user.UpdatedAt,
-			FirstName:             helpers.PGTextToStringOrNil(user.FirstName),
-			LastName:              helpers.PGTextToStringOrNil(user.LastName),
-			Username:              helpers.PGTextToStringOrNil(user.Username),
-			ProfileType:           user.ProfileType,
+			ID:                user.ID,
+			Name:              helpers.PGTextToStringOrNil(user.Name),
+			PhoneNumber:       user.PhoneNumber,
+			CountryDialCode:   user.CountryDialCode,
+			Country:           user.Country,
+			FullPhoneNumber:   user.FullPhoneNumber,
+			ImageUrl:          helpers.PGTextToStringOrNil(user.ImageUrl),
+			Email:             helpers.PGTextToStringOrNil(user.Email),
+			IsAccountVerified: user.IsAccountVerified,
+			IsSuspended:       user.IsSuspended,
+			CreatedAt:         user.CreatedAt,
+			UpdatedAt:         user.UpdatedAt,
+			FirstName:         helpers.PGTextToStringOrNil(user.FirstName),
+			LastName:          helpers.PGTextToStringOrNil(user.LastName),
+			Username:          helpers.PGTextToStringOrNil(user.Username),
+			ProfileType:       user.ProfileType,
 		},
 	})
+
 }

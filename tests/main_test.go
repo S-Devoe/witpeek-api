@@ -334,23 +334,23 @@ func RandomUser() db.User {
 	id := RandomULID()
 	phone := GeneratePhoneNumber()
 	return db.User{
-		ID:                    id,
-		PhoneNumber:           phone.PhoneNumber,
-		CountryDialCode:       phone.CountryDialCode,
-		Country:               phone.Country,
-		FullPhoneNumber:       phone.FullPhoneNumber,
-		IsPhoneNumberVerified: false,
-		IsSuspended:           false,
-		LocationEnabled:       false,
-		CreatedAt:             time.Now(),
-		UpdatedAt:             time.Now(),
+		ID:                id,
+		PhoneNumber:       phone.PhoneNumber,
+		CountryDialCode:   phone.CountryDialCode,
+		Country:           phone.Country,
+		FullPhoneNumber:   phone.FullPhoneNumber,
+		IsAccountVerified: false,
+		IsSuspended:       false,
+		LocationEnabled:   false,
+		CreatedAt:         time.Now(),
+		UpdatedAt:         time.Now(),
 	}
 }
 
 // RandomVerifiedUser creates a random verified user for testing
 func RandomVerifiedUser() db.User {
 	user := RandomUser()
-	user.IsPhoneNumberVerified = true
+	user.IsAccountVerified = true
 	user.Name = pgtype.Text{String: "Test User", Valid: true}
 	user.Email = pgtype.Text{String: "test@example.com", Valid: true}
 	user.Username = pgtype.Text{String: "testuser", Valid: true}

@@ -31,19 +31,19 @@ func TestGetLoggedInUserHandler(t *testing.T) {
 					}).
 					Times(1).
 					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
-						ID:                    user.ID,
-						Name:                  user.Name,
-						PhoneNumber:           user.PhoneNumber,
-						CountryDialCode:       user.CountryDialCode,
-						Country:               user.Country,
-						FullPhoneNumber:       user.FullPhoneNumber,
-						IsPhoneNumberVerified: user.IsPhoneNumberVerified,
-						IsSuspended:           user.IsSuspended,
-						ImageUrl:              user.ImageUrl,
-						Email:                 user.Email,
-						CreatedAt:             user.CreatedAt,
-						UpdatedAt:             user.UpdatedAt,
-						LocationEnabled:       user.LocationEnabled,
+						ID:                user.ID,
+						Name:              user.Name,
+						PhoneNumber:       user.PhoneNumber,
+						CountryDialCode:   user.CountryDialCode,
+						Country:           user.Country,
+						FullPhoneNumber:   user.FullPhoneNumber,
+						IsAccountVerified: user.IsAccountVerified,
+						IsSuspended:       user.IsSuspended,
+						ImageUrl:          user.ImageUrl,
+						Email:             user.Email,
+						CreatedAt:         user.CreatedAt,
+						UpdatedAt:         user.UpdatedAt,
+						LocationEnabled:   user.LocationEnabled,
 					}, nil)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {

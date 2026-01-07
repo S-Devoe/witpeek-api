@@ -158,7 +158,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/auth.VerifyUserByPhoneNumberRequest"
+                            "$ref": "#/definitions/auth.VerifyUserByEmailRequest"
                         }
                     }
                 ],
@@ -2081,13 +2081,9 @@ const docTemplate = `{
         "auth.ResendActivationTokenRequest": {
             "type": "object",
             "properties": {
-                "countryDialCode": {
+                "email": {
                     "type": "string",
-                    "example": "+234"
-                },
-                "phoneNumber": {
-                    "type": "string",
-                    "example": "8234567890"
+                    "example": "user@example.com"
                 }
             }
         },
@@ -2108,20 +2104,16 @@ const docTemplate = `{
                 }
             }
         },
-        "auth.VerifyUserByPhoneNumberRequest": {
+        "auth.VerifyUserByEmailRequest": {
             "type": "object",
             "properties": {
-                "countryDialCode": {
+                "email": {
                     "type": "string",
-                    "example": "+234"
+                    "example": "user@example.com"
                 },
                 "otp": {
                     "type": "string",
                     "example": "1234"
-                },
-                "phoneNumber": {
-                    "type": "string",
-                    "example": "8234567890"
                 }
             }
         },
@@ -3193,6 +3185,9 @@ const docTemplate = `{
                 "countryDialCode": {
                     "type": "string"
                 },
+                "email": {
+                    "type": "string"
+                },
                 "phoneNumber": {
                     "type": "string"
                 }
@@ -3289,7 +3284,7 @@ const docTemplate = `{
                 "imageUrl": {
                     "type": "string"
                 },
-                "isPhoneNumberVerified": {
+                "isAccountVerified": {
                     "type": "boolean"
                 },
                 "isSuspended": {
@@ -3345,7 +3340,7 @@ const docTemplate = `{
                 "imageUrl": {
                     "type": "string"
                 },
-                "isPhoneNumberVerified": {
+                "isAccountVerified": {
                     "type": "boolean"
                 },
                 "isSuspended": {

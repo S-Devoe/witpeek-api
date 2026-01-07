@@ -10,6 +10,7 @@ import (
 	"github.com/witpeek/config"
 	"github.com/witpeek/infra/cloudinary"
 	getstream "github.com/witpeek/infra/get-stream"
+	"github.com/witpeek/infra/mailer"
 	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
 	termiisender "github.com/witpeek/infra/termii"
@@ -90,6 +91,13 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 	// Initialize Termii client
 	termiiClient := termiisender.NewClient(config.TermiiApiKey, config.TermiiBaseUrl)
 
+	// Initialize Mailer
+	mailer, err := initMailer(config, logger)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+
 	// Initialize RabbitMQ client
 	var rabbitMQClient *rabbitmq.RabbitMQClient
 	if config.RabbitMQURL != "" || config.RabbitMQUser != "" {
@@ -122,6 +130,7 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		FCMService:      fcmService,
 		Termii:          termiiClient,
 		GetStreamClient: getStreamClient,
+		Mailer:          mailer,
 	}
 
 	// Initialize multi-worker manager for background processing
@@ -237,4 +246,16 @@ func (s *Server) AddGoroutine() {
 // GoroutineDone marks a goroutine as completed
 func (s *Server) GoroutineDone() {
 	s.wg.Done()
+}
+
+func initMailer(config config.Config, logger *jsonlog.Logger) (*mailer.Mailer, error) {
+	mailer, err := mailer.NewMailer(config.SMTPHost, config.SMTPPort, config.SMTPUser, config.SMTPPassword, config.SMTPSender)
+	if err != nil {
+		logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "error creating mailer",
+		})
+		return nil, fmt.Errorf("cannot create mailer: %w", err)
+	}
+	return mailer, nil
 }

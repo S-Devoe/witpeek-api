@@ -1,6 +1,6 @@
 -- name: CreateUserPartial :one
-INSERT INTO users (id, phone_number, country_dial_code, country)
-VALUES ($1, $2, $3, $4)
+INSERT INTO users (id, phone_number, country_dial_code, country, email)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING *;
 
 -- name: UpdateUserProfile :one
@@ -20,7 +20,7 @@ RETURNING
   full_phone_number,
   image_url,
   email,
-  is_phone_number_verified,
+  is_account_verified,
   location_enabled,
   COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
@@ -42,7 +42,7 @@ SELECT
   full_phone_number,
   image_url,
   email,
-  is_phone_number_verified,
+  is_account_verified,
   location_enabled,
   COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
@@ -52,10 +52,34 @@ SELECT
 WHERE id = $1 OR email = $2 OR full_phone_number = $3
 LIMIT 1;
 
--- name: VerifyUserByPhoneNumber :one
+-- name: GetUserByEmail :one
+SELECT  
+  id,
+  first_name,
+  last_name,
+  name,
+  username,
+  profile_type,
+  phone_number,
+  country_dial_code,
+  country,
+  full_phone_number,
+  image_url,
+  email,
+  is_account_verified,
+  location_enabled,
+  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
+  is_suspended,
+  created_at,
+  updated_at FROM users
+WHERE email = $1
+LIMIT 1;
+
+-- name: VerifyUserByEmail :one
 UPDATE users
-SET is_phone_number_verified = true, updated_at = now()
-WHERE full_phone_number = $1
+SET is_account_verified = true, updated_at = now()
+WHERE email = $1
 RETURNING 
   id,
   first_name,
@@ -69,7 +93,7 @@ RETURNING
   full_phone_number,
   image_url,
   email,
-  is_phone_number_verified,
+  is_account_verified,
   is_suspended,
   created_at,
   updated_at

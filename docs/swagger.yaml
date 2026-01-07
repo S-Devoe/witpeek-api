@@ -30,11 +30,8 @@ definitions:
     type: object
   auth.ResendActivationTokenRequest:
     properties:
-      countryDialCode:
-        example: "+234"
-        type: string
-      phoneNumber:
-        example: "8234567890"
+      email:
+        example: user@example.com
         type: string
     type: object
   auth.VerifyLoginOtpRequest:
@@ -49,16 +46,13 @@ definitions:
         example: "8234567890"
         type: string
     type: object
-  auth.VerifyUserByPhoneNumberRequest:
+  auth.VerifyUserByEmailRequest:
     properties:
-      countryDialCode:
-        example: "+234"
+      email:
+        example: user@example.com
         type: string
       otp:
         example: "1234"
-        type: string
-      phoneNumber:
-        example: "8234567890"
         type: string
     type: object
   chats.ChatInfo:
@@ -774,6 +768,8 @@ definitions:
         type: string
       countryDialCode:
         type: string
+      email:
+        type: string
       phoneNumber:
         type: string
     type: object
@@ -838,7 +834,7 @@ definitions:
         type: string
       imageUrl:
         type: string
-      isPhoneNumberVerified:
+      isAccountVerified:
         type: boolean
       isSuspended:
         type: boolean
@@ -875,7 +871,7 @@ definitions:
         type: string
       imageUrl:
         type: string
-      isPhoneNumberVerified:
+      isAccountVerified:
         type: boolean
       isSuspended:
         type: boolean
@@ -1009,7 +1005,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/auth.VerifyUserByPhoneNumberRequest'
+          $ref: '#/definitions/auth.VerifyUserByEmailRequest'
       produces:
       - application/json
       responses:
