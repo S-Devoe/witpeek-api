@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers"
@@ -12,7 +13,7 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
-	twiliosender "github.com/witpeek/infra/twilio"
+	"github.com/witpeek/infra/mailer"
 
 	"github.com/witpeek/internal/tokens"
 	"github.com/witpeek/internal/users"
@@ -44,12 +45,11 @@ func (h *Handler) ValidateLoginOtpHandler(ctx *fiber.Ctx) error {
 	if !v.Valid() {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
-	fullPhoneNumber := fmt.Sprintf("%s%s", req.CountryDialCode, req.PhoneNumber)
 
-	user, err := users.GetUserByFullPhoneNumberHelper(h.Deps.Store, fullPhoneNumber)
+	user, err := users.GetUserByEmailHelper(h.Deps.Store, req.Email)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), users.UserNotFoundConst) {
-			return responses.NotFound(ctx, fmt.Sprintf("User with phone number %s not found", fullPhoneNumber))
+			return responses.NotFound(ctx, fmt.Sprintf("User with email %s not found", req.Email))
 		}
 		return responses.ServerError(ctx, err)
 	}
@@ -109,11 +109,10 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	fullPhoneNumber := fmt.Sprintf("%s%s", req.CountryDialCode, req.PhoneNumber)
-	existingUser, err := users.GetUserByFullPhoneNumberHelper(h.Deps.Store, fullPhoneNumber)
+	existingUser, err := users.GetUserByEmailHelper(h.Deps.Store, req.Email)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), users.UserNotFoundConst) {
-			return responses.NotFound(ctx, fmt.Sprintf("User with this phone number (%s) not found", fullPhoneNumber))
+			return responses.NotFound(ctx, fmt.Sprintf("User with this email (%s) not found", req.Email))
 		}
 		return responses.ServerError(ctx, err)
 	}
@@ -128,15 +127,24 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 			return responses.RateLimitExceeded(ctx, err.Error())
 		}
 
-		twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext, twiliosender.CodeTypeVerification)
-		if twilioErr != nil {
-			h.Deps.Logger.PrintError(twilioErr, map[string]string{
-				"error":   twilioErr.Error(),
-				"message": "error sending OTP via Twilio",
-			})
-			return responses.ServerError(ctx, fmt.Errorf("internal server error"))
+		data := map[string]string{
+			"Email": req.Email,
+			"OTP":   token.Plaintext,
+			"Year":  fmt.Sprintf("%d", time.Now().Year()),
 		}
-		return responses.BadRequest(ctx, fmt.Errorf("phone number %s is not verified, OTP resent", fullPhoneNumber))
+
+		plainText := fmt.Sprintf("Hi %s,\n\nYour OTP for activating your NexPeek account is: %s\n\nThis OTP is valid for %d minutes.\n\nThank you,\nNexPeek Team", req.Email, token.Plaintext, int(helpers.DefaultTokenTTL.Minutes()))
+
+		err = h.Deps.Mailer.SendMailTemplate(req.Email, "Activate Your NexPeek Account", mailer.TemplateActivateAccountMail, data, plainText)
+
+		if err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"error":   err.Error(),
+				"message": "error sending activation email",
+			})
+		}
+
+		return responses.BadRequest(ctx, fmt.Errorf("email %s is not verified, OTP resent", req.Email))
 	}
 
 	token, err := tokens.ResendToken(h.Deps.Store, existingUser.ID, helpers.DefaultTokenTTL, helpers.TokenScopeLogin, helpers.DefaultTokenLength)
@@ -148,20 +156,25 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 		return responses.RateLimitExceeded(ctx, err.Error())
 	}
 
-	// log.Println("Generated OTP token:", token.Plaintext)
+	emailPlainText := fmt.Sprintf("Hi %s,\n\nYour OTP for logging into your NexPeek account is: %s\n\nThis OTP is valid for %d minutes.\n\nThank you,\nNexPeek Team", req.Email, token.Plaintext, int(helpers.DefaultTokenTTL.Minutes()))
 
-	twilioErr := h.Deps.Twilio.SendOTP(fullPhoneNumber, token.Plaintext, twiliosender.CodeTypeLogin)
-	if twilioErr != nil {
-		h.Deps.Logger.PrintError(twilioErr, map[string]string{
-			"error":   twilioErr.Error(),
-			"message": "error sending OTP via Twilio",
-		})
-		return responses.ServerError(ctx, fmt.Errorf("twilio send OTP error: %s", twilioErr.Error()))
+	emailData := map[string]string{
+		"Email": req.Email,
+		"OTP":   token.Plaintext,
+		"Year":  fmt.Sprintf("%d", time.Now().Year()),
 	}
 
+	err = h.Deps.Mailer.SendMailTemplate(req.Email, "Your NexPeek Login OTP", mailer.TemplateLoginOtpMail, emailData, emailPlainText)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "error sending login OTP email",
+		})
+		return responses.ServerError(ctx, fmt.Errorf("failed to send login OTP to %s", req.Email))
+	}
 	return responses.OKResponse(ctx,
 		&RequestLoginOtpResponse{
-			Message: fmt.Sprintf("Login OTP sent successfully to %s", fullPhoneNumber),
+			Message: fmt.Sprintf("Login OTP sent successfully to %s", req.Email),
 		})
 }
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"fmt"
 	"text/template"
 	"time"
 
@@ -50,11 +51,13 @@ func (m *Mailer) SendMailTemplate(to, subject, templateName string, data any, pl
 
 	// Use optional 'from' if provided, else default
 	senderAddress := m.sender
+	senderName := "NexPeek"
+
 	if len(optionalSender) > 0 && optionalSender[0] != "" {
 		senderAddress = optionalSender[0]
 	}
 
-	msg.From(senderAddress)
+	msg.From(fmt.Sprintf("%s <%s>", senderName, senderAddress))
 	msg.To(to)
 	msg.Subject(subject)
 	msg.SetBodyString(mail.TypeTextHTML, body.String())

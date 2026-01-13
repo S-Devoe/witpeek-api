@@ -2,11 +2,8 @@ basePath: /api/v1
 definitions:
   auth.LoginOtpRequest:
     properties:
-      countryDialCode:
-        example: "+234"
-        type: string
-      phoneNumber:
-        example: "8234567890"
+      email:
+        example: user@example.com
         type: string
     type: object
   auth.LoginResponse:
@@ -36,14 +33,11 @@ definitions:
     type: object
   auth.VerifyLoginOtpRequest:
     properties:
-      countryDialCode:
-        example: "+234"
+      email:
+        example: user@example.com
         type: string
       otp:
         example: "1234"
-        type: string
-      phoneNumber:
-        example: "8234567890"
         type: string
     type: object
   auth.VerifyUserByEmailRequest:

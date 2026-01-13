@@ -25,26 +25,20 @@ func validateVerifyUserByEmailRequest(v *validator.Validator, req *VerifyUserByE
 }
 
 type LoginOtpRequest struct {
-	PhoneNumber     string `json:"phoneNumber" example:"8234567890"`
-	CountryDialCode string `json:"countryDialCode" example:"+234"`
+	Email string `json:"email" example:"user@example.com"`
 }
 
 func validateLoginOtpRequest(v *validator.Validator, req *LoginOtpRequest) {
-	v.Check(req.PhoneNumber != "", "phone number must be provided")
-	v.Check(req.CountryDialCode != "", "country dial code must be provided")
-	validations.ValidatePhoneNumber(v, req.PhoneNumber, req.CountryDialCode)
+	validations.ValidateEmail(v, req.Email)
 }
 
 type VerifyLoginOtpRequest struct {
-	PhoneNumber     string `json:"phoneNumber" example:"8234567890"`
-	CountryDialCode string `json:"countryDialCode" example:"+234"`
-	Otp             string `json:"otp" example:"1234"`
+	Email string `json:"email" example:"user@example.com"`
+	Otp   string `json:"otp" example:"1234"`
 }
 
 func validateVerifyLoginOtpRequest(v *validator.Validator, req *VerifyLoginOtpRequest) {
-	v.Check(req.PhoneNumber != "", "phone number must be provided")
-	v.Check(req.CountryDialCode != "", "country dial code must be provided")
-	validations.ValidatePhoneNumber(v, req.PhoneNumber, req.CountryDialCode)
+	validations.ValidateEmail(v, req.Email)
 	v.Check(req.Otp != "", "otp must be provided")
 	v.Check(len(req.Otp) == 4, "otp must be 4 digits long")
 }

@@ -2038,13 +2038,9 @@ const docTemplate = `{
         "auth.LoginOtpRequest": {
             "type": "object",
             "properties": {
-                "countryDialCode": {
+                "email": {
                     "type": "string",
-                    "example": "+234"
-                },
-                "phoneNumber": {
-                    "type": "string",
-                    "example": "8234567890"
+                    "example": "user@example.com"
                 }
             }
         },
@@ -2090,17 +2086,13 @@ const docTemplate = `{
         "auth.VerifyLoginOtpRequest": {
             "type": "object",
             "properties": {
-                "countryDialCode": {
+                "email": {
                     "type": "string",
-                    "example": "+234"
+                    "example": "user@example.com"
                 },
                 "otp": {
                     "type": "string",
                     "example": "1234"
-                },
-                "phoneNumber": {
-                    "type": "string",
-                    "example": "8234567890"
                 }
             }
         },
