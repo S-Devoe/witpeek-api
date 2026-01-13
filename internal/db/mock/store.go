@@ -1625,6 +1625,21 @@ func (mr *MockStoreMockRecorder) GetUserActiveChats(ctx, userID any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserActiveChats", reflect.TypeOf((*MockStore)(nil).GetUserActiveChats), ctx, userID)
 }
 
+// GetUserByEmail mocks base method.
+func (m *MockStore) GetUserByEmail(ctx context.Context, email pgtype.Text) (db.GetUserByEmailRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserByEmail", ctx, email)
+	ret0, _ := ret[0].(db.GetUserByEmailRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserByEmail indicates an expected call of GetUserByEmail.
+func (mr *MockStoreMockRecorder) GetUserByEmail(ctx, email any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserByEmail", reflect.TypeOf((*MockStore)(nil).GetUserByEmail), ctx, email)
+}
+
 // GetUserByID mocks base method.
 func (m *MockStore) GetUserByID(ctx context.Context, id string) (db.User, error) {
 	m.ctrl.T.Helper()
@@ -2426,17 +2441,17 @@ func (mr *MockStoreMockRecorder) UserNameTaken(ctx, username any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UserNameTaken", reflect.TypeOf((*MockStore)(nil).UserNameTaken), ctx, username)
 }
 
-// VerifyUserByPhoneNumber mocks base method.
-func (m *MockStore) VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (db.VerifyUserByPhoneNumberRow, error) {
+// VerifyUserByEmail mocks base method.
+func (m *MockStore) VerifyUserByEmail(ctx context.Context, email pgtype.Text) (db.VerifyUserByEmailRow, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "VerifyUserByPhoneNumber", ctx, fullPhoneNumber)
-	ret0, _ := ret[0].(db.VerifyUserByPhoneNumberRow)
+	ret := m.ctrl.Call(m, "VerifyUserByEmail", ctx, email)
+	ret0, _ := ret[0].(db.VerifyUserByEmailRow)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// VerifyUserByPhoneNumber indicates an expected call of VerifyUserByPhoneNumber.
-func (mr *MockStoreMockRecorder) VerifyUserByPhoneNumber(ctx, fullPhoneNumber any) *gomock.Call {
+// VerifyUserByEmail indicates an expected call of VerifyUserByEmail.
+func (mr *MockStoreMockRecorder) VerifyUserByEmail(ctx, email any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyUserByPhoneNumber", reflect.TypeOf((*MockStore)(nil).VerifyUserByPhoneNumber), ctx, fullPhoneNumber)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyUserByEmail", reflect.TypeOf((*MockStore)(nil).VerifyUserByEmail), ctx, email)
 }

@@ -49,18 +49,18 @@ func CreateRandomUserWithName(t *testing.T) User {
 	require.NoError(t, err)
 
 	return User{
-		ID:                    updatedUser.ID,
-		Name:                  updatedUser.Name,
-		PhoneNumber:           updatedUser.PhoneNumber,
-		CountryDialCode:       updatedUser.CountryDialCode,
-		Country:               updatedUser.Country,
-		FullPhoneNumber:       updatedUser.FullPhoneNumber,
-		ImageUrl:              updatedUser.ImageUrl,
-		Email:                 updatedUser.Email,
-		IsPhoneNumberVerified: updatedUser.IsPhoneNumberVerified,
-		IsSuspended:           updatedUser.IsSuspended,
-		CreatedAt:             updatedUser.CreatedAt,
-		UpdatedAt:             updatedUser.UpdatedAt,
+		ID:                updatedUser.ID,
+		Name:              updatedUser.Name,
+		PhoneNumber:       updatedUser.PhoneNumber,
+		CountryDialCode:   updatedUser.CountryDialCode,
+		Country:           updatedUser.Country,
+		FullPhoneNumber:   updatedUser.FullPhoneNumber,
+		ImageUrl:          updatedUser.ImageUrl,
+		Email:             updatedUser.Email,
+		IsAccountVerified: updatedUser.IsAccountVerified,
+		IsSuspended:       updatedUser.IsSuspended,
+		CreatedAt:         updatedUser.CreatedAt,
+		UpdatedAt:         updatedUser.UpdatedAt,
 	}
 }
 

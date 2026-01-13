@@ -138,6 +138,7 @@ type Querier interface {
 	GetUnreadMessagesCount(ctx context.Context, arg GetUnreadMessagesCountParams) (int64, error)
 	GetUnreadNotifications(ctx context.Context, arg GetUnreadNotificationsParams) ([]Notification, error)
 	GetUserActiveChats(ctx context.Context, userID string) ([]Chat, error)
+	GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUserByEmailRow, error)
 	GetUserByID(ctx context.Context, id string) (User, error)
 	GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg GetUserByIdOrEmailorFullPhoneNumberParams) (GetUserByIdOrEmailorFullPhoneNumberRow, error)
 	GetUserChatHistory(ctx context.Context, arg GetUserChatHistoryParams) ([]GetUserChatHistoryRow, error)
@@ -196,7 +197,7 @@ type Querier interface {
 	UpdateViewerWatchDuration(ctx context.Context, arg UpdateViewerWatchDurationParams) error
 	UpsertLiveStreamViewer(ctx context.Context, arg UpsertLiveStreamViewerParams) (LiveStreamViewer, error)
 	UserNameTaken(ctx context.Context, username pgtype.Text) (bool, error)
-	VerifyUserByPhoneNumber(ctx context.Context, fullPhoneNumber string) (VerifyUserByPhoneNumberRow, error)
+	VerifyUserByEmail(ctx context.Context, email pgtype.Text) (VerifyUserByEmailRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

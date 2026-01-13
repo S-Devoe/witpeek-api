@@ -759,24 +759,24 @@ type Token struct {
 }
 
 type User struct {
-	ID                    string               `json:"id"`
-	FirstName             pgtype.Text          `json:"firstName"`
-	LastName              pgtype.Text          `json:"lastName"`
-	Name                  pgtype.Text          `json:"name"`
-	Username              pgtype.Text          `json:"username"`
-	PhoneNumber           string               `json:"phoneNumber"`
-	CountryDialCode       string               `json:"countryDialCode"`
-	Country               string               `json:"country"`
-	IsPhoneNumberVerified bool                 `json:"isPhoneNumberVerified"`
-	IsSuspended           bool                 `json:"isSuspended"`
-	ImageUrl              pgtype.Text          `json:"imageUrl"`
-	FullPhoneNumber       string               `json:"fullPhoneNumber"`
-	Email                 pgtype.Text          `json:"email"`
-	ProfileType           UserProfileType      `json:"profileType"`
-	CreatedAt             time.Time            `json:"createdAt"`
-	UpdatedAt             time.Time            `json:"updatedAt"`
-	Location              types.GeographyBytes `json:"location"`
-	LocationEnabled       bool                 `json:"locationEnabled"`
+	ID                string               `json:"id"`
+	FirstName         pgtype.Text          `json:"firstName"`
+	LastName          pgtype.Text          `json:"lastName"`
+	Name              pgtype.Text          `json:"name"`
+	Username          pgtype.Text          `json:"username"`
+	PhoneNumber       string               `json:"phoneNumber"`
+	CountryDialCode   string               `json:"countryDialCode"`
+	Country           string               `json:"country"`
+	IsAccountVerified bool                 `json:"isAccountVerified"`
+	IsSuspended       bool                 `json:"isSuspended"`
+	ImageUrl          pgtype.Text          `json:"imageUrl"`
+	FullPhoneNumber   string               `json:"fullPhoneNumber"`
+	Email             pgtype.Text          `json:"email"`
+	ProfileType       UserProfileType      `json:"profileType"`
+	CreatedAt         time.Time            `json:"createdAt"`
+	UpdatedAt         time.Time            `json:"updatedAt"`
+	Location          types.GeographyBytes `json:"location"`
+	LocationEnabled   bool                 `json:"locationEnabled"`
 }
 
 type UserDevice struct {

@@ -15,7 +15,7 @@ create table users (
     phone_number varchar(15) not null,
     country_dial_code varchar(5) not null,
     country varchar(255) not null,
-    is_phone_number_verified boolean not null default false,
+    is_account_verified boolean not null default false,
     is_suspended boolean not null default false,
     image_url text,
     full_phone_number varchar(20) not null generated always as (

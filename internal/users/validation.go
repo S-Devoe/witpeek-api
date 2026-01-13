@@ -18,6 +18,7 @@ type CreateUserRequest struct {
 	PhoneNumber     string `json:"phoneNumber"`
 	CountryDialCode string `json:"countryDialCode"`
 	Country         string `json:"country"`
+	Email           string `json:"email"`
 }
 
 func validateCreateUserRequest(v *validator.Validator, user *CreateUserRequest) {
@@ -25,6 +26,7 @@ func validateCreateUserRequest(v *validator.Validator, user *CreateUserRequest) 
 	v.Check(user.PhoneNumber != "", "phone number must be provided")
 	v.Check(user.CountryDialCode != "", "country dial code must be provided")
 	validations.ValidatePhoneNumber(v, user.PhoneNumber, user.CountryDialCode)
+	validations.ValidateEmail(v, user.Email)
 }
 
 type UpdateUserRequest struct {

@@ -109,21 +109,21 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 	}
 
 	return responses.OKResponse(ctx, &UserResponseWithLocation{
-		ID:                    updatedUser.ID,
-		Name:                  helpers.PGTextToStringOrNil(updatedUser.Name),
-		PhoneNumber:           updatedUser.PhoneNumber,
-		CountryDialCode:       updatedUser.CountryDialCode,
-		Country:               updatedUser.Country,
-		FullPhoneNumber:       updatedUser.FullPhoneNumber,
-		ImageUrl:              helpers.PGTextToStringOrNil(updatedUser.ImageUrl),
-		Email:                 helpers.PGTextToStringOrNil(updatedUser.Email),
-		IsPhoneNumberVerified: updatedUser.IsPhoneNumberVerified,
-		IsSuspended:           updatedUser.IsSuspended,
-		LocationEnabled:       updatedUser.LocationEnabled,
-		Latitude:              updatedUser.Latitude,
-		Longitude:             updatedUser.Longitude,
-		CreatedAt:             updatedUser.CreatedAt,
-		UpdatedAt:             updatedUser.UpdatedAt,
+		ID:                updatedUser.ID,
+		Name:              helpers.PGTextToStringOrNil(updatedUser.Name),
+		PhoneNumber:       updatedUser.PhoneNumber,
+		CountryDialCode:   updatedUser.CountryDialCode,
+		Country:           updatedUser.Country,
+		FullPhoneNumber:   updatedUser.FullPhoneNumber,
+		ImageUrl:          helpers.PGTextToStringOrNil(updatedUser.ImageUrl),
+		Email:             helpers.PGTextToStringOrNil(updatedUser.Email),
+		IsAccountVerified: updatedUser.IsAccountVerified,
+		IsSuspended:       updatedUser.IsSuspended,
+		LocationEnabled:   updatedUser.LocationEnabled,
+		Latitude:          updatedUser.Latitude,
+		Longitude:         updatedUser.Longitude,
+		CreatedAt:         updatedUser.CreatedAt,
+		UpdatedAt:         updatedUser.UpdatedAt,
 	})
 }
 

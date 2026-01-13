@@ -11,7 +11,7 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 	authRouter := router.Group("/auth")
 	authRouter.Post("/register-user", userHandler.RegisterUserHandler)
 	authRouter.Post("/resend-activation-token", h.ResendActivationTokenHandler)
-	authRouter.Post("/verify", h.VerifyUserByPhoneNumberHandler)
+	authRouter.Post("/verify", h.VerifyUserByEmailHandler)
 	authRouter.Post("/request-login-otp", h.RequestLoginOtpHandler)
 	authRouter.Post("/verify-login-otp", h.ValidateLoginOtpHandler)
 
