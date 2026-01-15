@@ -4,7 +4,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-func RegisterRoutes(router fiber.Router, h *Handler) {
+func (h *Handler) RegisterRoutes(router fiber.Router) {
 	incidents := router.Group("/incidents")
 
 	incidents.Get("/:sourceType/:sourceId", h.GetIncidentBySourceHandler)
