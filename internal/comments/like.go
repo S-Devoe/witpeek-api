@@ -66,13 +66,13 @@ func (h *CommentHandler) LikeCommentHandler(c *fiber.Ctx) error {
 
 	// Publish like event to RabbitMQ for async processing
 	if h.Deps.RabbitMQClient != nil {
-		event := map[string]interface{}{
-			"type":    "comment_reaction",
-			"action":  "comment_like",
-			"comment": commentID,
-			"user":    userID,
-			"delta":   1,
-			"ts":      timestamp,
+		event := map[string]any{
+			"type":      "comment_reaction",
+			"action":    "comment_like",
+			"commentID": commentID,
+			"userID":    userID,
+			"delta":     1,
+			"ts":        timestamp,
 		}
 		eventJSON, _ := json.Marshal(event)
 		if err := h.Deps.RabbitMQClient.PublishRaw(c.Context(), rabbitmq.QueueNameComments, map[string]interface{}{
@@ -120,7 +120,7 @@ func (h *CommentHandler) UnlikeCommentHandler(c *fiber.Ctx) error {
 	likesKey := redisx.CommentLikesKey(commentID)
 	metricsKey := redisx.CommentsMetricKey(commentID)
 
-	result, err := redisx.UnlikeCommentScript.Run(c.Context(), h.Deps.RedisClient.Client,
+	_, err := redisx.UnlikeCommentScript.Run(c.Context(), h.Deps.RedisClient.Client,
 		[]string{likesKey, metricsKey},
 		userID, commentID, timestamp).Result()
 
@@ -133,21 +133,15 @@ func (h *CommentHandler) UnlikeCommentHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	unliked := result.(int64) == 1
-
-	if !unliked {
-		return responses.BadRequest(c, fmt.Errorf("comment %s was not liked", commentID))
-	}
-
 	// Publish unlike event to RabbitMQ for async processing
 	if h.Deps.RabbitMQClient != nil {
-		event := map[string]interface{}{
-			"type":    "comment_reaction",
-			"action":  "comment_unlike",
-			"comment": commentID,
-			"user":    userID,
-			"delta":   -1,
-			"ts":      timestamp,
+		event := map[string]any{
+			"type":      "comment_reaction",
+			"action":    "comment_unlike",
+			"commentID": commentID,
+			"userID":    userID,
+			"delta":     -1,
+			"ts":        timestamp,
 		}
 		eventJSON, _ := json.Marshal(event)
 		if err := h.Deps.RabbitMQClient.PublishRaw(c.Context(), rabbitmq.QueueNameComments, map[string]interface{}{

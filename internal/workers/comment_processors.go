@@ -111,27 +111,36 @@ func (c *CommentLikeProcessor) JobType() JobType {
 }
 
 func (p *CommentLikeProcessor) Process(ctx context.Context, job *Job) error {
-	commentID, ok := job.Payload["comment"].(string)
 
+	payloadStr, ok := job.Payload["payload"].(string)
 	if !ok {
-		return fmt.Errorf("invalid comment ID in job payload")
+		return fmt.Errorf("invalid payload field")
 	}
 
-	userID, ok := job.Payload["user"].(string)
-	if !ok {
-		return fmt.Errorf("invalid user ID in job payload")
+	var payload struct {
+		Action    string `json:"action"`
+		CommentID string `json:"commentID"`
+		UserID    string `json:"userID"`
+		Type      string `json:"type"`
+		Timestamp int64  `json:"ts"`
+		Delta     int64  `json:"delta"`
 	}
 
-	action, ok := job.Payload["action"].(string)
 	if !ok {
-		return fmt.Errorf("invalid action type in job payload")
+		return fmt.Errorf("invalid comment payload in job payload")
 	}
+
+	if err := json.Unmarshal([]byte(payloadStr), &payload); err != nil {
+		return fmt.Errorf("failed to unmarshal payload: %w", err)
+	}
+
+	action := payload.Action
 
 	switch action {
 	case string(JobTypeCommentLike):
-		return p.processLikeComment(ctx, commentID, userID)
+		return p.processLikeComment(ctx, payload.CommentID, payload.UserID)
 	case string(JobTypeCommentUnlike):
-		return p.processUnlikeComment(ctx, commentID, userID)
+		return p.processUnlikeComment(ctx, payload.CommentID, payload.UserID)
 	default:
 		return fmt.Errorf("unknown action type: %s", action)
 	}

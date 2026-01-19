@@ -109,6 +109,11 @@ func GeneratePhoneNumber() PhoneNumberData {
 	}
 }
 
+func GenerateEmailAddress() string {
+	email := helpers.GenerateRandomEmail()
+	return email
+}
+
 // TestSuite provides a common test structure for all tests
 type TestSuite struct {
 	T              *testing.T
