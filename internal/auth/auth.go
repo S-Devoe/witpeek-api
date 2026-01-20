@@ -77,9 +77,19 @@ func (h *Handler) ValidateLoginOtpHandler(ctx *fiber.Ctx) error {
 		})
 		return responses.ServerError(ctx, err)
 	}
+
+	refreshToken, err := tokens.CreateRefreshToken(h.Deps.RedisClient, user.ID, h.Deps.Config.RefreshTokenTTL)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": fmt.Sprintf("Error creating refresh token for user %s", user.ID),
+		})
+		return responses.ServerError(ctx, err)
+	}
+
 	return responses.OKResponse(ctx, &LoginResponse{
 		AccessToken:  aToken,
-		RefreshToken: "",
+		RefreshToken: refreshToken.Token,
 		User:         user,
 	})
 }

@@ -20,6 +20,20 @@ definitions:
       message:
         type: string
     type: object
+  auth.RefreshTokenRequest:
+    properties:
+      accessToken:
+        type: string
+      refreshToken:
+        type: string
+    type: object
+  auth.RefreshTokenResponse:
+    properties:
+      accessToken:
+        type: string
+      refreshToken:
+        type: string
+    type: object
   auth.RequestLoginOtpResponse:
     properties:
       message:
@@ -924,6 +938,28 @@ paths:
       security:
       - BearerAuth: []
       summary: User logout
+      tags:
+      - auth
+  /auth/refresh-token:
+    post:
+      consumes:
+      - application/json
+      description: Refreshes logged in user's access token using a valid refresh token
+      parameters:
+      - description: Refresh token and access token
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/auth.RefreshTokenRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Tokens refreshed successfully
+          schema:
+            $ref: '#/definitions/auth.RefreshTokenResponse'
+      summary: Refresh token endpoint
       tags:
       - auth
   /auth/register-user:
