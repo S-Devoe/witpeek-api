@@ -65,11 +65,22 @@ func (h *PostHandler) UpdatePostHandler(ctx *fiber.Ctx) error {
 		return responses.ForbiddenRequest(ctx, "you are not authorized to update this post")
 	}
 
-	arg := db.EditPostParams{
-		ID:      accessTokenPayload.Sub,
-		Content: helpers.StringOrNilToPGText(req.Content),
+	exists, err := h.Deps.Store.PostExists(goCtx, postID)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "Error checking post existence",
+		})
+		return responses.ServerError(ctx, err)
+	}
+	if !exists {
+		return responses.NotFound(ctx, "Post not found")
 	}
 
+	arg := db.EditPostParams{
+		ID:      postID,
+		Content: helpers.StringOrNilToPGText(req.Content),
+	}
 	if mediaJSON, err := MarshalMediaData(req.MediaData); err == nil {
 		arg.MediaData = mediaJSON
 	}

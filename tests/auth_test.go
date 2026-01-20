@@ -14,52 +14,46 @@ func TestRequestLoginOtpHandler(t *testing.T) {
 	testCases := []struct {
 		name          string
 		body          func() map[string]interface{}
-		buildStubs    func(ts *TestSuite, phone PhoneNumberData)
+		buildStubs    func(ts *TestSuite, email string)
 		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
 			name: "User Not Found",
 			body: func() map[string]interface{} {
-				phone := GeneratePhoneNumber()
+				email := GenerateEmailAddress()
 				return map[string]interface{}{
-					"phoneNumber":     phone.PhoneNumber,
-					"countryDialCode": phone.CountryDialCode,
-					"_phone":          phone, // Store for buildStubs
+					"email":  email,
+					"_email": email, // Store for buildStubs
 				}
 			},
-			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {
+			buildStubs: func(ts *TestSuite, email string) {
 				ts.MockStore.EXPECT().
-					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
-						FullPhoneNumber: phone.FullPhoneNumber,
-					}).
+					GetUserByEmail(gomock.Any(), gomock.Any()).
 					Times(1).
-					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{}, db.ErrRecordNotFound)
+					Return(db.GetUserByEmailRow{}, db.ErrRecordNotFound)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusNotFound, resp.Code)
 			},
 		},
 		{
-			name: "Missing Phone Number",
+			name: "Missing Email",
 			body: func() map[string]interface{} {
-				return map[string]interface{}{
-					"countryDialCode": "+1",
-				}
+				return map[string]interface{}{}
 			},
-			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			buildStubs: func(ts *TestSuite, email string) {},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
 			},
 		},
 		{
-			name: "Missing Country Dial Code",
+			name: "Invalid Email Format",
 			body: func() map[string]interface{} {
-				phone := GeneratePhoneNumber()
 				return map[string]interface{}{
-					"phoneNumber": phone.PhoneNumber,
+					"email": "invalid-email",
 				}
 			},
-			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			buildStubs: func(ts *TestSuite, email string) {},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
 			},
@@ -69,7 +63,7 @@ func TestRequestLoginOtpHandler(t *testing.T) {
 			body: func() map[string]interface{} {
 				return map[string]interface{}{}
 			},
-			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			buildStubs: func(ts *TestSuite, email string) {},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
 			},
@@ -83,14 +77,14 @@ func TestRequestLoginOtpHandler(t *testing.T) {
 
 			body := tc.body()
 
-			// Extract phone data if present for buildStubs
-			var phone PhoneNumberData
-			if p, ok := body["_phone"].(PhoneNumberData); ok {
-				phone = p
-				delete(body, "_phone") // Remove internal field before sending
+			// Extract email if present for buildStubs
+			var email string
+			if e, ok := body["_email"].(string); ok {
+				email = e
+				delete(body, "_email") // Remove internal field before sending
 			}
 
-			tc.buildStubs(ts, phone)
+			tc.buildStubs(ts, email)
 
 			handler := auth.NewHandler(ts.GetDeps())
 			ts.App.Post("/auth/request-login-otp", handler.RequestLoginOtpHandler)
@@ -113,18 +107,19 @@ func TestValidateLoginOtpHandler(t *testing.T) {
 			body: func() map[string]any {
 				email := GenerateEmailAddress()
 				return map[string]any{
-					"otp":   "1234", // OTP must be 4 digits
-					"email": email,
+					"otp":    "1234", // OTP must be 4 digits
+					"email":  email,
+					"_email": email, // Store for buildStubs
 				}
 			},
 			buildStubs: func(ts *TestSuite, email string) {
 				ts.MockStore.EXPECT().
-					GetUserByEmail(gomock.Any(), email).
+					GetUserByEmail(gomock.Any(), gomock.Any()).
 					Times(1).
 					Return(db.GetUserByEmailRow{}, db.ErrRecordNotFound)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
-				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+				require.Equal(t, http.StatusNotFound, resp.Code)
 			},
 		},
 		{
@@ -143,7 +138,9 @@ func TestValidateLoginOtpHandler(t *testing.T) {
 		{
 			name: "Missing Email",
 			body: func() map[string]interface{} {
-				return map[string]any{}
+				return map[string]any{
+					"otp": "1234",
+				}
 			},
 			buildStubs: func(ts *TestSuite, email string) {},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
@@ -176,9 +173,9 @@ func TestValidateLoginOtpHandler(t *testing.T) {
 
 			// Extract email data if present for buildStubs
 			var email string
-			if p, ok := body["email"].(string); ok {
-				email = p
-				delete(body, "email")
+			if e, ok := body["_email"].(string); ok {
+				email = e
+				delete(body, "_email") // Only remove internal field, keep email in body
 			}
 
 			tc.buildStubs(ts, email)
@@ -192,29 +189,26 @@ func TestValidateLoginOtpHandler(t *testing.T) {
 	}
 }
 
-func TestVerifyUserByPhoneNumberHandler(t *testing.T) {
+func TestVerifyUserByEmailHandler(t *testing.T) {
 	testCases := []struct {
 		name          string
 		body          func() map[string]interface{}
-		buildStubs    func(ts *TestSuite, phone PhoneNumberData)
+		buildStubs    func(ts *TestSuite, email string)
 		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
 			name: "User Not Found",
 			body: func() map[string]any {
-				phone := GeneratePhoneNumber()
+				email := GenerateEmailAddress()
 				return map[string]any{
-					"phoneNumber":     phone.PhoneNumber,
-					"countryDialCode": phone.CountryDialCode,
-					"otp":             "1234", // OTP must be 4 digits
-					"_phone":          phone,
+					"email":  email,
+					"otp":    "1234", // OTP must be 4 digits
+					"_email": email,
 				}
 			},
-			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {
+			buildStubs: func(ts *TestSuite, email string) {
 				ts.MockStore.EXPECT().
-					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
-						FullPhoneNumber: phone.FullPhoneNumber,
-					}).
+					GetUserByEmail(gomock.Any(), gomock.Any()).
 					Times(1).
 					Return(db.GetUserByEmailRow{}, db.ErrRecordNotFound)
 			},
@@ -225,23 +219,19 @@ func TestVerifyUserByPhoneNumberHandler(t *testing.T) {
 		{
 			name: "Already Verified",
 			body: func() map[string]interface{} {
-				phone := GeneratePhoneNumber()
+				email := GenerateEmailAddress()
 				return map[string]interface{}{
-					"phoneNumber":     phone.PhoneNumber,
-					"countryDialCode": phone.CountryDialCode,
-					"otp":             "1234", // OTP must be 4 digits
-					"_phone":          phone,
+					"email":  email,
+					"otp":    "1234", // OTP must be 4 digits
+					"_email": email,
 				}
 			},
-			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {
+			buildStubs: func(ts *TestSuite, email string) {
 				ts.MockStore.EXPECT().
-					GetUserByEmail(gomock.Any(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
-						FullPhoneNumber: phone.FullPhoneNumber,
-					}).
+					GetUserByEmail(gomock.Any(), gomock.Any()).
 					Times(1).
-					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
+					Return(db.GetUserByEmailRow{
 						ID:                RandomULID(),
-						FullPhoneNumber:   phone.FullPhoneNumber,
 						IsAccountVerified: true,
 					}, nil)
 			},
@@ -252,13 +242,24 @@ func TestVerifyUserByPhoneNumberHandler(t *testing.T) {
 		{
 			name: "Missing OTP",
 			body: func() map[string]interface{} {
-				phone := GeneratePhoneNumber()
+				email := GenerateEmailAddress()
 				return map[string]interface{}{
-					"phoneNumber":     phone.PhoneNumber,
-					"countryDialCode": phone.CountryDialCode,
+					"email": email,
 				}
 			},
-			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			buildStubs: func(ts *TestSuite, email string) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
+		},
+		{
+			name: "Missing Email",
+			body: func() map[string]interface{} {
+				return map[string]interface{}{
+					"otp": "1234",
+				}
+			},
+			buildStubs: func(ts *TestSuite, email string) {},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
 			},
@@ -268,7 +269,7 @@ func TestVerifyUserByPhoneNumberHandler(t *testing.T) {
 			body: func() map[string]interface{} {
 				return map[string]interface{}{}
 			},
-			buildStubs: func(ts *TestSuite, phone PhoneNumberData) {},
+			buildStubs: func(ts *TestSuite, email string) {},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
 			},
@@ -282,14 +283,14 @@ func TestVerifyUserByPhoneNumberHandler(t *testing.T) {
 
 			body := tc.body()
 
-			// Extract phone data if present for buildStubs
-			var phone PhoneNumberData
-			if p, ok := body["_phone"].(PhoneNumberData); ok {
-				phone = p
-				delete(body, "_phone")
+			// Extract email if present for buildStubs
+			var email string
+			if e, ok := body["_email"].(string); ok {
+				email = e
+				delete(body, "_email")
 			}
 
-			tc.buildStubs(ts, phone)
+			tc.buildStubs(ts, email)
 
 			handler := auth.NewHandler(ts.GetDeps())
 			ts.App.Post("/auth/verify", handler.VerifyUserByEmailHandler)
