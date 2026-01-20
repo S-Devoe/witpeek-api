@@ -42,3 +42,8 @@ func validateVerifyLoginOtpRequest(v *validator.Validator, req *VerifyLoginOtpRe
 	v.Check(req.Otp != "", "otp must be provided")
 	v.Check(len(req.Otp) == 4, "otp must be 4 digits long")
 }
+
+func validateRefreshTokenRequest(v *validator.Validator, req *RefreshTokenRequest) {
+	v.Check(req.AccessToken != "", "accessToken must be provided")
+	validations.ValidateIdParam(v, req.RefreshToken, "refreshToken must be a valid ULID")
+}
