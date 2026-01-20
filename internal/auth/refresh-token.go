@@ -37,7 +37,7 @@ func (h *Handler) RefreshTokenHandler(ctx *fiber.Ctx) error {
 	if !v.Valid() {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
-	payload, err := h.Deps.TokenMaker.VerifyToken(req.AccessToken)
+	payload, err := h.Deps.TokenMaker.GetAccessTokenPayload(req.AccessToken)
 	if err != nil {
 		return responses.InvalidToken(ctx)
 	}
