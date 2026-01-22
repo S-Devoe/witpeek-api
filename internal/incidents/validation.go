@@ -23,9 +23,9 @@ func validateIncidentIDParam(v *validator.Validator, c *fiber.Ctx) {
 	v.Check(incidentID != "", "incident ID is required")
 }
 
-func validateResponderIDParam(v *validator.Validator, c *fiber.Ctx) {
-	responderID := c.Params("responderId")
-	v.Check(responderID != "", "responder ID is required")
+func validateIncidentResponseIDParam(v *validator.Validator, c *fiber.Ctx) {
+	incidentResponseID := c.Params("incidentResponseId")
+	v.Check(incidentResponseID != "", "incident response ID is required")
 }
 
 func validateSourceParams(v *validator.Validator, c *fiber.Ctx) {

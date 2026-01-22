@@ -707,7 +707,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/incidents/responders/{responderId}/cancel": {
+        "/incidents/responders/{incidentResponseId}/cancel": {
             "post": {
                 "security": [
                     {
@@ -728,8 +728,8 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Responder record ID",
-                        "name": "responderId",
+                        "description": "Incident Response ID",
+                        "name": "incidentResponseId",
                         "in": "path",
                         "required": true
                     }
@@ -744,7 +744,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/incidents/responders/{responderId}/complete": {
+        "/incidents/responders/{incidentResponseId}/complete": {
             "post": {
                 "security": [
                     {
@@ -765,8 +765,8 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Responder record ID",
-                        "name": "responderId",
+                        "description": "Incident Response record ID",
+                        "name": "incidentResponseId",
                         "in": "path",
                         "required": true
                     }

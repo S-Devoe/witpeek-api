@@ -357,18 +357,18 @@ func (h *Handler) ReactivateIncidentHandler(c *fiber.Ctx) error {
 // @Description Responder can cancel their own response
 // @Tags incidents
 // @Produce json
-// @Param responderId path string true "Responder record ID"
+// @Param incidentResponseId path string true "Incident Response ID"
 // @Success 200 {object} MessageResponse "Response cancelled"
 // @Security BearerAuth
-// @Router /incidents/responders/{responderId}/cancel [post]
+// @Router /incidents/responders/{incidentResponseId}/cancel [post]
 func (h *Handler) CancelResponseHandler(c *fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
-	responderID := c.Params("responderId")
+	incidentResponseID := c.Params("incidentResponseId")
 
 	v := validator.New()
-	validateResponderIDParam(v, c)
+	validateIncidentResponseIDParam(v, c)
 	if !v.Valid() {
 		return responses.ValidationFailed(c, v.Errors)
 	}
@@ -377,7 +377,7 @@ func (h *Handler) CancelResponseHandler(c *fiber.Ctx) error {
 	defer cancel()
 
 	_, err := h.Deps.Store.CancelResponderByUser(goCtx, db.CancelResponderByUserParams{
-		ID:          responderID,
+		ID:          incidentResponseID,
 		ResponderID: userID,
 	})
 	if err != nil {
@@ -395,18 +395,18 @@ func (h *Handler) CancelResponseHandler(c *fiber.Ctx) error {
 // @Description Responder can mark their response as completed
 // @Tags incidents
 // @Produce json
-// @Param responderId path string true "Responder record ID"
+// @Param incidentResponseId path string true "Incident Response record ID"
 // @Success 200 {object} MessageResponse "Response completed"
 // @Security BearerAuth
-// @Router /incidents/responders/{responderId}/complete [post]
+// @Router /incidents/responders/{incidentResponseId}/complete [post]
 func (h *Handler) CompleteResponseHandler(c *fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
-	responderID := c.Params("responderId")
+	incidentResponseID := c.Params("incidentResponseId")
 
 	v := validator.New()
-	validateResponderIDParam(v, c)
+	validateIncidentResponseIDParam(v, c)
 	if !v.Valid() {
 		return responses.ValidationFailed(c, v.Errors)
 	}
@@ -415,7 +415,7 @@ func (h *Handler) CompleteResponseHandler(c *fiber.Ctx) error {
 	defer cancel()
 
 	_, err := h.Deps.Store.CompleteResponderByUser(goCtx, db.CompleteResponderByUserParams{
-		ID:          responderID,
+		ID:          incidentResponseID,
 		ResponderID: userID,
 	})
 	if err != nil {
