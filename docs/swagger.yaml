@@ -1507,15 +1507,15 @@ paths:
       summary: Get my incident responses
       tags:
       - incidents
-  /incidents/responders/{responderId}/cancel:
+  /incidents/responders/{incidentResponseId}/cancel:
     post:
       consumes:
       - application/json
       description: Responder can cancel their own response
       parameters:
-      - description: Responder record ID
+      - description: Incident Response ID
         in: path
-        name: responderId
+        name: incidentResponseId
         required: true
         type: string
       produces:
@@ -1530,15 +1530,15 @@ paths:
       summary: Cancel your response to an incident
       tags:
       - incidents
-  /incidents/responders/{responderId}/complete:
+  /incidents/responders/{incidentResponseId}/complete:
     post:
       consumes:
       - application/json
       description: Responder can mark their response as completed
       parameters:
-      - description: Responder record ID
+      - description: Incident Response record ID
         in: path
-        name: responderId
+        name: incidentResponseId
         required: true
         type: string
       produces:
