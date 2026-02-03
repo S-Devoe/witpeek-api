@@ -36,6 +36,7 @@ type Client struct {
 	hub        HubInterface // Changed from *Hub to HubInterface
 	conn       *websocket.Conn
 	send       chan Message
+	done       chan struct{}
 	UserID     ulid.ULID
 	rooms      map[string]struct{} // Track which rooms client is in
 	activeChat string              // Track which chat user is currently viewing
@@ -49,6 +50,7 @@ func NewClient(userID ulid.ULID, hub HubInterface, conn *websocket.Conn) *Client
 		hub:    hub,
 		conn:   conn,
 		send:   make(chan Message, 256),
+		done:   make(chan struct{}),
 		UserID: userID,
 		rooms:  make(map[string]struct{}),
 	}
@@ -74,6 +76,7 @@ func (c *Client) readPump(hub HubInterface) {
 	defer func() {
 		hub.UnregisterClient(c)
 		c.conn.Close()
+		close(c.done)
 	}()
 	c.conn.SetReadLimit(maxMessageSize)
 	c.conn.SetReadDeadline(time.Now().Add(pongWait))
@@ -208,54 +211,89 @@ func getInt64FromMap(m map[string]interface{}, key string) int64 {
 
 func (c *Client) writePump() {
 	ticker := time.NewTicker(pingPeriod)
-	defer func() {
-		ticker.Stop()
-		c.conn.Close()
-	}()
+	defer ticker.Stop()
 
 	for {
 		select {
 		case message, ok := <-c.send:
 			if !ok {
-				// The hub closed the channel, so we close the connection
-				if c.conn != nil {
-					c.conn.WriteMessage(websocket.CloseMessage, []byte{})
-				}
-				return
-			}
-
-			// Check if connection is still valid before sending message
-			if c.conn == nil {
-				log.Printf("writePump: connection is nil, cannot send message")
 				return
 			}
 
 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 
-			// Wrap message in event format for frontend compatibility
-			eventMessage := map[string]interface{}{
+			eventMessage := map[string]any{
 				"event": string(message.Type),
 				"data":  message,
 			}
 
-			// Send JSON message in event format
 			if err := c.conn.WriteJSON(eventMessage); err != nil {
-				log.Printf("writePump error: %v", err)
 				return
 			}
 
 		case <-ticker.C:
-			// Check if connection is still valid before sending ping
-			if c.conn == nil {
-				log.Printf("writePump: connection is nil, stopping")
+			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}
 
-			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
-			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-				log.Printf("writePump ping error: %v", err)
-				return
-			}
+		case <-c.done:
+			return
 		}
 	}
 }
+
+// func (c *Client) writePump() {
+// 	ticker := time.NewTicker(pingPeriod)
+// 	defer func() {
+// 		ticker.Stop()
+// 		c.conn.Close()
+// 	}()
+
+// 	for {
+// 		select {
+// 		case message, ok := <-c.send:
+// 			if !ok {
+// 				// The hub closed the channel, so we close the connection
+// 				if c.conn != nil {
+// 					c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+// 				}
+// 				return
+// 			}
+
+// 			// Check if connection is still valid before sending message
+// 			if c.conn == nil {
+// 				log.Printf("writePump: connection is nil, cannot send message")
+// 				return
+// 			}
+
+// 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+
+// 			// Wrap message in event format for frontend compatibility
+// 			eventMessage := map[string]interface{}{
+// 				"event": string(message.Type),
+// 				"data":  message,
+// 			}
+
+// 			// Send JSON message in event format
+// 			if err := c.conn.WriteJSON(eventMessage); err != nil {
+// 				log.Printf("writePump error: %v", err)
+// 				return
+// 			}
+
+// 		case <-ticker.C:
+// 			// Check if connection is still valid before sending ping
+// 			if c.conn == nil {
+// 				log.Printf("writePump: connection is nil, stopping")
+// 				return
+// 			}
+
+// 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+// 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+// 				log.Printf("writePump ping error: %v", err)
+// 				return
+// 			}
+
+// 		}
+// 	}
+// }
