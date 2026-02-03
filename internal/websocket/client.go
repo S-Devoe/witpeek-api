@@ -212,11 +212,24 @@ func getInt64FromMap(m map[string]interface{}, key string) int64 {
 func (c *Client) writePump() {
 	ticker := time.NewTicker(pingPeriod)
 	defer ticker.Stop()
+	defer c.conn.Close()
 
 	for {
 		select {
 		case message, ok := <-c.send:
 			if !ok {
+				// The send channel has been closed by the hub; attempt a graceful WebSocket close.
+				c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+				_ = c.conn.WriteMessage(
+					websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
+				)
+				return
+			}
+
+			// Check if connection is still valid before sending message
+			if c.conn == nil {
+				log.Printf("writePump: connection is nil, cannot send message")
 				return
 			}
 
@@ -228,12 +241,14 @@ func (c *Client) writePump() {
 			}
 
 			if err := c.conn.WriteJSON(eventMessage); err != nil {
+				log.Printf("writePump error: %v", err)
 				return
 			}
 
 		case <-ticker.C:
 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				log.Printf("writePump WriteMessage error: %v", err)
 				return
 			}
 
