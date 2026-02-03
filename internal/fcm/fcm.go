@@ -256,9 +256,9 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 	for i, r := range response.Responses {
 		token := tokens[i]
 		if r.Success {
-			log.Printf("✅ Sent to %s, message ID: %s", token, r.MessageID)
+			log.Printf("Sent to %s, message ID: %s", token, r.MessageID)
 		} else {
-			log.Printf("❌ Failed for %s, error: %v", token, r.Error)
+			log.Printf("Failed for %s, error: %v", token, r.Error)
 		}
 	}
 

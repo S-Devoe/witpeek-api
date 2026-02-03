@@ -14,6 +14,7 @@ import (
 	"github.com/witpeek/helpers"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
+	"github.com/witpeek/internal/notifications"
 )
 
 type WSServer struct {
@@ -21,6 +22,7 @@ type WSServer struct {
 	Hub                       HubInterface // Changed from *Hub to HubInterface
 	BatchReadReceiptProcessor *BatchedReadReceiptProcessor
 	ServerID                  string // Unique server ID to prevent Redis echo
+	NotificationEnqueuer      *notifications.NotificationEnqueuer
 }
 
 func NewWSServer(h HubInterface, deps *deps.Dependencies) *WSServer {
@@ -32,6 +34,7 @@ func NewWSServer(h HubInterface, deps *deps.Dependencies) *WSServer {
 		Deps:                      deps,
 		BatchReadReceiptProcessor: NewBatchedReadReceiptProcessor(deps),
 		ServerID:                  serverID.String(),
+		NotificationEnqueuer:      notifications.NewNotificationEnqueuer(deps),
 	}
 	// Set the server reference in the hub for message handling
 	h.SetWSServer(server)
@@ -153,6 +156,8 @@ func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, chatID, fromUs
 		} else {
 			// Mark as delivered only
 			s.markMessageAsDelivered(dbMessage.ID, toUserID.String())
+			// User is online but not viewing this chat - send push notification
+			s.sendChatPushNotification(fromUserID.String(), toUserID.String(), content, chatID.String())
 		}
 	} else {
 		// User is offline, they'll get it when they come online
@@ -161,6 +166,8 @@ func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, chatID, fromUs
 		if err != nil {
 			log.Printf("Failed to mark message as sent for offline user %s: %v", toUserID, err)
 		}
+		// Send push notification to offline user
+		s.sendChatPushNotification(fromUserID.String(), toUserID.String(), content, chatID.String())
 	}
 
 	return nil
@@ -265,6 +272,9 @@ func (s *WSServer) SendPersonalFileMessageWithID(messageID ulid.ULID, chatID uli
 		} else {
 			// Mark as delivered only
 			s.markMessageAsDelivered(dbMessage.ID, toUserID.String())
+			// User is online but not viewing this chat - send push notification
+			notificationContent := s.getFileNotificationMessage(file.MimeType, caption)
+			s.sendChatPushNotification(fromUserID.String(), toUserID.String(), notificationContent, chatID.String())
 		}
 	} else {
 		// User is offline, they'll get it when they come online
@@ -274,6 +284,9 @@ func (s *WSServer) SendPersonalFileMessageWithID(messageID ulid.ULID, chatID uli
 		if err != nil {
 			log.Printf("Failed to mark file message as sent for offline user %s: %v", toUserID, err)
 		}
+		// Send push notification to offline user
+		notificationContent := s.getFileNotificationMessage(file.MimeType, caption)
+		s.sendChatPushNotification(fromUserID.String(), toUserID.String(), notificationContent, chatID.String())
 	}
 
 	// Don't send back to sender - they already have it locally
@@ -320,15 +333,52 @@ func (s *WSServer) SendGroupMessage(fromUserID, chatID ulid.ULID, content string
 		log.Printf("Failed to get chat participants for room %s: %v", chatID.String(), err)
 		return err
 	}
+
+	// Track users who need push notifications
+	usersNeedingPushNotification := make([]string, 0)
+
 	for _, p := range participants {
 		if p.UserID == fromUserID.String() {
 			continue // Skip sender
 		}
 		pid, err := ulid.Parse(p.UserID)
-		if err == nil {
+		if err != nil {
+			continue
+		}
+
+		// Check if recipient is online
+		isRecipientOnline := s.Hub.IsUserOnline(pid)
+
+		if isRecipientOnline {
+			// User is online, send via WebSocket
 			s.SendToUserDistributed(pid, message)
+
+			// Check if user is actively viewing this chat
+			isActivelyViewing := s.Hub.IsUserActivelyViewingChat(pid, chatID.String())
+
+			if isActivelyViewing {
+				// Auto-mark as read since user is viewing the chat
+				s.markMessageAsRead(dbMessage.ID, p.UserID)
+			} else {
+				// Mark as delivered only and send push notification
+				s.markMessageAsDelivered(dbMessage.ID, p.UserID)
+				usersNeedingPushNotification = append(usersNeedingPushNotification, p.UserID)
+			}
+		} else {
+			// User is offline - mark as sent and send push notification
+			err := s.markMessageAsSent(dbMessage.ID, p.UserID)
+			if err != nil {
+				log.Printf("Failed to mark group message as sent for offline user %s: %v", p.UserID, err)
+			}
+			usersNeedingPushNotification = append(usersNeedingPushNotification, p.UserID)
 		}
 	}
+
+	// Send push notifications to users who are offline or not viewing the chat
+	if len(usersNeedingPushNotification) > 0 {
+		s.sendGroupChatPushNotifications(fromUserID.String(), usersNeedingPushNotification, content, chatID.String())
+	}
+
 	return nil
 }
 
@@ -405,15 +455,53 @@ func (s *WSServer) SendGroupFileMessage(fromUserID, chatID ulid.ULID, file FileA
 		log.Printf("Failed to get chat participants for room %s: %v", chatID.String(), err)
 		return err
 	}
+
+	// Track users who need push notifications
+	usersNeedingPushNotification := make([]string, 0)
+
 	for _, p := range participants {
 		if p.UserID == fromUserID.String() {
 			continue // Skip sender
 		}
 		pid, err := ulid.Parse(p.UserID)
-		if err == nil {
+		if err != nil {
+			continue
+		}
+
+		// Check if recipient is online
+		isRecipientOnline := s.Hub.IsUserOnline(pid)
+
+		if isRecipientOnline {
+			// User is online, send via WebSocket
 			s.SendToUserDistributed(pid, message)
+
+			// Check if user is actively viewing this chat
+			isActivelyViewing := s.Hub.IsUserActivelyViewingChat(pid, chatID.String())
+
+			if isActivelyViewing {
+				// Auto-mark as read since user is viewing the chat
+				s.markMessageAsRead(dbMessage.ID, p.UserID)
+			} else {
+				// Mark as delivered only and send push notification
+				s.markMessageAsDelivered(dbMessage.ID, p.UserID)
+				usersNeedingPushNotification = append(usersNeedingPushNotification, p.UserID)
+			}
+		} else {
+			// User is offline - mark as sent and send push notification
+			err := s.markMessageAsSent(dbMessage.ID, p.UserID)
+			if err != nil {
+				log.Printf("Failed to mark group file message as sent for offline user %s: %v", p.UserID, err)
+			}
+			usersNeedingPushNotification = append(usersNeedingPushNotification, p.UserID)
 		}
 	}
+
+	// Send push notifications to users who are offline or not viewing the chat
+	if len(usersNeedingPushNotification) > 0 {
+		notificationContent := s.getFileNotificationMessage(file.MimeType, caption)
+		s.sendGroupChatPushNotifications(fromUserID.String(), usersNeedingPushNotification, notificationContent, chatID.String())
+	}
+
 	return nil
 }
 
@@ -1242,4 +1330,113 @@ func (s *WSServer) enrichMessageWithSenderInfo(message *Message) {
 	if message.SenderInfo == nil {
 		message.SenderInfo = s.getSenderInfo(message.From)
 	}
+}
+
+// sendChatPushNotification sends a push notification for a chat message via RabbitMQ
+// This is async and won't block the message sending flow
+func (s *WSServer) sendChatPushNotification(senderID, recipientID, content, chatID string) {
+	// Get sender name for notification
+	senderName := s.getSenderDisplayName(senderID)
+
+	// Enqueue the notification via RabbitMQ for async processing
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		if s.NotificationEnqueuer == nil {
+			log.Printf("NotificationEnqueuer is nil, cannot send push notification")
+			return
+		}
+
+		err := s.NotificationEnqueuer.EnqueueChatNotification(ctx, recipientID, senderName, content, chatID)
+		if err != nil {
+			log.Printf("Failed to enqueue chat push notification: %v", err)
+			return
+		}
+
+		log.Printf("Chat push notification enqueued for user %s from %s", recipientID, senderName)
+	}()
+}
+
+// getSenderDisplayName gets the display name for a sender
+func (s *WSServer) getSenderDisplayName(senderID string) string {
+	user, err := s.Deps.Store.GetUserByID(context.Background(), senderID)
+	if err != nil {
+		log.Printf("Failed to get user info for sender %s: %v", senderID, err)
+		return "Someone"
+	}
+
+	// Try to get the name, fallback to username
+	if user.Name.Valid && user.Name.String != "" {
+		return user.Name.String
+	}
+	if user.Username.Valid && user.Username.String != "" {
+		return user.Username.String
+	}
+	if user.FirstName.Valid && user.FirstName.String != "" {
+		if user.LastName.Valid && user.LastName.String != "" {
+			return user.FirstName.String + " " + user.LastName.String
+		}
+		return user.FirstName.String
+	}
+
+	return "Someone"
+}
+
+// getFileNotificationMessage generates an appropriate notification message for file messages
+func (s *WSServer) getFileNotificationMessage(mimeType, caption string) string {
+	// If there's a caption, use it
+	if caption != "" {
+		return caption
+	}
+
+	// Generate message based on file type
+	if mimeType == "" {
+		return "Sent you a file"
+	}
+
+	if len(mimeType) >= 5 {
+		switch {
+		case mimeType[:5] == "image":
+			return "📷 Sent you a photo"
+		case mimeType[:5] == "video":
+			return "🎬 Sent you a video"
+		case mimeType[:5] == "audio":
+			return "🎵 Sent you an audio message"
+		}
+	}
+
+	return "📎 Sent you a file"
+}
+
+// sendGroupChatPushNotifications sends push notifications to multiple users for a group chat message
+// This is async and won't block the message sending flow
+func (s *WSServer) sendGroupChatPushNotifications(senderID string, recipientIDs []string, content, chatID string) {
+	if len(recipientIDs) == 0 {
+		return
+	}
+
+	// Get sender name for notification
+	senderName := s.getSenderDisplayName(senderID)
+
+	// Enqueue notifications for each recipient via RabbitMQ for async processing
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
+		if s.NotificationEnqueuer == nil {
+			log.Printf("NotificationEnqueuer is nil, cannot send group push notifications")
+			return
+		}
+
+		for _, recipientID := range recipientIDs {
+			err := s.NotificationEnqueuer.EnqueueChatNotification(ctx, recipientID, senderName, content, chatID)
+			if err != nil {
+				log.Printf("Failed to enqueue group chat push notification for user %s: %v", recipientID, err)
+				continue
+			}
+		}
+
+		log.Printf("Group chat push notifications enqueued for %d users from %s", len(recipientIDs), senderName)
+	}()
 }
