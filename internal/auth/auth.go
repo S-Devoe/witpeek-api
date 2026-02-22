@@ -15,6 +15,7 @@ import (
 	"github.com/witpeek/helpers/validator"
 	"github.com/witpeek/infra/mailer"
 
+	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/tokens"
 	"github.com/witpeek/internal/users"
 )
@@ -67,6 +68,41 @@ func (h *Handler) ValidateLoginOtpHandler(ctx *fiber.Ctx) error {
 			"message": fmt.Sprintf("%s provided an invalid or expired OTP for login", user.FullPhoneNumber),
 		})
 		return responses.BadRequest(ctx, errors.New("invalid or expired OTP"))
+	}
+
+	if req.DeviceInfo != nil {
+		h.Deps.BackgroundRoutine(func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+			defer cancel()
+			id, err := helpers.GenerateULID()
+			if err != nil {
+				h.Deps.Logger.PrintError(err, map[string]string{
+					"user_id":      user.ID,
+					"device_token": req.DeviceInfo.DeviceToken,
+					"action":       "generate_ulid_for_device_registration",
+					"message":      "Error generating ULID for device registration after login",
+				})
+				return
+			}
+			_, err = h.Deps.Store.RegisterDeviceToken(bgCtx, db.RegisterDeviceTokenParams{
+				ID:          id.String(),
+				UserID:      user.ID,
+				DeviceToken: req.DeviceInfo.DeviceToken,
+				DeviceType:  req.DeviceInfo.DeviceType,
+				DeviceID:    helpers.StringToPGText(req.DeviceInfo.DeviceID),
+				DeviceName:  helpers.StringToPGText(req.DeviceInfo.DeviceName),
+				AppVersion:  helpers.StringToPGText(req.DeviceInfo.AppVersion),
+				OsVersion:   helpers.StringToPGText(req.DeviceInfo.OSVersion),
+			})
+			if err != nil {
+				h.Deps.Logger.PrintError(err, map[string]string{
+					"user_id":      user.ID,
+					"device_token": req.DeviceInfo.DeviceToken,
+					"action":       "register_device_after_login",
+					"message":      "Error registering device after login",
+				})
+			}
+		})
 	}
 
 	aToken, _, err := h.Deps.TokenMaker.CreateToken(user.ID, h.Deps.Config.AccessTokenTTL)
@@ -145,7 +181,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 
 		plainText := fmt.Sprintf("Hi %s,\n\nYour OTP for activating your NexPeek account is: %s\n\nThis OTP is valid for %d minutes.\n\nThank you,\nNexPeek Team", req.Email, token.Plaintext, int(helpers.DefaultTokenTTL.Minutes()))
 
-		err = h.Deps.Mailer.SendMailTemplate(req.Email, "Activate Your NexPeek Account", mailer.TemplateActivateAccountMail, data, plainText)
+		err = h.Deps.Mailer.SendEmail(req.Email, "Activate Your NexPeek Account", mailer.TemplateActivateAccountMail, data, plainText)
 
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
@@ -174,7 +210,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 		"Year":  fmt.Sprintf("%d", time.Now().Year()),
 	}
 
-	err = h.Deps.Mailer.SendMailTemplate(req.Email, "Your NexPeek Login OTP", mailer.TemplateLoginOtpMail, emailData, emailPlainText)
+	err = h.Deps.Mailer.SendEmail(req.Email, "Your NexPeek Login OTP", mailer.TemplateLoginOtpMail, emailData, emailPlainText)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":   err.Error(),

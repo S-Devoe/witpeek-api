@@ -56,25 +56,27 @@ type DeviceRegistration struct {
 	DeviceName  string        `json:"device_name"`
 	AppVersion  string        `json:"app_version"`
 	OSVersion   string        `json:"os_version"`
+	DeviceID    string        `json:"device_id"`
 }
 
 // RegisterDevice registers or updates a device token
 func (h *NotificationHandler) RegisterDevice(ctx context.Context, reg DeviceRegistration) error {
 	// Generate device ID
-	deviceID, err := helpers.GenerateULID()
+	id, err := helpers.GenerateULID()
 	if err != nil {
 		return fmt.Errorf("failed to generate device ID: %w", err)
 	}
 
 	// Register device in database
 	_, err = h.Deps.Store.RegisterDeviceToken(ctx, db.RegisterDeviceTokenParams{
-		ID:          deviceID.String(),
+		ID:          id.String(),
 		UserID:      reg.UserID,
 		DeviceToken: reg.DeviceToken,
 		DeviceType:  reg.DeviceType,
 		DeviceName:  pgTextFromString(reg.DeviceName),
 		AppVersion:  pgTextFromString(reg.AppVersion),
 		OsVersion:   pgTextFromString(reg.OSVersion),
+		DeviceID:    pgTextFromString(reg.DeviceID),
 	})
 	if err != nil {
 		return fmt.Errorf("failed to register device in database: %w", err)

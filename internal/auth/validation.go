@@ -3,6 +3,7 @@ package auth
 import (
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
+	"github.com/witpeek/internal/notifications"
 )
 
 type ResendActivationTokenRequest struct {
@@ -33,14 +34,19 @@ func validateLoginOtpRequest(v *validator.Validator, req *LoginOtpRequest) {
 }
 
 type VerifyLoginOtpRequest struct {
-	Email string `json:"email" example:"user@example.com"`
-	Otp   string `json:"otp" example:"1234"`
+	Email      string                                       `json:"email" example:"user@example.com"`
+	Otp        string                                       `json:"otp" example:"1234"`
+	DeviceInfo *notifications.RegisterDeviceRequestNoUserID `json:"deviceInfo,omitempty"`
 }
 
 func validateVerifyLoginOtpRequest(v *validator.Validator, req *VerifyLoginOtpRequest) {
 	validations.ValidateEmail(v, req.Email)
 	v.Check(req.Otp != "", "otp must be provided")
 	v.Check(len(req.Otp) == 4, "otp must be 4 digits long")
+
+	if req.DeviceInfo != nil {
+		notifications.ValidateRegisterDeviceRequestWithNoUserID(v, req.DeviceInfo)
+	}
 }
 
 func validateRefreshTokenRequest(v *validator.Validator, req *RefreshTokenRequest) {

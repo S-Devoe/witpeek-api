@@ -2142,6 +2142,9 @@ const docTemplate = `{
         "auth.VerifyLoginOtpRequest": {
             "type": "object",
             "properties": {
+                "deviceInfo": {
+                    "$ref": "#/definitions/notifications.RegisterDeviceRequest"
+                },
                 "email": {
                     "type": "string",
                     "example": "user@example.com"
@@ -2957,6 +2960,9 @@ const docTemplate = `{
             ],
             "properties": {
                 "appVersion": {
+                    "type": "string"
+                },
+                "deviceId": {
                     "type": "string"
                 },
                 "deviceName": {

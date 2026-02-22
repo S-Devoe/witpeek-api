@@ -183,3 +183,15 @@ func ToNearbyUserResponse(u db.GetNearbyUsersRow, isLive bool, streamID string) 
 		Longitude:   u.Longitude,
 	}
 }
+
+type UpsertMedicalInfoRequest struct {
+	BloodType         string    `json:"bloodType" validate:"omitempty,oneof=A+ A- B+ B- AB+ AB- O+ O-"`
+	Allergies         *[]string `json:"allergies" validate:"omitempty,dive,min=1,max=100"`
+	Medications       *[]string `json:"medications" validate:"omitempty,dive,min=1,max=100"`
+	MedicalConditions *[]string `json:"medicalConditions" validate:"omitempty,dive,min=1,max=100"`
+	EmergencyNotes    *string   `json:"emergencyNotes" validate:"omitempty,max=2000"`
+	OrganDonor        bool      `json:"organDonor"`
+	ClinicName        *string   `json:"clinicName" validate:"omitempty,max=255"`
+	ClinicPhone       *string   `json:"clinicPhone" validate:"omitempty,min=7,max=20"`
+	ShareInfo         bool      `json:"shareInfo"`
+}

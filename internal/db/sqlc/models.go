@@ -670,6 +670,22 @@ type LiveStreamViewer struct {
 	UpdatedAt            time.Time          `json:"updatedAt"`
 }
 
+type MedicalInfo struct {
+	ID                string             `json:"id"`
+	UserID            string             `json:"userId"`
+	BloodType         pgtype.Text        `json:"bloodType"`
+	Allergies         []string           `json:"allergies"`
+	Medications       []string           `json:"medications"`
+	MedicalConditions []string           `json:"medicalConditions"`
+	EmergencyNotes    pgtype.Text        `json:"emergencyNotes"`
+	OrganDonor        pgtype.Bool        `json:"organDonor"`
+	ClinicName        pgtype.Text        `json:"clinicName"`
+	ClinicPhone       pgtype.Text        `json:"clinicPhone"`
+	ShareInfo         pgtype.Bool        `json:"shareInfo"`
+	CreatedAt         pgtype.Timestamptz `json:"createdAt"`
+	UpdatedAt         pgtype.Timestamptz `json:"updatedAt"`
+}
+
 type Message struct {
 	ID               string             `json:"id"`
 	ChatID           string             `json:"chatId"`
@@ -791,4 +807,5 @@ type UserDevice struct {
 	LastUsedAt  time.Time   `json:"lastUsedAt"`
 	CreatedAt   time.Time   `json:"createdAt"`
 	UpdatedAt   time.Time   `json:"updatedAt"`
+	DeviceID    pgtype.Text `json:"deviceId"`
 }

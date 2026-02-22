@@ -5,38 +5,30 @@ import (
 	"context"
 	"embed"
 	"fmt"
-	"text/template"
-	"time"
+	"html/template"
 
-	mail "github.com/wneessen/go-mail"
+	"github.com/mailgun/mailgun-go/v4"
+	"github.com/witpeek/helpers/constants"
 )
 
 //go:embed templates/*.html
 var emailTemplates embed.FS
 
 type Mailer struct {
-	client *mail.Client
+	mg     *mailgun.MailgunImpl
 	sender string
 }
 
-func NewMailer(host string, port int, username, password, sender string) (*Mailer, error) {
-	client, err := mail.NewClient(host,
-		mail.WithPort(port),
-		mail.WithUsername(username),
-		mail.WithPassword(password),
-		mail.WithSMTPAuth(mail.SMTPAuthPlain),
-		mail.WithTLSPolicy(mail.TLSMandatory),
-	)
-	if err != nil {
-		return nil, err
-	}
+func NewMailer(apiKey, domain, sender string) *Mailer {
+	mg := mailgun.NewMailgun(domain, apiKey)
 	return &Mailer{
-		client: client,
+		mg:     mg,
 		sender: sender,
-	}, nil
+	}
 }
 
-func (m *Mailer) SendMailTemplate(to, subject, templateName string, data any, plainText string, optionalSender ...string) error {
+func (m *Mailer) SendEmail(recipient, subject, templateName string, data any, plainText string, optionalSender ...string) error {
+
 	tmpl, err := template.ParseFS(emailTemplates, "templates/"+templateName)
 	if err != nil {
 		return err
@@ -47,26 +39,23 @@ func (m *Mailer) SendMailTemplate(to, subject, templateName string, data any, pl
 		return err
 	}
 
-	msg := mail.NewMsg()
-
-	// Use optional 'from' if provided, else default
-	senderAddress := m.sender
-	senderName := "NexPeek"
-
+	from := m.sender
 	if len(optionalSender) > 0 && optionalSender[0] != "" {
-		senderAddress = optionalSender[0]
+		from = optionalSender[0]
 	}
 
-	msg.From(fmt.Sprintf("%s <%s>", senderName, senderAddress))
-	msg.To(to)
-	msg.Subject(subject)
-	msg.SetBodyString(mail.TypeTextHTML, body.String())
-	msg.SetBodyString(mail.TypeTextPlain, plainText)
-	// Add HTML alternative body
-	msg.AddAlternativeString(mail.TypeTextHTML, body.String())
+	msg := mailgun.NewMessage(
+		fmt.Sprintf("Looksyy <%s>", from),
+		subject,
+		plainText,
+		recipient,
+	)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	msg.SetHTML(body.String())
+
+	ctx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	return m.client.DialAndSendWithContext(ctx, msg)
+	_, _, err = m.mg.Send(ctx, msg)
+	return err
 }

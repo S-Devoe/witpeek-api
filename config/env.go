@@ -70,12 +70,10 @@ type Config struct {
 	RabbitMQHost     string `env:"RABBITMQ_HOST"`
 	RabbitMQPort     int    `env:"RABBITMQ_PORT"`
 
-	// SMTP Configs
-	SMTPHost     string `env:"SMTP_HOST"`
-	SMTPPort     int    `env:"SMTP_PORT"`
-	SMTPUser     string `env:"SMTP_USER"`
-	SMTPPassword string `env:"SMTP_PASSWORD"`
-	SMTPSender   string `env:"SMTP_SENDER"`
+	// Mailgun Configs
+	MailgunApiKey string `env:"MAILGUN_API_KEY"`
+	MailgunDomain string `env:"MAILGUN_DOMAIN"`
+	MailgunSender string `env:"MAILGUN_SENDER"`
 }
 
 func LoadConfig() Config {
@@ -137,12 +135,10 @@ func LoadConfig() Config {
 		RabbitMQPassword: getEnv("RABBITMQ_PASSWORD", ""),
 		RabbitMQHost:     getEnv("RABBITMQ_HOST", ""),
 		RabbitMQPort:     getEnvInt("RABBITMQ_PORT", 5672),
-		// SMTP configs
-		SMTPHost:     getEnv("SMTP_HOST", ""),
-		SMTPPort:     getEnvInt("SMTP_PORT", 2525),
-		SMTPUser:     getEnv("SMTP_USER", ""),
-		SMTPPassword: getEnv("SMTP_PASSWORD", ""),
-		SMTPSender:   getEnv("SMTP_SENDER", ""),
+		// Mailgun configs
+		MailgunDomain: getEnv("MAILGUN_DOMAIN", ""),
+		MailgunApiKey: getEnv("MAILGUN_API_KEY", ""),
+		MailgunSender: getEnv("MAILGUN_SENDER", ""),
 	}
 
 }

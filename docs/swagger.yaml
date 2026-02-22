@@ -47,6 +47,8 @@ definitions:
     type: object
   auth.VerifyLoginOtpRequest:
     properties:
+      deviceInfo:
+        $ref: '#/definitions/notifications.RegisterDeviceRequest'
       email:
         example: user@example.com
         type: string
@@ -594,6 +596,8 @@ definitions:
   notifications.RegisterDeviceRequest:
     properties:
       appVersion:
+        type: string
+      deviceId:
         type: string
       deviceName:
         type: string

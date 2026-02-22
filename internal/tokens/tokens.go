@@ -53,9 +53,10 @@ func ResendToken(dbStore db.Store, userId string, ttl time.Duration, scope helpe
 	}
 
 	if err == nil {
+		waitingTime := 1*time.Minute
 		elapsed := time.Since(latestToken.CreatedAt)
-		if elapsed < 2*time.Minute {
-			remaining := 2*time.Minute - elapsed
+		if elapsed < waitingTime{
+			remaining := waitingTime - elapsed
 			waitTime := int(remaining.Minutes()) + 1
 			return nil, fmt.Errorf("please wait %d minute(s) before requesting a new OTP", waitTime)
 		}

@@ -1,6 +1,8 @@
 package users
 
 import (
+	"fmt"
+
 	"github.com/gofiber/fiber/v2"
 	"github.com/oklog/ulid"
 	"github.com/witpeek/helpers/validations"
@@ -30,12 +32,13 @@ func validateCreateUserRequest(v *validator.Validator, user *CreateUserRequest) 
 }
 
 type UpdateUserRequest struct {
-	FirstName   *string             `json:"firstName" example:"John"`
-	LastName    *string             `json:"lastName" example:"Doe"`
-	Username    *string             `json:"username" example:"johndoe123"`
-	ProfileType *db.UserProfileType `json:"profileType" example:"civilian or responder"`
-	ImageUrl    *string             `json:"imageUrl" example:"https://example.com/image.jpg"`
-	Email       *string             `json:"email" example:"john.doe@example.com"`
+	FirstName   *string                   `json:"firstName" example:"John"`
+	LastName    *string                   `json:"lastName" example:"Doe"`
+	Username    *string                   `json:"username" example:"johndoe123"`
+	ProfileType *db.UserProfileType       `json:"profileType" example:"civilian or responder"`
+	ImageUrl    *string                   `json:"imageUrl" example:"https://example.com/image.jpg"`
+	Email       *string                   `json:"email" example:"john.doe@example.com"`
+	Medicals    *UpsertMedicalInfoRequest `json:"medicals,omitempty"`
 }
 
 func validateUpdateUserRequest(v *validator.Validator, user *UpdateUserRequest) {
@@ -70,6 +73,57 @@ func validateUpdateUserRequest(v *validator.Validator, user *UpdateUserRequest) 
 		}
 
 	}
+
+	if user.Medicals != nil {
+		validateUpsertMedicalInfoRequest(v, user.Medicals)
+	}
+}
+
+func validateUpsertMedicalInfoRequest(v *validator.Validator, medicals *UpsertMedicalInfoRequest) {
+
+	validBloodTypes := map[string]bool{
+		"A+": true, "A-": true,
+		"B+": true, "B-": true,
+		"AB+": true, "AB-": true,
+		"O+": true, "O-": true,
+	}
+	if _, ok := validBloodTypes[medicals.BloodType]; !ok {
+		v.Check(false, "bloodType must be one of 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', or 'O-'")
+	}
+
+	if medicals.Allergies != nil {
+		for i, allergy := range *medicals.Allergies {
+			if allergy == "" {
+				v.Check(false, fmt.Sprintf("allergy at index %d must not be empty", i))
+			}
+			if len(allergy) > 100 {
+				v.Check(false, fmt.Sprintf("allergy at index %d must not exceed 100 characters", i))
+			}
+		}
+	}
+
+	if medicals.Medications != nil {
+		for i, medication := range *medicals.Medications {
+			if medication == "" {
+				v.Check(false, fmt.Sprintf("medication at index %d must not be empty", i))
+			}
+			if len(medication) > 100 {
+				v.Check(false, fmt.Sprintf("medication at index %d must not exceed 100 characters", i))
+			}
+		}
+	}
+
+	if medicals.MedicalConditions != nil {
+		for i, condition := range *medicals.MedicalConditions {
+			if condition == "" {
+				v.Check(false, fmt.Sprintf("medical condition at index %d must not be empty", i))
+			}
+			if len(condition) > 100 {
+				v.Check(false, fmt.Sprintf("medical condition at index %d must not exceed 100 characters", i))
+			}
+		}
+	}
+
 }
 
 type UpdateUserLocationRequest struct {

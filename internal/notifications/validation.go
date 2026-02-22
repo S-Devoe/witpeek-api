@@ -19,6 +19,21 @@ func validateRegisterDeviceRequest(v *validator.Validator, req *RegisterDeviceRe
 	v.Check(req.DeviceName != "", "deviceName must be provided")
 	v.Check(req.AppVersion != "", "appVersion must be provided")
 	v.Check(req.OSVersion != "", "osVersion must be provided")
+	v.Check(req.DeviceID != "", "deviceId must be provided")
+
+	if req.DeviceType != db.DeviceTypeIos && req.DeviceType != db.DeviceTypeAndroid && req.DeviceType != db.DeviceTypeWeb {
+		v.Check(false, "device type must be one of: ios, android, web")
+	}
+}
+
+func ValidateRegisterDeviceRequestWithNoUserID(v *validator.Validator, req *RegisterDeviceRequestNoUserID) {
+
+	v.Check(req.DeviceToken != "", "deviceToken must be provided")
+	v.Check(req.DeviceType != "", "deviceType must be provided")
+	v.Check(req.DeviceName != "", "deviceName must be provided")
+	v.Check(req.AppVersion != "", "appVersion must be provided")
+	v.Check(req.OSVersion != "", "osVersion must be provided")
+	v.Check(req.DeviceID != "", "deviceId must be provided")
 
 	if req.DeviceType != db.DeviceTypeIos && req.DeviceType != db.DeviceTypeAndroid && req.DeviceType != db.DeviceTypeWeb {
 		v.Check(false, "device type must be one of: ios, android, web")

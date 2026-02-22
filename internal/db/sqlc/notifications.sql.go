@@ -221,7 +221,7 @@ func (q *Queries) DeactivateUserDevices(ctx context.Context, userID string) erro
 }
 
 const getActiveDevicesByUserID = `-- name: GetActiveDevicesByUserID :many
-SELECT id, user_id, device_token, device_type, device_name, app_version, os_version, is_active, last_used_at, created_at, updated_at FROM user_devices 
+SELECT id, user_id, device_token, device_type, device_name, app_version, os_version, is_active, last_used_at, created_at, updated_at, device_id FROM user_devices 
 WHERE user_id = $1 AND is_active = true
 ORDER BY last_used_at DESC
 `
@@ -247,6 +247,7 @@ func (q *Queries) GetActiveDevicesByUserID(ctx context.Context, userID string) (
 			&i.LastUsedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeviceID,
 		); err != nil {
 			return nil, err
 		}
@@ -259,7 +260,7 @@ func (q *Queries) GetActiveDevicesByUserID(ctx context.Context, userID string) (
 }
 
 const getActiveDevicesByUserIDs = `-- name: GetActiveDevicesByUserIDs :many
-SELECT id, user_id, device_token, device_type, device_name, app_version, os_version, is_active, last_used_at, created_at, updated_at FROM user_devices 
+SELECT id, user_id, device_token, device_type, device_name, app_version, os_version, is_active, last_used_at, created_at, updated_at, device_id FROM user_devices 
 WHERE user_id = ANY($1::text[]) AND is_active = true
 ORDER BY last_used_at DESC
 `
@@ -285,6 +286,7 @@ func (q *Queries) GetActiveDevicesByUserIDs(ctx context.Context, dollar_1 []stri
 			&i.LastUsedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeviceID,
 		); err != nil {
 			return nil, err
 		}
@@ -483,11 +485,21 @@ func (q *Queries) MarkNotificationSent(ctx context.Context, id string) error {
 }
 
 const registerDeviceToken = `-- name: RegisterDeviceToken :one
-INSERT INTO user_devices (id, user_id, device_token, device_type, device_name, app_version, os_version)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (device_token) 
-DO UPDATE SET 
-    user_id = EXCLUDED.user_id,
+INSERT INTO user_devices (
+    id,
+    device_id,
+    user_id,
+    device_token,
+    device_type,
+    device_name,
+    app_version,
+    os_version
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (user_id, device_id)
+WHERE device_id IS NOT NULL
+DO UPDATE SET
+    device_token = EXCLUDED.device_token,
     device_type = EXCLUDED.device_type,
     device_name = EXCLUDED.device_name,
     app_version = EXCLUDED.app_version,
@@ -495,11 +507,12 @@ DO UPDATE SET
     is_active = true,
     last_used_at = now(),
     updated_at = now()
-RETURNING id, user_id, device_token, device_type, device_name, app_version, os_version, is_active, last_used_at, created_at, updated_at
+RETURNING id, user_id, device_token, device_type, device_name, app_version, os_version, is_active, last_used_at, created_at, updated_at, device_id
 `
 
 type RegisterDeviceTokenParams struct {
 	ID          string      `json:"id"`
+	DeviceID    pgtype.Text `json:"deviceId"`
 	UserID      string      `json:"userId"`
 	DeviceToken string      `json:"deviceToken"`
 	DeviceType  DeviceType  `json:"deviceType"`
@@ -511,6 +524,7 @@ type RegisterDeviceTokenParams struct {
 func (q *Queries) RegisterDeviceToken(ctx context.Context, arg RegisterDeviceTokenParams) (UserDevice, error) {
 	row := q.db.QueryRow(ctx, registerDeviceToken,
 		arg.ID,
+		arg.DeviceID,
 		arg.UserID,
 		arg.DeviceToken,
 		arg.DeviceType,
@@ -531,6 +545,7 @@ func (q *Queries) RegisterDeviceToken(ctx context.Context, arg RegisterDeviceTok
 		&i.LastUsedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeviceID,
 	)
 	return i, err
 }

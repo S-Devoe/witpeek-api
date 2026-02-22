@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -249,13 +250,13 @@ func (s *Server) GoroutineDone() {
 }
 
 func initMailer(config config.Config, logger *jsonlog.Logger) (*mailer.Mailer, error) {
-	mailer, err := mailer.NewMailer(config.SMTPHost, config.SMTPPort, config.SMTPUser, config.SMTPPassword, config.SMTPSender)
-	if err != nil {
-		logger.PrintError(err, map[string]string{
-			"error":   err.Error(),
-			"message": "error creating mailer",
-		})
-		return nil, fmt.Errorf("cannot create mailer: %w", err)
+	if config.MailgunApiKey == "" || config.MailgunDomain == "" || config.MailgunSender == "" {
+		err := errors.New("mailer configuration missing: MailgunApiKey, MailgunDomain, and MailgunSender are required")
+		logger.PrintError(err, nil)
+		return nil, err
 	}
+
+	mailer := mailer.NewMailer(config.MailgunApiKey, config.MailgunDomain, config.MailgunSender)
+
 	return mailer, nil
 }
