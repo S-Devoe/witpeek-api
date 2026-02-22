@@ -31,7 +31,7 @@ func (h *Handler) GetLoggedInUserHandler(c *fiber.Ctx) error {
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
-	user, err := h.Deps.Store.GetUserByIdOrEmailorFullPhoneNumber(goCtx, db.GetUserByIdOrEmailorFullPhoneNumberParams{ID: accessTokenPayload.Sub})
+	user, err := h.Deps.Store.GetLoggedInUserWithMedicalInfo(goCtx, accessTokenPayload.Sub)
 
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
@@ -44,27 +44,7 @@ func (h *Handler) GetLoggedInUserHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	return responses.OKResponse(c, &UserResponseWithLocation{
-		ID:                user.ID,
-		Name:              helpers.PGTextToStringOrNil(user.Name),
-		PhoneNumber:       user.PhoneNumber,
-		CountryDialCode:   user.CountryDialCode,
-		Country:           user.Country,
-		IsAccountVerified: user.IsAccountVerified,
-		IsSuspended:       user.IsSuspended,
-		ImageUrl:          helpers.PGTextToStringOrNil(user.ImageUrl),
-		FullPhoneNumber:   user.FullPhoneNumber,
-		Email:             helpers.PGTextToStringOrNil(user.Email),
-		CreatedAt:         user.CreatedAt,
-		UpdatedAt:         user.UpdatedAt,
-		LocationEnabled:   user.LocationEnabled,
-		Latitude:          user.Latitude,
-		Longitude:         user.Longitude,
-		FirstName:         helpers.PGTextToStringOrNil(user.FirstName),
-		LastName:          helpers.PGTextToStringOrNil(user.LastName),
-		Username:          helpers.PGTextToStringOrNil(user.Username),
-		ProfileType:       user.ProfileType,
-	})
+	return responses.OKResponse(c, ToLoggedInUserWithMedicalResponse(user))
 }
 
 // @Accept json

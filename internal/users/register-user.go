@@ -79,7 +79,7 @@ func (h *Handler) RegisterUserHandler(ctx *fiber.Ctx) error {
 		}
 		plainText := fmt.Sprintf("Hi %s,\n\nYour OTP for activating your NexPeek account is: %s\n\nThis OTP is valid for %d minutes.\n\nThank you,\nNexPeek Team", uEmail, token.Plaintext, int(helpers.DefaultTokenTTL.Minutes()))
 
-		err = h.Deps.Mailer.SendMailTemplate(uEmail, "Activate Your NexPeek Account", mailer.TemplateActivateAccountMail, data, plainText)
+		err = h.Deps.Mailer.SendEmail(uEmail, "Activate Your NexPeek Account", mailer.TemplateActivateAccountMail, data, plainText)
 
 		h.Deps.Logger.PrintInfo("Activation email sent", map[string]string{
 			"email": uEmail,

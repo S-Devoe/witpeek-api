@@ -42,6 +42,7 @@ func (h *NotificationHandler) RegisterDeviceHandler(ctx *fiber.Ctx) error {
 		DeviceName:  req.DeviceName,
 		AppVersion:  req.AppVersion,
 		OSVersion:   req.OSVersion,
+		DeviceID:    req.DeviceID,
 	}
 
 	err := h.RegisterDevice(goCtx, registration)

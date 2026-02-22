@@ -88,6 +88,58 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
+	// Upsert medical info if provided
+	var medicalInfoResp *MedicalInfoResponse
+	if req.Medicals != nil {
+		medicalID, err := helpers.GenerateULID()
+		if err != nil {
+			return responses.ServerError(ctx, err)
+		}
+
+		allergies := []string{}
+		if req.Medicals.Allergies != nil {
+			allergies = *req.Medicals.Allergies
+		}
+		medications := []string{}
+		if req.Medicals.Medications != nil {
+			medications = *req.Medicals.Medications
+		}
+		medicalConditions := []string{}
+		if req.Medicals.MedicalConditions != nil {
+			medicalConditions = *req.Medicals.MedicalConditions
+		}
+
+		medArg := db.UpsertMedicalInfoParams{
+			ID:                medicalID.String(),
+			UserID:            accessTokenPayload.Sub,
+			BloodType:         helpers.StringToPGText(req.Medicals.BloodType),
+			Allergies:         allergies,
+			Medications:       medications,
+			MedicalConditions: medicalConditions,
+			EmergencyNotes:    helpers.StringOrNilToPGText(req.Medicals.EmergencyNotes),
+			OrganDonor:        pgtype.Bool{Bool: req.Medicals.OrganDonor, Valid: true},
+			ClinicName:        helpers.StringOrNilToPGText(req.Medicals.ClinicName),
+			ClinicPhone:       helpers.StringOrNilToPGText(req.Medicals.ClinicPhone),
+			ShareInfo:         pgtype.Bool{Bool: req.Medicals.ShareInfo, Valid: true},
+		}
+
+		medicalInfo, err := h.Deps.Store.UpsertMedicalInfo(goCtx, medArg)
+		if err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"error":   err.Error(),
+				"message": "Error upserting medical info",
+			})
+			return responses.ServerError(ctx, err)
+		}
+		medicalInfoResp = ToMedicalInfoResponse(medicalInfo)
+	} else {
+		// Fetch existing medical info to include in response
+		medicalInfo, err := h.Deps.Store.GetMedicalInfoByUserID(goCtx, accessTokenPayload.Sub)
+		if err == nil {
+			medicalInfoResp = ToMedicalInfoResponse(medicalInfo)
+		}
+	}
+
 	// Invalidate all viewer-specific profile caches for this user
 	if h.Deps.RedisClient != nil {
 		// Delete the old simple profile key
@@ -124,6 +176,7 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 		Longitude:         updatedUser.Longitude,
 		CreatedAt:         updatedUser.CreatedAt,
 		UpdatedAt:         updatedUser.UpdatedAt,
+		MedicalInfo:       medicalInfoResp,
 	})
 }
 

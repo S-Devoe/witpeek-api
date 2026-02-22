@@ -46,43 +46,32 @@ func NewFCMService(cfg config.Config) (*FCMService, error) {
 	var app *firebase.App
 	var err error
 
-	// Try to initialize with service account key file first
-	if cfg.FCMServiceAccountKeyFile != "" {
-		opt := option.WithCredentialsFile(cfg.FCMServiceAccountKeyFile)
-		app, err = firebase.NewApp(ctx, &firebase.Config{
-			ProjectID: cfg.FCMProjectID,
-		}, opt)
-	} else if cfg.FCMPrivateKey != "" {
-		// Use individual environment variables to create service account
-		privateKey := strings.ReplaceAll(cfg.FCMPrivateKey, `\n`, "\n")
+	privateKey := strings.ReplaceAll(cfg.FCMPrivateKey, `\\n`, "\n")
+	privateKey = strings.ReplaceAll(privateKey, `\n`, "\n")
 
-		serviceAccountKey := map[string]interface{}{
-			"type":                        "service_account",
-			"project_id":                  cfg.FCMProjectID,
-			"private_key_id":              cfg.FCMPrivateKeyID,
-			"private_key":                 privateKey,
-			"client_email":                cfg.FCMClientEmail,
-			"client_id":                   cfg.FCMClientID,
-			"auth_uri":                    cfg.FCMAuthUri,
-			"token_uri":                   cfg.FCMTokenURI,
-			"auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
-			"client_x509_cert_url":        fmt.Sprintf("https://www.googleapis.com/robot/v1/metadata/x509/%s", cfg.FCMClientEmail),
-			"universe_domain":             "googleapis.com",
-		}
-
-		jsonKey, err := json.Marshal(serviceAccountKey)
-		if err != nil {
-			return nil, fmt.Errorf("failed to marshal service account key: %w", err)
-		}
-
-		opt := option.WithCredentialsJSON(jsonKey)
-		app, err = firebase.NewApp(ctx, &firebase.Config{
-			ProjectID: cfg.FCMProjectID,
-		}, opt)
-
-	} else {
-		return nil, fmt.Errorf("FCM configuration is incomplete. Either set FCM_SERVICE_ACCOUNT_KEY file path or individual FCM environment variables")
+	serviceAccountKey := map[string]any{
+		"type":                        "service_account",
+		"project_id":                  cfg.FCMProjectID,
+		"private_key_id":              cfg.FCMPrivateKeyID,
+		"private_key":                 privateKey,
+		"client_email":                cfg.FCMClientEmail,
+		"client_id":                   cfg.FCMClientID,
+		"auth_uri":                    "https://accounts.google.com/o/oauth2/auth",
+		"token_uri":                   "https://oauth2.googleapis.com/token",
+		"auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+		"client_x509_cert_url":        "https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-fbsvc%40nexpeek-bd72c.iam.gserviceaccount.com",
+		"universe_domain":             "googleapis.com",
 	}
+
+	jsonKey, err := json.Marshal(serviceAccountKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal service account key: %w", err)
+	}
+
+	opt := option.WithAuthCredentialsJSON(option.ServiceAccount, jsonKey)
+	app, err = firebase.NewApp(ctx, &firebase.Config{
+		ProjectID: cfg.FCMProjectID,
+	}, opt)
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize Firebase app: %w", err)

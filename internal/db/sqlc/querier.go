@@ -60,6 +60,7 @@ type Querier interface {
 	DeleteChat(ctx context.Context, id string) error
 	DeleteIncidentResponder(ctx context.Context, arg DeleteIncidentResponderParams) error
 	DeleteLiveStream(ctx context.Context, id string) error
+	DeleteMedicalInfoByUserID(ctx context.Context, userID string) error
 	DeleteMessage(ctx context.Context, arg DeleteMessageParams) error
 	DeletePost(ctx context.Context, id string) error
 	DeleteTokenByUserId(ctx context.Context, userID string) error
@@ -106,6 +107,8 @@ type Querier interface {
 	GetLiveStreamComments(ctx context.Context, arg GetLiveStreamCommentsParams) ([]GetLiveStreamCommentsRow, error)
 	GetLiveStreamsByLocationCode(ctx context.Context, arg GetLiveStreamsByLocationCodeParams) ([]GetLiveStreamsByLocationCodeRow, error)
 	GetLiveStreamsByStatus(ctx context.Context, arg GetLiveStreamsByStatusParams) ([]GetLiveStreamsByStatusRow, error)
+	GetLoggedInUserWithMedicalInfo(ctx context.Context, id string) (GetLoggedInUserWithMedicalInfoRow, error)
+	GetMedicalInfoByUserID(ctx context.Context, userID string) (MedicalInfo, error)
 	GetMessageByID(ctx context.Context, id string) (GetMessageByIDRow, error)
 	// Get delivery status for all participants of a message
 	GetMessageDeliveryStatus(ctx context.Context, messageID string) ([]GetMessageDeliveryStatusRow, error)
@@ -196,6 +199,7 @@ type Querier interface {
 	UpdateViewerEngagement(ctx context.Context, arg UpdateViewerEngagementParams) error
 	UpdateViewerWatchDuration(ctx context.Context, arg UpdateViewerWatchDurationParams) error
 	UpsertLiveStreamViewer(ctx context.Context, arg UpsertLiveStreamViewerParams) (LiveStreamViewer, error)
+	UpsertMedicalInfo(ctx context.Context, arg UpsertMedicalInfoParams) (MedicalInfo, error)
 	UserNameTaken(ctx context.Context, username pgtype.Text) (bool, error)
 	VerifyUserByEmail(ctx context.Context, email pgtype.Text) (VerifyUserByEmailRow, error)
 }

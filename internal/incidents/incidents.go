@@ -16,6 +16,7 @@ import (
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/middleware"
+	"github.com/witpeek/internal/users"
 )
 
 // @Accept json
@@ -65,7 +66,7 @@ func (h *Handler) GetIncidentBySourceHandler(c *fiber.Ctx) error {
 			UpdatedAt:        time.Now(),
 		}
 
-		return responses.OKResponse(c, ToIncidentResponse(incident, false, 0, 0))
+		return responses.OKResponse(c, ToIncidentResponse(incident, false, 0, 0, nil))
 	}
 
 	result, err := h.Deps.Store.GetIncidentBySourceWithResponderCount(goCtx, db.GetIncidentBySourceWithResponderCountParams{
@@ -91,7 +92,14 @@ func (h *Handler) GetIncidentBySourceHandler(c *fiber.Ctx) error {
 		UpdatedAt:          result.UpdatedAt,
 	}
 
-	return responses.OKResponse(c, ToIncidentResponse(incident, true, result.ResponderCount, result.ActiveResponderCount))
+	// Fetch medical info if the author has opted to share it
+	var medicalInfoResp *users.MedicalInfoResponse
+	medicalInfo, err := h.Deps.Store.GetMedicalInfoByUserID(goCtx, result.AuthorID)
+	if err == nil && medicalInfo.ShareInfo.Valid && medicalInfo.ShareInfo.Bool {
+		medicalInfoResp = users.ToMedicalInfoResponse(medicalInfo)
+	}
+
+	return responses.OKResponse(c, ToIncidentResponse(incident, true, result.ResponderCount, result.ActiveResponderCount, medicalInfoResp))
 }
 
 // @Accept json
@@ -292,7 +300,7 @@ func (h *Handler) DeactivateIncidentHandler(c *fiber.Ctx) error {
 	// Get responder counts
 	result, _ := h.Deps.Store.GetIncidentWithResponderCount(goCtx, incidentID)
 
-	return responses.OKResponse(c, ToIncidentResponse(incident, true, result.ResponderCount, result.ActiveResponderCount))
+	return responses.OKResponse(c, ToIncidentResponse(incident, true, result.ResponderCount, result.ActiveResponderCount, nil))
 }
 
 // @Accept json
@@ -349,7 +357,7 @@ func (h *Handler) ReactivateIncidentHandler(c *fiber.Ctx) error {
 	// Get responder counts
 	result, _ := h.Deps.Store.GetIncidentWithResponderCount(goCtx, incidentID)
 
-	return responses.OKResponse(c, ToIncidentResponse(incident, true, result.ResponderCount, result.ActiveResponderCount))
+	return responses.OKResponse(c, ToIncidentResponse(incident, true, result.ResponderCount, result.ActiveResponderCount, nil))
 }
 
 // @Accept json

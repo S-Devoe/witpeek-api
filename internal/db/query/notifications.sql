@@ -1,9 +1,19 @@
 -- name: RegisterDeviceToken :one
-INSERT INTO user_devices (id, user_id, device_token, device_type, device_name, app_version, os_version)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (device_token) 
-DO UPDATE SET 
-    user_id = EXCLUDED.user_id,
+INSERT INTO user_devices (
+    id,
+    device_id,
+    user_id,
+    device_token,
+    device_type,
+    device_name,
+    app_version,
+    os_version
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (user_id, device_id)
+WHERE device_id IS NOT NULL
+DO UPDATE SET
+    device_token = EXCLUDED.device_token,
     device_type = EXCLUDED.device_type,
     device_name = EXCLUDED.device_name,
     app_version = EXCLUDED.app_version,

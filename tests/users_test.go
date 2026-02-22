@@ -1,9 +1,12 @@
 package tests
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/users"
@@ -20,17 +23,15 @@ func TestGetLoggedInUserHandler(t *testing.T) {
 		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
-			name: "OK - Get Logged In User",
+			name: "OK - Get Logged In User Without Medical Info",
 			setupAuth: func(ts *TestSuite) string {
 				return ts.CreateToken(user.ID)
 			},
 			buildStubs: func(ts *TestSuite) {
 				ts.MockStore.EXPECT().
-					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
-						ID: user.ID,
-					}).
+					GetLoggedInUserWithMedicalInfo(gomock.Any(), user.ID).
 					Times(1).
-					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
+					Return(db.GetLoggedInUserWithMedicalInfoRow{
 						ID:                user.ID,
 						Name:              user.Name,
 						PhoneNumber:       user.PhoneNumber,
@@ -51,15 +52,64 @@ func TestGetLoggedInUserHandler(t *testing.T) {
 			},
 		},
 		{
+			name: "OK - Get Logged In User With Medical Info",
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(user.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetLoggedInUserWithMedicalInfo(gomock.Any(), user.ID).
+					Times(1).
+					Return(db.GetLoggedInUserWithMedicalInfoRow{
+						ID:                user.ID,
+						Name:              user.Name,
+						PhoneNumber:       user.PhoneNumber,
+						CountryDialCode:   user.CountryDialCode,
+						Country:           user.Country,
+						FullPhoneNumber:   user.FullPhoneNumber,
+						IsAccountVerified: user.IsAccountVerified,
+						IsSuspended:       user.IsSuspended,
+						ImageUrl:          user.ImageUrl,
+						Email:             user.Email,
+						CreatedAt:         user.CreatedAt,
+						UpdatedAt:         user.UpdatedAt,
+						LocationEnabled:   user.LocationEnabled,
+						MedicalInfoID:     pgtype.Text{String: RandomULID(), Valid: true},
+						BloodType:         pgtype.Text{String: "O+", Valid: true},
+						Allergies:         []string{"peanuts"},
+						Medications:       []string{"aspirin"},
+						MedicalConditions: []string{"asthma"},
+						EmergencyNotes:    pgtype.Text{String: "Call 911", Valid: true},
+						OrganDonor:        pgtype.Bool{Bool: true, Valid: true},
+						ShareInfo:         pgtype.Bool{Bool: true, Valid: true},
+					}, nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusOK, resp.Code)
+
+				var body map[string]interface{}
+				err := json.NewDecoder(resp.Body).Decode(&body)
+				require.NoError(t, err)
+
+				data, ok := body["data"].(map[string]interface{})
+				require.True(t, ok, "response should have data field")
+
+				medInfo, ok := data["medicalInfo"].(map[string]interface{})
+				require.True(t, ok, "response should have medicalInfo field")
+				require.Equal(t, "O+", medInfo["bloodType"])
+				require.Equal(t, true, medInfo["shareInfo"])
+			},
+		},
+		{
 			name: "User Not Found",
 			setupAuth: func(ts *TestSuite) string {
 				return ts.CreateToken(user.ID)
 			},
 			buildStubs: func(ts *TestSuite) {
 				ts.MockStore.EXPECT().
-					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					GetLoggedInUserWithMedicalInfo(gomock.Any(), user.ID).
 					Times(1).
-					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{}, db.ErrRecordNotFound)
+					Return(db.GetLoggedInUserWithMedicalInfoRow{}, db.ErrRecordNotFound)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusNotFound, resp.Code)
@@ -289,4 +339,224 @@ func TestToggleUserLocationSharingHandler(t *testing.T) {
 			tc.checkResponse(t, resp)
 		})
 	}
+}
+
+func TestUpdateUserHandler(t *testing.T) {
+	user := RandomVerifiedUser()
+
+	testCases := []struct {
+		name          string
+		body          interface{}
+		setupAuth     func(ts *TestSuite) string
+		buildStubs    func(ts *TestSuite)
+		checkResponse func(t *testing.T, resp *TestResponse)
+	}{
+		{
+			name: "OK - Update Profile Without Medical Info",
+			body: map[string]interface{}{
+				"firstName": "Updated",
+				"lastName":  "Name",
+			},
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(user.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
+						ID:          user.ID,
+						PhoneNumber: user.PhoneNumber,
+					}, nil)
+
+				ts.MockStore.EXPECT().
+					UpdateUserProfile(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.UpdateUserProfileRow{
+						ID:              user.ID,
+						FirstName:       pgtype.Text{String: "Updated", Valid: true},
+						LastName:        pgtype.Text{String: "Name", Valid: true},
+						PhoneNumber:     user.PhoneNumber,
+						CountryDialCode: user.CountryDialCode,
+						Country:         user.Country,
+						FullPhoneNumber: user.FullPhoneNumber,
+						CreatedAt:       user.CreatedAt,
+						UpdatedAt:       time.Now(),
+					}, nil)
+
+				// No medicals provided, so GetMedicalInfoByUserID is called to fetch existing
+				ts.MockStore.EXPECT().
+					GetMedicalInfoByUserID(gomock.Any(), user.ID).
+					Times(1).
+					Return(db.MedicalInfo{}, db.ErrRecordNotFound)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusOK, resp.Code)
+			},
+		},
+		{
+			name: "OK - Update Profile With Medical Info",
+			body: map[string]interface{}{
+				"firstName": "Updated",
+				"medicals": map[string]interface{}{
+					"bloodType":   "A+",
+					"allergies":   []string{"peanuts", "shellfish"},
+					"shareInfo":   true,
+					"organDonor":  true,
+					"clinicName":  "City Clinic",
+					"clinicPhone": "1234567890",
+				},
+			},
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(user.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
+						ID:          user.ID,
+						PhoneNumber: user.PhoneNumber,
+					}, nil)
+
+				ts.MockStore.EXPECT().
+					UpdateUserProfile(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.UpdateUserProfileRow{
+						ID:              user.ID,
+						FirstName:       pgtype.Text{String: "Updated", Valid: true},
+						PhoneNumber:     user.PhoneNumber,
+						CountryDialCode: user.CountryDialCode,
+						Country:         user.Country,
+						FullPhoneNumber: user.FullPhoneNumber,
+						CreatedAt:       user.CreatedAt,
+						UpdatedAt:       time.Now(),
+					}, nil)
+
+				ts.MockStore.EXPECT().
+					UpsertMedicalInfo(gomock.Any(), gomock.Any()).
+					Times(1).
+					Return(db.MedicalInfo{
+						ID:          RandomULID(),
+						UserID:      user.ID,
+						BloodType:   pgtype.Text{String: "A+", Valid: true},
+						Allergies:   []string{"peanuts", "shellfish"},
+						ShareInfo:   pgtype.Bool{Bool: true, Valid: true},
+						OrganDonor:  pgtype.Bool{Bool: true, Valid: true},
+						ClinicName:  pgtype.Text{String: "City Clinic", Valid: true},
+						ClinicPhone: pgtype.Text{String: "1234567890", Valid: true},
+					}, nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusOK, resp.Code)
+
+				var body map[string]interface{}
+				err := json.NewDecoder(resp.Body).Decode(&body)
+				require.NoError(t, err)
+
+				data, ok := body["data"].(map[string]interface{})
+				require.True(t, ok, "response should have data field")
+
+				medInfo, ok := data["medicalInfo"].(map[string]interface{})
+				require.True(t, ok, "response should have medicalInfo field")
+				require.Equal(t, "A+", medInfo["bloodType"])
+				require.Equal(t, true, medInfo["shareInfo"])
+			},
+		},
+		{
+			name: "Validation Failed - Invalid Blood Type",
+			body: map[string]interface{}{
+				"medicals": map[string]interface{}{
+					"bloodType": "X+",
+				},
+			},
+			setupAuth: func(ts *TestSuite) string {
+				return ts.CreateToken(user.ID)
+			},
+			buildStubs: func(ts *TestSuite) {
+				// Validation fails before any DB calls
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+			},
+		},
+		{
+			name: "Unauthorized - No Token",
+			body: map[string]interface{}{
+				"firstName": "Test",
+			},
+			setupAuth: func(ts *TestSuite) string {
+				return ""
+			},
+			buildStubs: func(ts *TestSuite) {},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusUnauthorized, resp.Code)
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := NewTestSuite(t)
+			defer ts.Cleanup()
+
+			tc.buildStubs(ts)
+
+			handler := users.NewHandler(ts.GetDeps())
+			ts.App.Patch("/users/me", ts.AuthMiddlewareForTest(), handler.UpdateUserHandler)
+
+			token := tc.setupAuth(ts)
+			var resp *TestResponse
+			if token == "" {
+				resp = ts.MakeRequest(http.MethodPatch, "/users/me", tc.body)
+			} else {
+				resp = ts.MakeAuthenticatedRequest(http.MethodPatch, "/users/me", tc.body, token)
+			}
+			tc.checkResponse(t, resp)
+		})
+	}
+}
+
+func TestGetOtherUserProfileNoMedicalInfoLeak(t *testing.T) {
+	loggedInUser := RandomVerifiedUser()
+	otherUser := RandomVerifiedUser()
+
+	t.Run("Other user profile response does not contain medical info", func(t *testing.T) {
+		ts := NewTestSuite(t)
+		defer ts.Cleanup()
+
+		ts.RequireRedis()
+
+		ts.MockStore.EXPECT().
+			GetAnotherUserProfile(gomock.Any(), db.GetAnotherUserProfileParams{
+				ID:         otherUser.ID,
+				FollowerID: loggedInUser.ID,
+			}).
+			Times(1).
+			Return(db.GetAnotherUserProfileRow{
+				ID:       otherUser.ID,
+				Name:     otherUser.Name,
+				Username: otherUser.Username,
+				ImageUrl: otherUser.ImageUrl,
+			}, nil)
+
+		handler := users.NewHandler(ts.GetDeps())
+		ts.App.Get("/users/:id", ts.AuthMiddlewareForTest(), handler.GetOtherUserProfileHandler)
+
+		token := ts.CreateToken(loggedInUser.ID)
+		resp := ts.MakeAuthenticatedRequest(http.MethodGet, "/users/"+otherUser.ID, nil, token)
+
+		require.Equal(t, http.StatusOK, resp.Code)
+
+		var body map[string]interface{}
+		err := json.NewDecoder(resp.Body).Decode(&body)
+		require.NoError(t, err)
+
+		data, ok := body["data"].(map[string]interface{})
+		require.True(t, ok, "response should have data field")
+
+		// Ensure medicalInfo is NOT present in the response
+		_, hasMedicalInfo := data["medicalInfo"]
+		require.False(t, hasMedicalInfo, "other user's profile should NOT contain medicalInfo")
+	})
 }

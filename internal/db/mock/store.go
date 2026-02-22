@@ -671,6 +671,20 @@ func (mr *MockStoreMockRecorder) DeleteLiveStream(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteLiveStream", reflect.TypeOf((*MockStore)(nil).DeleteLiveStream), ctx, id)
 }
 
+// DeleteMedicalInfoByUserID mocks base method.
+func (m *MockStore) DeleteMedicalInfoByUserID(ctx context.Context, userID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteMedicalInfoByUserID", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteMedicalInfoByUserID indicates an expected call of DeleteMedicalInfoByUserID.
+func (mr *MockStoreMockRecorder) DeleteMedicalInfoByUserID(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMedicalInfoByUserID", reflect.TypeOf((*MockStore)(nil).DeleteMedicalInfoByUserID), ctx, userID)
+}
+
 // DeleteMessage mocks base method.
 func (m *MockStore) DeleteMessage(ctx context.Context, arg db.DeleteMessageParams) error {
 	m.ctrl.T.Helper()
@@ -1278,6 +1292,36 @@ func (m *MockStore) GetLiveStreamsByStatus(ctx context.Context, arg db.GetLiveSt
 func (mr *MockStoreMockRecorder) GetLiveStreamsByStatus(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLiveStreamsByStatus", reflect.TypeOf((*MockStore)(nil).GetLiveStreamsByStatus), ctx, arg)
+}
+
+// GetLoggedInUserWithMedicalInfo mocks base method.
+func (m *MockStore) GetLoggedInUserWithMedicalInfo(ctx context.Context, id string) (db.GetLoggedInUserWithMedicalInfoRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetLoggedInUserWithMedicalInfo", ctx, id)
+	ret0, _ := ret[0].(db.GetLoggedInUserWithMedicalInfoRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetLoggedInUserWithMedicalInfo indicates an expected call of GetLoggedInUserWithMedicalInfo.
+func (mr *MockStoreMockRecorder) GetLoggedInUserWithMedicalInfo(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLoggedInUserWithMedicalInfo", reflect.TypeOf((*MockStore)(nil).GetLoggedInUserWithMedicalInfo), ctx, id)
+}
+
+// GetMedicalInfoByUserID mocks base method.
+func (m *MockStore) GetMedicalInfoByUserID(ctx context.Context, userID string) (db.MedicalInfo, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMedicalInfoByUserID", ctx, userID)
+	ret0, _ := ret[0].(db.MedicalInfo)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMedicalInfoByUserID indicates an expected call of GetMedicalInfoByUserID.
+func (mr *MockStoreMockRecorder) GetMedicalInfoByUserID(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMedicalInfoByUserID", reflect.TypeOf((*MockStore)(nil).GetMedicalInfoByUserID), ctx, userID)
 }
 
 // GetMessageByID mocks base method.
@@ -2424,6 +2468,21 @@ func (m *MockStore) UpsertLiveStreamViewer(ctx context.Context, arg db.UpsertLiv
 func (mr *MockStoreMockRecorder) UpsertLiveStreamViewer(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertLiveStreamViewer", reflect.TypeOf((*MockStore)(nil).UpsertLiveStreamViewer), ctx, arg)
+}
+
+// UpsertMedicalInfo mocks base method.
+func (m *MockStore) UpsertMedicalInfo(ctx context.Context, arg db.UpsertMedicalInfoParams) (db.MedicalInfo, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertMedicalInfo", ctx, arg)
+	ret0, _ := ret[0].(db.MedicalInfo)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpsertMedicalInfo indicates an expected call of UpsertMedicalInfo.
+func (mr *MockStoreMockRecorder) UpsertMedicalInfo(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertMedicalInfo", reflect.TypeOf((*MockStore)(nil).UpsertMedicalInfo), ctx, arg)
 }
 
 // UserNameTaken mocks base method.
