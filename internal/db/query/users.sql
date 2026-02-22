@@ -52,6 +52,44 @@ SELECT
 WHERE id = $1 OR email = $2 OR full_phone_number = $3
 LIMIT 1;
 
+-- name: GetLoggedInUserWithMedicalInfo :one
+SELECT  
+  u.id,
+  u.first_name,
+  u.last_name,
+  u.name,
+  u.username,
+  u.profile_type,
+  u.phone_number,
+  u.country_dial_code,
+  u.country,
+  u.full_phone_number,
+  u.image_url,
+  u.email,
+  u.is_account_verified,
+  u.location_enabled,
+  COALESCE(ST_Y(u.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(u.location::geometry), 0)::float8 AS longitude,
+  u.is_suspended,
+  u.created_at,
+  u.updated_at,
+  m.id AS medical_info_id,
+  m.blood_type,
+  m.allergies,
+  m.medications,
+  m.medical_conditions,
+  m.emergency_notes,
+  m.organ_donor,
+  m.clinic_name,
+  m.clinic_phone,
+  m.share_info,
+  m.created_at AS medical_created_at,
+  m.updated_at AS medical_updated_at
+FROM users u
+LEFT JOIN medical_info m ON m.user_id = u.id
+WHERE u.id = $1
+LIMIT 1;
+
 -- name: GetUserByEmail :one
 SELECT  
   id,

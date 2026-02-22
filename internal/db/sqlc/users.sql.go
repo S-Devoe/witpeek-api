@@ -141,6 +141,118 @@ func (q *Queries) GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserP
 	return i, err
 }
 
+const getLoggedInUserWithMedicalInfo = `-- name: GetLoggedInUserWithMedicalInfo :one
+SELECT  
+  u.id,
+  u.first_name,
+  u.last_name,
+  u.name,
+  u.username,
+  u.profile_type,
+  u.phone_number,
+  u.country_dial_code,
+  u.country,
+  u.full_phone_number,
+  u.image_url,
+  u.email,
+  u.is_account_verified,
+  u.location_enabled,
+  COALESCE(ST_Y(u.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(u.location::geometry), 0)::float8 AS longitude,
+  u.is_suspended,
+  u.created_at,
+  u.updated_at,
+  m.id AS medical_info_id,
+  m.blood_type,
+  m.allergies,
+  m.medications,
+  m.medical_conditions,
+  m.emergency_notes,
+  m.organ_donor,
+  m.clinic_name,
+  m.clinic_phone,
+  m.share_info,
+  m.created_at AS medical_created_at,
+  m.updated_at AS medical_updated_at
+FROM users u
+LEFT JOIN medical_info m ON m.user_id = u.id
+WHERE u.id = $1
+LIMIT 1
+`
+
+type GetLoggedInUserWithMedicalInfoRow struct {
+	ID                string             `json:"id"`
+	FirstName         pgtype.Text        `json:"firstName"`
+	LastName          pgtype.Text        `json:"lastName"`
+	Name              pgtype.Text        `json:"name"`
+	Username          pgtype.Text        `json:"username"`
+	ProfileType       UserProfileType    `json:"profileType"`
+	PhoneNumber       string             `json:"phoneNumber"`
+	CountryDialCode   string             `json:"countryDialCode"`
+	Country           string             `json:"country"`
+	FullPhoneNumber   string             `json:"fullPhoneNumber"`
+	ImageUrl          pgtype.Text        `json:"imageUrl"`
+	Email             pgtype.Text        `json:"email"`
+	IsAccountVerified bool               `json:"isAccountVerified"`
+	LocationEnabled   bool               `json:"locationEnabled"`
+	Latitude          float64            `json:"latitude"`
+	Longitude         float64            `json:"longitude"`
+	IsSuspended       bool               `json:"isSuspended"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	UpdatedAt         time.Time          `json:"updatedAt"`
+	MedicalInfoID     pgtype.Text        `json:"medicalInfoId"`
+	BloodType         pgtype.Text        `json:"bloodType"`
+	Allergies         []string           `json:"allergies"`
+	Medications       []string           `json:"medications"`
+	MedicalConditions []string           `json:"medicalConditions"`
+	EmergencyNotes    pgtype.Text        `json:"emergencyNotes"`
+	OrganDonor        pgtype.Bool        `json:"organDonor"`
+	ClinicName        pgtype.Text        `json:"clinicName"`
+	ClinicPhone       pgtype.Text        `json:"clinicPhone"`
+	ShareInfo         pgtype.Bool        `json:"shareInfo"`
+	MedicalCreatedAt  pgtype.Timestamptz `json:"medicalCreatedAt"`
+	MedicalUpdatedAt  pgtype.Timestamptz `json:"medicalUpdatedAt"`
+}
+
+func (q *Queries) GetLoggedInUserWithMedicalInfo(ctx context.Context, id string) (GetLoggedInUserWithMedicalInfoRow, error) {
+	row := q.db.QueryRow(ctx, getLoggedInUserWithMedicalInfo, id)
+	var i GetLoggedInUserWithMedicalInfoRow
+	err := row.Scan(
+		&i.ID,
+		&i.FirstName,
+		&i.LastName,
+		&i.Name,
+		&i.Username,
+		&i.ProfileType,
+		&i.PhoneNumber,
+		&i.CountryDialCode,
+		&i.Country,
+		&i.FullPhoneNumber,
+		&i.ImageUrl,
+		&i.Email,
+		&i.IsAccountVerified,
+		&i.LocationEnabled,
+		&i.Latitude,
+		&i.Longitude,
+		&i.IsSuspended,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MedicalInfoID,
+		&i.BloodType,
+		&i.Allergies,
+		&i.Medications,
+		&i.MedicalConditions,
+		&i.EmergencyNotes,
+		&i.OrganDonor,
+		&i.ClinicName,
+		&i.ClinicPhone,
+		&i.ShareInfo,
+		&i.MedicalCreatedAt,
+		&i.MedicalUpdatedAt,
+	)
+	return i, err
+}
+
 const getNearbyUserIDsNotification = `-- name: GetNearbyUserIDsNotification :many
 SELECT DISTINCT u.id
 FROM users u

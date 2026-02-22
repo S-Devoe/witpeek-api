@@ -107,6 +107,7 @@ type Querier interface {
 	GetLiveStreamComments(ctx context.Context, arg GetLiveStreamCommentsParams) ([]GetLiveStreamCommentsRow, error)
 	GetLiveStreamsByLocationCode(ctx context.Context, arg GetLiveStreamsByLocationCodeParams) ([]GetLiveStreamsByLocationCodeRow, error)
 	GetLiveStreamsByStatus(ctx context.Context, arg GetLiveStreamsByStatusParams) ([]GetLiveStreamsByStatusRow, error)
+	GetLoggedInUserWithMedicalInfo(ctx context.Context, id string) (GetLoggedInUserWithMedicalInfoRow, error)
 	GetMedicalInfoByUserID(ctx context.Context, userID string) (MedicalInfo, error)
 	GetMessageByID(ctx context.Context, id string) (GetMessageByIDRow, error)
 	// Get delivery status for all participants of a message

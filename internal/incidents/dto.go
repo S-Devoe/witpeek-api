@@ -2,6 +2,7 @@ package incidents
 
 import (
 	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/users"
 )
 
 // Request DTOs
@@ -21,18 +22,19 @@ type UpdateResponderStatusRequest struct {
 
 // Response DTOs
 type IncidentResponse struct {
-	ID                   string  `json:"id"`
-	SourceType           string  `json:"sourceType"`
-	SourceID             string  `json:"sourceId"`
-	AuthorID             string  `json:"authorId"`
-	IsResponseActive     bool    `json:"isResponseActive"`
-	DeactivatedAt        *string `json:"deactivatedAt,omitempty"`
-	DeactivationReason   *string `json:"deactivationReason,omitempty"`
-	ResponderCount       int64   `json:"responderCount"`
-	ActiveResponderCount int64   `json:"activeResponderCount"`
-	CreatedAt            string  `json:"createdAt"`
-	UpdatedAt            string  `json:"updatedAt"`
-	IncidentExists       bool    `json:"incidentExists"`
+	ID                   string                     `json:"id"`
+	SourceType           string                     `json:"sourceType"`
+	SourceID             string                     `json:"sourceId"`
+	AuthorID             string                     `json:"authorId"`
+	IsResponseActive     bool                       `json:"isResponseActive"`
+	DeactivatedAt        *string                    `json:"deactivatedAt,omitempty"`
+	DeactivationReason   *string                    `json:"deactivationReason,omitempty"`
+	ResponderCount       int64                      `json:"responderCount"`
+	ActiveResponderCount int64                      `json:"activeResponderCount"`
+	CreatedAt            string                     `json:"createdAt"`
+	UpdatedAt            string                     `json:"updatedAt"`
+	IncidentExists       bool                       `json:"incidentExists"`
+	MedicalInfo          *users.MedicalInfoResponse `json:"medicalInfo,omitempty"`
 }
 
 type ResponderResponse struct {
@@ -56,7 +58,7 @@ type MessageResponse struct {
 }
 
 // Helper functions to convert DB models to responses
-func ToIncidentResponse(incident db.IncidentResponseSetting, incidentExists bool, responderCount, activeCount int64) *IncidentResponse {
+func ToIncidentResponse(incident db.IncidentResponseSetting, incidentExists bool, responderCount, activeCount int64, medicalInfo *users.MedicalInfoResponse) *IncidentResponse {
 	resp := &IncidentResponse{
 		ID:                   incident.ID,
 		SourceType:           string(incident.SourceType),
@@ -68,6 +70,7 @@ func ToIncidentResponse(incident db.IncidentResponseSetting, incidentExists bool
 		CreatedAt:            incident.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt:            incident.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		IncidentExists:       incidentExists,
+		MedicalInfo:          medicalInfo,
 	}
 
 	if incident.DeactivatedAt.Valid {

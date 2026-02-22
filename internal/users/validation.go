@@ -87,8 +87,10 @@ func validateUpsertMedicalInfoRequest(v *validator.Validator, medicals *UpsertMe
 		"AB+": true, "AB-": true,
 		"O+": true, "O-": true,
 	}
-	if _, ok := validBloodTypes[medicals.BloodType]; !ok {
-		v.Check(false, "bloodType must be one of 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', or 'O-'")
+	if medicals.BloodType != "" {
+		if _, ok := validBloodTypes[medicals.BloodType]; !ok {
+			v.Check(false, "bloodType must be one of 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', or 'O-'")
+		}
 	}
 
 	if medicals.Allergies != nil {
@@ -122,6 +124,21 @@ func validateUpsertMedicalInfoRequest(v *validator.Validator, medicals *UpsertMe
 				v.Check(false, fmt.Sprintf("medical condition at index %d must not exceed 100 characters", i))
 			}
 		}
+	}
+
+	if medicals.EmergencyNotes != nil {
+		v.Check(len(*medicals.EmergencyNotes) <= 2000, "emergency notes must not exceed 2000 characters")
+	}
+
+	if medicals.ClinicName != nil {
+		v.Check(*medicals.ClinicName != "", "clinic name must not be empty if provided")
+		v.Check(len(*medicals.ClinicName) <= 255, "clinic name must not exceed 255 characters")
+	}
+
+	if medicals.ClinicPhone != nil {
+		v.Check(*medicals.ClinicPhone != "", "clinic phone must not be empty if provided")
+		v.Check(len(*medicals.ClinicPhone) >= 7, "clinic phone must be at least 7 characters")
+		v.Check(len(*medicals.ClinicPhone) <= 20, "clinic phone must not exceed 20 characters")
 	}
 
 }

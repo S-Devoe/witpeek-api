@@ -26,6 +26,7 @@ func TestNotificationRegisterDevice(t *testing.T) {
 				"deviceName":  "iPhone 14",
 				"appVersion":  "1.0.0",
 				"osVersion":   "16.0",
+				"deviceId":    "device-id-123",
 			},
 			buildStubs: func(ts *TestSuite) {
 				ts.MockStore.EXPECT().
