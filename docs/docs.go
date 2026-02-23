@@ -2143,7 +2143,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "deviceInfo": {
-                    "$ref": "#/definitions/notifications.RegisterDeviceRequest"
+                    "$ref": "#/definitions/notifications.RegisterDeviceRequestNoUserID"
                 },
                 "email": {
                     "type": "string",
@@ -2631,6 +2631,9 @@ const docTemplate = `{
                 "isResponseActive": {
                     "type": "boolean"
                 },
+                "medicalInfo": {
+                    "$ref": "#/definitions/users.MedicalInfoResponse"
+                },
                 "responderCount": {
                     "type": "integer"
                 },
@@ -2991,6 +2994,41 @@ const docTemplate = `{
                 }
             }
         },
+        "notifications.RegisterDeviceRequestNoUserID": {
+            "type": "object",
+            "required": [
+                "deviceType"
+            ],
+            "properties": {
+                "appVersion": {
+                    "type": "string"
+                },
+                "deviceId": {
+                    "type": "string"
+                },
+                "deviceName": {
+                    "type": "string"
+                },
+                "deviceToken": {
+                    "type": "string"
+                },
+                "deviceType": {
+                    "enum": [
+                        "ios",
+                        "android",
+                        "web"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.DeviceType"
+                        }
+                    ]
+                },
+                "osVersion": {
+                    "type": "string"
+                }
+            }
+        },
         "notifications.RegisterDeviceResponse": {
             "type": "object",
             "properties": {
@@ -3247,6 +3285,56 @@ const docTemplate = `{
                 }
             }
         },
+        "users.MedicalInfoResponse": {
+            "type": "object",
+            "properties": {
+                "allergies": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "bloodType": {
+                    "type": "string"
+                },
+                "clinicName": {
+                    "type": "string"
+                },
+                "clinicPhone": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "emergencyNotes": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "medicalConditions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "medications": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "organDonor": {
+                    "type": "boolean"
+                },
+                "shareInfo": {
+                    "type": "boolean"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
         "users.ToggleUserLocationResponse": {
             "type": "object",
             "properties": {
@@ -3297,6 +3385,9 @@ const docTemplate = `{
                     "type": "string",
                     "example": "Doe"
                 },
+                "medicals": {
+                    "$ref": "#/definitions/users.UpsertMedicalInfoRequest"
+                },
                 "profileType": {
                     "allOf": [
                         {
@@ -3308,6 +3399,61 @@ const docTemplate = `{
                 "username": {
                     "type": "string",
                     "example": "johndoe123"
+                }
+            }
+        },
+        "users.UpsertMedicalInfoRequest": {
+            "type": "object",
+            "properties": {
+                "allergies": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "bloodType": {
+                    "type": "string",
+                    "enum": [
+                        "A+",
+                        "A-",
+                        "B+",
+                        "B-",
+                        "AB+",
+                        "AB-",
+                        "O+",
+                        "O-"
+                    ]
+                },
+                "clinicName": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "clinicPhone": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "minLength": 7
+                },
+                "emergencyNotes": {
+                    "type": "string",
+                    "maxLength": 2000
+                },
+                "medicalConditions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "medications": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "organDonor": {
+                    "type": "boolean"
+                },
+                "shareInfo": {
+                    "type": "boolean"
                 }
             }
         },
@@ -3411,6 +3557,9 @@ const docTemplate = `{
                 },
                 "longitude": {
                     "type": "number"
+                },
+                "medicalInfo": {
+                    "$ref": "#/definitions/users.MedicalInfoResponse"
                 },
                 "name": {
                     "type": "string"
