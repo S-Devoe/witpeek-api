@@ -45,7 +45,7 @@ func (m *Mailer) SendEmail(recipient, subject, templateName string, data any, pl
 	}
 
 	msg := mailgun.NewMessage(
-		fmt.Sprintf("Looksyy <%s>", from),
+		fmt.Sprintf("NexPeek <%s>", from),
 		subject,
 		plainText,
 		recipient,
