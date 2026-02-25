@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validations"
 	db "github.com/witpeek/internal/db/sqlc"
 )
 
@@ -142,48 +144,39 @@ func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
 		return responses.BadRequest(ctx, fmt.Errorf("invalid signature"))
 	}
 
-	//TODO: remove this when done with debugging viewer left webhooks, we want to see the raw payload to understand why webhooks are not working as expected
-	// Get raw body
-	rawBody := ctx.Body()
-
-	// TODO: Remove this too
-	// Log raw JSON payload
-	h.Deps.Logger.PrintInfo("Raw GetStream Stream End webhook payload", map[string]string{
-		"action":  "webhook_stream_end_raw_payload",
-		"payload": string(rawBody),
-	})
-
-	var payload GetStreamWebhookPayload
+	var payload GetStreamCallSessionEndedWebhookPayload
 	if err := ctx.BodyParser(&payload); err != nil {
 		return responses.BadRequest(ctx, err)
 	}
 
 	h.Deps.Logger.PrintInfo("Processing stream ended webhook", map[string]string{
 		"call_cid": payload.CallCID,
-		"user_id":  payload.User.ID,
+		"user_id":  payload.Call.CreatedBy.ID,
 		"payload":  fmt.Sprintf("%+v\n", payload),
 	})
 
-	userID := payload.User.ID
+	userID := payload.Call.CreatedBy.ID
 	streamPrefixedID := payload.CallCID
 
 	// Extract stream ID from CallCID
 	parts := strings.Split(streamPrefixedID, ":")
 	streamID := parts[len(parts)-1]
 
-	// Skip DB call if IDs are empty
-	if streamID == "" || userID == "" {
-		h.Deps.Logger.PrintError(fmt.Errorf("missing streamID or userID"), map[string]string{
+	// Validate IDs
+	if !validations.IsValidULID(streamID) {
+		h.Deps.Logger.PrintError(fmt.Errorf("invalid streamID"), map[string]string{
 			"stream_id": streamID,
-			"user_id":   userID,
-			"action":    "webhook_stream_ended_validation",
 		})
-		return responses.OKResponse(ctx, map[string]string{
-			"status": "skipped_empty_ids",
+		return responses.BadRequest(ctx, fmt.Errorf("invalid streamID"))
+	}
+	if !validations.IsValidULID(userID) {
+		h.Deps.Logger.PrintError(fmt.Errorf("invalid userID"), map[string]string{
+			"user_id": userID,
 		})
+		return responses.BadRequest(ctx, fmt.Errorf("invalid userID"))
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(ctx.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	stream, err := h.Deps.Store.GetLiveStreamByStreamID(goCtx, streamID)
@@ -253,25 +246,14 @@ func (h *Handler) HandleViewerJoinedWebhook(ctx *fiber.Ctx) error {
 		return responses.BadRequest(ctx, fmt.Errorf("invalid signature"))
 	}
 
-	//TODO: remove this when done with debugging viewer left webhooks, we want to see the raw payload to understand why webhooks are not working as expected
-	// Get raw body
-	rawBody := ctx.Body()
-
-	// TODO: Remove this too
-	// Log raw JSON payload
-	h.Deps.Logger.PrintInfo("Raw GetStream User Joined webhook payload", map[string]string{
-		"action":  "webhook_viewer_joined_raw_payload",
-		"payload": string(rawBody),
-	})
-
-	var payload GetStreamWebhookPayload
+	var payload GetStreamViewerWebhookPayload
 	if err := ctx.BodyParser(&payload); err != nil {
 		return responses.BadRequest(ctx, err)
 	}
 
 	h.Deps.Logger.PrintInfo("Viewer joined stream via GetStream", map[string]string{
-		"call_id": payload.Call.ID,
-		"user_id": payload.User.ID,
+		"call_id": payload.CallCID,
+		"user_id": payload.Participant.User.ID,
 		"payload": fmt.Sprintf("%+v\n", payload),
 	})
 
@@ -299,75 +281,65 @@ func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
 		})
 		return responses.BadRequest(ctx, fmt.Errorf("invalid signature"))
 	}
-	//TODO: remove this when done with debugging viewer left webhooks, we want to see the raw payload to understand why viewer left webhooks are not working as expected in production
-	// Get raw body
-	rawBody := ctx.Body()
 
-	// TODO: Remove this too
-	// Log raw JSON payload
-	h.Deps.Logger.PrintInfo("Raw GetStream webhook payload", map[string]string{
-		"action":  "webhook_viewer_left_raw_payload",
-		"payload": string(rawBody),
-	})
-
-	var payload GetStreamWebhookPayload
+	var payload GetStreamViewerWebhookPayload
 	if err := ctx.BodyParser(&payload); err != nil {
 		return responses.BadRequest(ctx, err)
 	}
 
 	h.Deps.Logger.PrintInfo("Processing viewer left webhook", map[string]string{
 		"call_cid": payload.CallCID,
-		"user_id":  payload.User.ID,
+		"user_id":  payload.Participant.User.ID,
 		"payload":  fmt.Sprintf("%+v\n", payload),
 	})
 
-	userID := payload.User.ID
+	userID := payload.Participant.User.ID
 	streamPrefixedID := payload.CallCID
 
 	// Extract stream ID from CallCID
 	parts := strings.Split(streamPrefixedID, ":")
 	streamID := parts[len(parts)-1]
 
-	// Check if either ID is empty
-	if streamID == "" || userID == "" {
-		h.Deps.Logger.PrintError(fmt.Errorf("missing streamID or userID"), map[string]string{
+	// Validate IDs
+	if !validations.IsValidULID(streamID) {
+		h.Deps.Logger.PrintError(fmt.Errorf("invalid streamID"), map[string]string{
 			"stream_id": streamID,
-			"user_id":   userID,
-			"action":    "webhook_viewer_left_validation",
 		})
-		// Just return OK, we don’t want to fail the webhook
-		return responses.OKResponse(ctx, map[string]string{
-			"status": "skipped_empty_ids",
+		return responses.BadRequest(ctx, fmt.Errorf("invalid streamID"))
+	}
+	if !validations.IsValidULID(userID) {
+		h.Deps.Logger.PrintError(fmt.Errorf("invalid userID"), map[string]string{
+			"user_id": userID,
 		})
+		return responses.BadRequest(ctx, fmt.Errorf("invalid userID"))
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(ctx.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	// Get stream from database
-	stream, err := h.Deps.Store.GetLiveStreamByStreamID(goCtx, streamID)
+	// Update viewer metrics (handles abrupt disconnections)
+	err := h.Deps.Store.DecrementLiveStreamViewerCount(goCtx, streamID)
 	if err != nil {
+		if errors.Is(err, db.ErrRecordNotFound) {
+			h.Deps.Logger.PrintWarn("Stream not found when decrementing viewer count, likely due to stream already ended", map[string]string{
+				"stream_id": streamID,
+				"user_id":   userID,
+				"action":    "webhook_decrement_viewer_count_not_found",
+			})
+			return responses.OKResponse(ctx, map[string]string{
+				"status": "stream_not_found",
+			})
+		}
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":     err.Error(),
 			"stream_id": streamID,
-			"action":    "webhook_get_stream_for_viewer_left",
-		})
-		return responses.NotFound(ctx, "stream not found")
-	}
-
-	// Update viewer metrics (handles abrupt disconnections)
-	err = h.Deps.Store.DecrementLiveStreamViewerCount(goCtx, stream.ID)
-	if err != nil {
-		h.Deps.Logger.PrintError(err, map[string]string{
-			"error":     err.Error(),
-			"stream_id": stream.ID,
 			"user_id":   userID,
 			"action":    "webhook_decrement_viewer_count",
 		})
 	}
 
 	h.Deps.Logger.PrintInfo("Viewer left stream via webhook", map[string]string{
-		"stream_id": stream.ID,
+		"stream_id": streamID,
 		"user_id":   userID,
 	})
 
