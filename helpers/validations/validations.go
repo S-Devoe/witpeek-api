@@ -33,3 +33,8 @@ func ValidateIdParam(v *validator.Validator, Id string, message ...string) {
 		v.Check(false, defaultMessage)
 	}
 }
+
+func IsValidULID(s string) bool {
+	_, err := ulid.Parse(s)
+	return err == nil
+}
