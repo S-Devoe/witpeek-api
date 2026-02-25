@@ -137,7 +137,10 @@ func (f *FCMService) SendToToken(ctx context.Context, token string, payload Noti
 		APNS: &messaging.APNSConfig{
 			Payload: &messaging.APNSPayload{
 				Aps: &messaging.Aps{
-
+					Alert: &messaging.ApsAlert{
+						Title: payload.Title,
+						Body:  payload.Body,
+					},
 					Badge: nil, // Set badge count if needed
 					Sound: "default",
 				},
@@ -147,7 +150,7 @@ func (f *FCMService) SendToToken(ctx context.Context, token string, payload Noti
 			Notification: &messaging.WebpushNotification{
 				Title: payload.Title,
 				Body:  payload.Body,
-				// Icon:  "/icon-192x192.png", // Customize as needed
+				Icon:  "/icon-192x192.png", // Customize as needed
 			},
 		},
 	}
@@ -197,6 +200,7 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 			}
 		}
 	}
+	log.Printf("Custom Data for FCM: %+v", dataMap)
 	badge := 1
 	message := &messaging.MulticastMessage{
 		Tokens: tokens,
@@ -204,7 +208,7 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 			Title: payload.Title,
 			Body:  payload.Body,
 		},
-		Data: dataMap,
+		// Data: dataMap,
 		Android: &messaging.AndroidConfig{
 			Priority: "high",
 			Notification: &messaging.AndroidNotification{
