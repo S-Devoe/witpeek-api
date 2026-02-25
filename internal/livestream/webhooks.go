@@ -148,8 +148,8 @@ func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
 
 	// TODO: Remove this too
 	// Log raw JSON payload
-	h.Deps.Logger.PrintInfo("Raw GetStream webhook payload", map[string]string{
-		"action":  "webhook_viewer_left_raw_payload",
+	h.Deps.Logger.PrintInfo("Raw GetStream Stream End webhook payload", map[string]string{
+		"action":  "webhook_stream_end_raw_payload",
 		"payload": string(rawBody),
 	})
 
@@ -259,8 +259,8 @@ func (h *Handler) HandleViewerJoinedWebhook(ctx *fiber.Ctx) error {
 
 	// TODO: Remove this too
 	// Log raw JSON payload
-	h.Deps.Logger.PrintInfo("Raw GetStream webhook payload", map[string]string{
-		"action":  "webhook_viewer_left_raw_payload",
+	h.Deps.Logger.PrintInfo("Raw GetStream User Joined webhook payload", map[string]string{
+		"action":  "webhook_viewer_joined_raw_payload",
 		"payload": string(rawBody),
 	})
 
