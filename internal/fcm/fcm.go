@@ -208,7 +208,7 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 			Title: payload.Title,
 			Body:  payload.Body,
 		},
-		// Data: dataMap,
+		Data: dataMap,
 		Android: &messaging.AndroidConfig{
 			Priority: "high",
 			Notification: &messaging.AndroidNotification{
@@ -238,7 +238,6 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 			Notification: &messaging.WebpushNotification{
 				Title: payload.Title,
 				Body:  payload.Body,
-				Icon:  "/icon-192x192.png",
 			},
 		},
 	}
