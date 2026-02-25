@@ -152,7 +152,6 @@ func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
 	h.Deps.Logger.PrintInfo("Processing stream ended webhook", map[string]string{
 		"call_cid": payload.CallCID,
 		"user_id":  payload.Call.CreatedBy.ID,
-		"payload":  fmt.Sprintf("%+v\n", payload),
 	})
 
 	userID := payload.Call.CreatedBy.ID

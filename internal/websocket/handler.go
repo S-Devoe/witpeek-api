@@ -1348,7 +1348,7 @@ func (s *WSServer) sendChatPushNotification(senderID, recipientID, content, chat
 			return
 		}
 
-		err := s.NotificationEnqueuer.EnqueueChatNotification(ctx, recipientID, senderName, content, chatID)
+		err := s.NotificationEnqueuer.EnqueueChatNotification(ctx, recipientID, senderName, senderID, content, chatID)
 		if err != nil {
 			log.Printf("Failed to enqueue chat push notification: %v", err)
 			return
@@ -1430,7 +1430,7 @@ func (s *WSServer) sendGroupChatPushNotifications(senderID string, recipientIDs 
 		}
 
 		for _, recipientID := range recipientIDs {
-			err := s.NotificationEnqueuer.EnqueueChatNotification(ctx, recipientID, senderName, content, chatID)
+			err := s.NotificationEnqueuer.EnqueueChatNotification(ctx, recipientID, senderName, senderID, content, chatID)
 			if err != nil {
 				log.Printf("Failed to enqueue group chat push notification for user %s: %v", recipientID, err)
 				continue
