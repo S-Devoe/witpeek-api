@@ -134,13 +134,24 @@ func (h *Handler) HandleStreamStartedWebhook(ctx *fiber.Ctx) error {
 // @Success 200 {object} map[string]string
 // @Router /livestreams/webhooks/stream-ended [post]
 func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
-	// Verify webhook signature
+
 	if !h.verifyGetStreamSignature(ctx) {
 		h.Deps.Logger.PrintWarn("Invalid GetStream webhook signature", map[string]string{
 			"action": "webhook_stream_ended",
 		})
 		return responses.BadRequest(ctx, fmt.Errorf("invalid signature"))
 	}
+
+	//TODO: remove this when done with debugging viewer left webhooks, we want to see the raw payload to understand why webhooks are not working as expected
+	// Get raw body
+	rawBody := ctx.Body()
+
+	// TODO: Remove this too
+	// Log raw JSON payload
+	h.Deps.Logger.PrintInfo("Raw GetStream webhook payload", map[string]string{
+		"action":  "webhook_viewer_left_raw_payload",
+		"payload": string(rawBody),
+	})
 
 	var payload GetStreamWebhookPayload
 	if err := ctx.BodyParser(&payload); err != nil {
@@ -242,6 +253,17 @@ func (h *Handler) HandleViewerJoinedWebhook(ctx *fiber.Ctx) error {
 		return responses.BadRequest(ctx, fmt.Errorf("invalid signature"))
 	}
 
+	//TODO: remove this when done with debugging viewer left webhooks, we want to see the raw payload to understand why webhooks are not working as expected
+	// Get raw body
+	rawBody := ctx.Body()
+
+	// TODO: Remove this too
+	// Log raw JSON payload
+	h.Deps.Logger.PrintInfo("Raw GetStream webhook payload", map[string]string{
+		"action":  "webhook_viewer_left_raw_payload",
+		"payload": string(rawBody),
+	})
+
 	var payload GetStreamWebhookPayload
 	if err := ctx.BodyParser(&payload); err != nil {
 		return responses.BadRequest(ctx, err)
@@ -277,6 +299,16 @@ func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
 		})
 		return responses.BadRequest(ctx, fmt.Errorf("invalid signature"))
 	}
+	//TODO: remove this when done with debugging viewer left webhooks, we want to see the raw payload to understand why viewer left webhooks are not working as expected in production
+	// Get raw body
+	rawBody := ctx.Body()
+
+	// TODO: Remove this too
+	// Log raw JSON payload
+	h.Deps.Logger.PrintInfo("Raw GetStream webhook payload", map[string]string{
+		"action":  "webhook_viewer_left_raw_payload",
+		"payload": string(rawBody),
+	})
 
 	var payload GetStreamWebhookPayload
 	if err := ctx.BodyParser(&payload); err != nil {
