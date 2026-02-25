@@ -344,7 +344,7 @@ func (h *NotificationHandler) SendNotification(ctx context.Context, req Notifica
 }
 
 // SendChatNotification sends a chat notification to a specific user
-func (h *NotificationHandler) SendChatNotification(ctx context.Context, recipientID, senderName, message string, chatID string) error {
+func (h *NotificationHandler) SendChatNotification(ctx context.Context, recipientID, senderName, senderID, message string, chatID string) error {
 	return h.SendNotification(ctx, NotificationRequest{
 		UserIDs:          []string{recipientID},
 		Title:            fmt.Sprintf("New message from %s", senderName),
@@ -352,8 +352,10 @@ func (h *NotificationHandler) SendChatNotification(ctx context.Context, recipien
 		NotificationType: "chat",
 		ReferenceID:      chatID,
 		Data: map[string]string{
-			"chat_id":     chatID,
-			"sender_name": senderName,
+			"chat_id":      chatID,
+			"sender_name":  senderName,
+			"sender_id":    senderID,
+			"recipient_id": recipientID,
 		},
 	})
 }

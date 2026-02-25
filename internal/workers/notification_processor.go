@@ -72,6 +72,10 @@ func (p *NotificationProcessor) processChatNotification(ctx context.Context, job
 	if !ok {
 		return fmt.Errorf("invalid sender_name in chat notification job payload")
 	}
+	senderID, ok := job.Payload["sender_id"].(string)
+	if !ok {
+		return fmt.Errorf("invalid sender_id in chat notification job payload")
+	}
 
 	message, ok := job.Payload["message"].(string)
 	if !ok {
@@ -83,7 +87,7 @@ func (p *NotificationProcessor) processChatNotification(ctx context.Context, job
 		return fmt.Errorf("invalid chat_id in chat notification job payload")
 	}
 
-	return p.notificationHandler.SendChatNotification(ctx, recipientID, senderName, message, chatID)
+	return p.notificationHandler.SendChatNotification(ctx, recipientID, senderName, senderID, message, chatID)
 }
 
 // processPostNotification handles post notifications

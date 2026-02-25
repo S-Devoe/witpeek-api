@@ -39,13 +39,14 @@ func NewNotificationEnqueuer(deps *deps.Dependencies) *NotificationEnqueuer {
 }
 
 // EnqueueChatNotification enqueues a chat notification job
-func (ne *NotificationEnqueuer) EnqueueChatNotification(ctx context.Context, recipientID, senderName, message, chatID string) error {
+func (ne *NotificationEnqueuer) EnqueueChatNotification(ctx context.Context, recipientID, senderName, senderID, message, chatID string) error {
 	job := &NotificationJob{
 		Type: NotificationJobTypePush,
-		Payload: map[string]interface{}{
+		Payload: map[string]any{
 			"notification_type": db.NotificationTypeChat,
 			"recipient_id":      recipientID,
 			"sender_name":       senderName,
+			"sender_id":         senderID,
 			"message":           message,
 			"chat_id":           chatID,
 		},
