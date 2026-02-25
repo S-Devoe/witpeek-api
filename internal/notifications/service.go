@@ -354,6 +354,7 @@ func (h *NotificationHandler) SendChatNotification(ctx context.Context, recipien
 		Data: map[string]string{
 			"chat_id":      chatID,
 			"sender_name":  senderName,
+			"sender_id":    senderID,
 			"recipient_id": recipientID,
 		},
 	})
