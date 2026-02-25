@@ -200,7 +200,7 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 			}
 		}
 	}
-	log.Printf("Custom Data for FCM: %+v", dataMap)
+
 	badge := 1
 	message := &messaging.MulticastMessage{
 		Tokens: tokens,
