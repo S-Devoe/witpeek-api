@@ -200,7 +200,7 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 			}
 		}
 	}
-
+	badge := 1
 	message := &messaging.MulticastMessage{
 		Tokens: tokens,
 		Notification: &messaging.Notification{
@@ -216,6 +216,10 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 			},
 		},
 		APNS: &messaging.APNSConfig{
+			Headers: map[string]string{
+				"apns-push-type": "alert",
+				"apns-priority":  "10",
+			},
 			Payload: &messaging.APNSPayload{
 				Aps: &messaging.Aps{
 					Alert: &messaging.ApsAlert{
@@ -223,6 +227,7 @@ func (f *FCMService) SendToTokens(ctx context.Context, tokens []string, payload 
 						Body:  payload.Body,
 					},
 					Sound: "default",
+					Badge: &badge,
 				},
 			},
 		},
