@@ -262,13 +262,14 @@ FROM live_streams ls
 JOIN users u ON ls.host_id = u.id
 WHERE ls.status = 'live'
   AND ls.deleted_at IS NULL
+  AND ($2::text IS NULL OR $2::text = '' OR ls.id < $2)
 ORDER BY ls.viewer_count DESC, ls.created_at DESC
-LIMIT $1 OFFSET $2
+LIMIT $1
 `
 
 type GetActiveLiveUsersParams struct {
-	Limit  int32 `json:"limit"`
-	Offset int32 `json:"offset"`
+	Limit  int32  `json:"limit"`
+	Cursor string `json:"cursor"`
 }
 
 type GetActiveLiveUsersRow struct {
@@ -286,7 +287,7 @@ type GetActiveLiveUsersRow struct {
 }
 
 func (q *Queries) GetActiveLiveUsers(ctx context.Context, arg GetActiveLiveUsersParams) ([]GetActiveLiveUsersRow, error) {
-	rows, err := q.db.Query(ctx, getActiveLiveUsers, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, getActiveLiveUsers, arg.Limit, arg.Cursor)
 	if err != nil {
 		return nil, err
 	}

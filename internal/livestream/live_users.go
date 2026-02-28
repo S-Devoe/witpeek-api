@@ -20,51 +20,47 @@ const (
 	liveUsersCacheTTL = 30 * time.Second
 )
 
+// LiveUsersResponse wraps the cursor-paginated live users list.
+type LiveUsersResponse struct {
+	Results    []LiveUserResponse `json:"results"`
+	HasMore    bool               `json:"hasMore"`
+	NextCursor string             `json:"nextCursor,omitempty"`
+}
+
 // GetLiveUsersHandler returns all users who are currently hosting an active live stream.
 //
 // @Summary      Get Live Users
-// @Description  Returns users who are currently live (stream not ended), with host name, image, latitude, longitude and streamId. Results are cached for 30 s and the cache is invalidated whenever a stream is created or ended.
+// @Description  Returns users who are currently live (stream not ended), with host name, image, latitude, longitude and streamId. Results are cached for 30 s and the cache is invalidated whenever a stream is created or ended. Uses cursor-based pagination.
 // @Tags         livestreams
 // @Produce      json
-// @Param        limit  query  int  false  "Max results per page (default 200, max 500)"
-// @Param        page   query  int  false  "Page number (default 1)"
-// @Success      200    {array}   LiveUserResponse
+// @Param        cursor query  string false "Cursor for pagination (ID of last item from previous page)"
+// @Success      200    {object} LiveUsersResponse
 // @Security     BearerAuth
 // @Router       /livestreams/live-users [get]
 func (h *Handler) GetLiveUsersHandler(ctx *fiber.Ctx) error {
-	limit := ctx.QueryInt("limit", 200)
-	page := ctx.QueryInt("page", 1)
+	const limit = 200
 
-	if limit > 500 {
-		limit = 500
-	}
-	if limit < 1 {
-		limit = 1
-	}
-	if page < 1 {
-		page = 1
-	}
-	offset := (page - 1) * limit
+	cursor := ctx.Query("cursor", "")
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	// Only cache the first page with the default limit to keep things simple.
-	isDefaultPage := page == 1 && limit == 200
+	// Only cache the first page (no cursor) to keep things simple.
+	isFirstPage := cursor == ""
 
-	if isDefaultPage && h.Deps.RedisClient != nil {
+	if isFirstPage && h.Deps.RedisClient != nil {
 		cached, err := h.Deps.RedisClient.Client.Get(goCtx, redisx.LiveUsersCacheKey).Result()
 		if err == nil && cached != "" {
-			var result []LiveUserResponse
-			if jsonErr := json.Unmarshal([]byte(cached), &result); jsonErr == nil {
-				return responses.OKResponse(ctx, result)
+			var cachedResp LiveUsersResponse
+			if jsonErr := json.Unmarshal([]byte(cached), &cachedResp); jsonErr == nil {
+				return responses.OKResponse(ctx, cachedResp)
 			}
 		}
 	}
 
 	rows, err := h.Deps.Store.GetActiveLiveUsers(goCtx, db.GetActiveLiveUsersParams{
-		Limit:  int32(limit),
-		Offset: int32(offset),
+		Limit:  int32(limit) + 1, // fetch one extra to determine hasMore
+		Cursor: cursor,
 	})
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
@@ -72,6 +68,11 @@ func (h *Handler) GetLiveUsersHandler(ctx *fiber.Ctx) error {
 			"message": "failed to get active live users",
 		})
 		return responses.ServerError(ctx, err)
+	}
+
+	hasMore := len(rows) > limit
+	if hasMore {
+		rows = rows[:limit]
 	}
 
 	result := make([]LiveUserResponse, 0, len(rows))
@@ -90,15 +91,25 @@ func (h *Handler) GetLiveUsersHandler(ctx *fiber.Ctx) error {
 		})
 	}
 
-	// Cache the default-page result.
-	if isDefaultPage && h.Deps.RedisClient != nil {
-		if b, jsonErr := json.Marshal(result); jsonErr == nil {
-			// Fire-and-forget; do not block the response on cache write.
+	nextCursor := ""
+	if hasMore && len(result) > 0 {
+		nextCursor = result[len(result)-1].ID
+	}
+
+	resp := LiveUsersResponse{
+		Results:    result,
+		HasMore:    hasMore,
+		NextCursor: nextCursor,
+	}
+
+	// Cache the first-page result.
+	if isFirstPage && h.Deps.RedisClient != nil {
+		if b, jsonErr := json.Marshal(resp); jsonErr == nil {
 			h.Deps.RedisClient.Client.SetEx(goCtx, redisx.LiveUsersCacheKey, b, liveUsersCacheTTL)
 		}
 	}
 
-	return responses.OKResponse(ctx, result)
+	return responses.OKResponse(ctx, resp)
 }
 
 // invalidateLiveUsersCache removes the cached live-users list so the next

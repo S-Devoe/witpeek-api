@@ -244,13 +244,15 @@ func (h *PostHandler) overlayRedisLikeCounts(ctx context.Context, posts []PostRe
 	}
 
 	pipe := h.Deps.RedisClient.Client.Pipeline()
-	cmds := make([]*redis.IntCmd, len(posts))
+	scardCmds := make([]*redis.IntCmd, len(posts))
+	existsCmds := make([]*redis.IntCmd, len(posts))
 	for i, p := range posts {
-		cmds[i] = pipe.SCard(ctx, redisx.PostLikeKey(p.ID))
+		key := redisx.PostLikeKey(p.ID)
+		scardCmds[i] = pipe.SCard(ctx, key)
+		existsCmds[i] = pipe.Exists(ctx, key)
 	}
 	_, err := pipe.Exec(ctx)
 	if err != nil && err != redis.Nil {
-		// Log but don't fail — fall back to DB counts
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"action":  "overlay_redis_like_counts_pipeline",
 			"message": "failed to fetch like counts from Redis; using DB counts",
@@ -259,18 +261,15 @@ func (h *PostHandler) overlayRedisLikeCounts(ctx context.Context, posts []PostRe
 	}
 
 	for i := range posts {
-		if cmds[i].Err() == nil {
-			count := cmds[i].Val()
-			// Only override when Redis actually has data (count > 0 OR key exists).
-			// A zero from Redis means no one has liked yet and is still correct.
-			// We use Exists separately only for the zero case to distinguish "no key" from "zero likes".
+		if scardCmds[i].Err() == nil {
+			count := scardCmds[i].Val()
 			if count > 0 {
 				posts[i].LikesCount = int32(count)
-			} else if count == 0 {
-				// Key exists with 0 members — Redis is definitive (all likes were removed)
+			} else if count == 0 && existsCmds[i].Err() == nil && existsCmds[i].Val() == 1 {
+				// Key exists with 0 members — all likes were removed; Redis is authoritative.
 				posts[i].LikesCount = 0
 			}
-			// If cmd returned error (key missing), keep the DB value
+			// Key does not exist → keep the DB value as fallback.
 		}
 	}
 }
@@ -282,9 +281,16 @@ func (h *PostHandler) overlayRedisLikeCountSingle(ctx context.Context, post *Pos
 	}
 
 	likesKey := redisx.PostLikeKey(post.ID)
+
+	// Check if the key exists first; SCARD returns 0 for missing keys.
+	exists, err := h.Deps.RedisClient.Client.Exists(ctx, likesKey).Result()
+	if err != nil || exists == 0 {
+		// Key missing → keep the DB value as fallback.
+		return
+	}
+
 	count, err := h.Deps.RedisClient.Client.SCard(ctx, likesKey).Result()
 	if err != nil {
-		// Redis key may not exist yet — keep DB value
 		return
 	}
 	post.LikesCount = int32(count)

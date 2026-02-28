@@ -379,5 +379,6 @@ FROM live_streams ls
 JOIN users u ON ls.host_id = u.id
 WHERE ls.status = 'live'
   AND ls.deleted_at IS NULL
+  AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR ls.id < sqlc.arg(cursor))
 ORDER BY ls.viewer_count DESC, ls.created_at DESC
-LIMIT $1 OFFSET $2;
+LIMIT $1;
