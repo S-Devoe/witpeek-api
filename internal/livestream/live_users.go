@@ -3,6 +3,7 @@ package livestream
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -10,6 +11,7 @@ import (
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
+	"github.com/witpeek/helpers/validations"
 	redisx "github.com/witpeek/infra/redis"
 	db "github.com/witpeek/internal/db/sqlc"
 )
@@ -41,6 +43,10 @@ func (h *Handler) GetLiveUsersHandler(ctx *fiber.Ctx) error {
 	const limit = 200
 
 	cursor := ctx.Query("cursor", "")
+
+	if cursor != "" && !validations.IsValidULID(cursor) {
+		return responses.BadRequest(ctx, fmt.Errorf("invalid cursor"))
+	}
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
