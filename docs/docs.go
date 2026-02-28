@@ -1045,6 +1045,39 @@ const docTemplate = `{
                 }
             }
         },
+        "/livestreams/live-users": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns users who are currently live (stream not ended), with host name, image, latitude, longitude and streamId. Results are cached for 30 s and the cache is invalidated whenever a stream is created or ended. Uses cursor-based pagination.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "livestreams"
+                ],
+                "summary": "Get Live Users",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Cursor for pagination (ID of last item from previous page)",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/livestream.LiveUsersResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/livestreams/webhooks/stream-ended": {
             "post": {
                 "description": "Webhook called by GetStream when a livestream ends",
@@ -2875,6 +2908,58 @@ const docTemplate = `{
                 },
                 "viewerCount": {
                     "type": "integer"
+                }
+            }
+        },
+        "livestream.LiveUserResponse": {
+            "type": "object",
+            "properties": {
+                "hostId": {
+                    "type": "string"
+                },
+                "hostImageUrl": {
+                    "type": "string"
+                },
+                "hostName": {
+                    "type": "string"
+                },
+                "hostUsername": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "locationCode": {
+                    "type": "string"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "streamId": {
+                    "type": "string"
+                },
+                "viewerCount": {
+                    "type": "integer"
+                }
+            }
+        },
+        "livestream.LiveUsersResponse": {
+            "type": "object",
+            "properties": {
+                "hasMore": {
+                    "type": "boolean"
+                },
+                "nextCursor": {
+                    "type": "string"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/livestream.LiveUserResponse"
+                    }
                 }
             }
         },

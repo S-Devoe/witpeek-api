@@ -544,6 +544,40 @@ definitions:
       viewerCount:
         type: integer
     type: object
+  livestream.LiveUserResponse:
+    properties:
+      hostId:
+        type: string
+      hostImageUrl:
+        type: string
+      hostName:
+        type: string
+      hostUsername:
+        type: string
+      id:
+        type: string
+      latitude:
+        type: number
+      locationCode:
+        type: string
+      longitude:
+        type: number
+      streamId:
+        type: string
+      viewerCount:
+        type: integer
+    type: object
+  livestream.LiveUsersResponse:
+    properties:
+      hasMore:
+        type: boolean
+      nextCursor:
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/livestream.LiveUserResponse'
+        type: array
+    type: object
   livestream.StreamCredentials:
     properties:
       callID:
@@ -1754,6 +1788,29 @@ paths:
       security:
       - BearerAuth: []
       summary: Leave Live Stream
+      tags:
+      - livestreams
+  /livestreams/live-users:
+    get:
+      description: Returns users who are currently live (stream not ended), with host
+        name, image, latitude, longitude and streamId. Results are cached for 30 s
+        and the cache is invalidated whenever a stream is created or ended. Uses cursor-based
+        pagination.
+      parameters:
+      - description: Cursor for pagination (ID of last item from previous page)
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/livestream.LiveUsersResponse'
+      security:
+      - BearerAuth: []
+      summary: Get Live Users
       tags:
       - livestreams
   /livestreams/webhooks/stream-ended:
