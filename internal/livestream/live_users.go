@@ -30,7 +30,6 @@ type LiveUsersResponse struct {
 }
 
 // GetLiveUsersHandler returns all users who are currently hosting an active live stream.
-//
 // @Summary      Get Live Users
 // @Description  Returns users who are currently live (stream not ended), with host name, image, latitude, longitude and streamId. Results are cached for 30 s and the cache is invalidated whenever a stream is created or ended. Uses cursor-based pagination.
 // @Tags         livestreams
