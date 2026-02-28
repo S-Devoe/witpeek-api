@@ -81,6 +81,9 @@ func (h *Handler) EndLiveStreamHandler(ctx *fiber.Ctx) error {
 			})
 			// Don't fail the request, just log the error
 		}
+
+		// Invalidate the live-users cache so this ended stream disappears immediately.
+		invalidateLiveUsersCache(goCtx, h.Deps.RedisClient.Client)
 	}
 
 	// Calculate stream duration

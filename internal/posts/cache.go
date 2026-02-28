@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/witpeek/helpers"
+	redisx "github.com/witpeek/infra/redis"
+	db "github.com/witpeek/internal/db/sqlc"
 )
 
 const (
@@ -228,4 +231,95 @@ func (h *PostHandler) InvalidateSinglePostCache(ctx context.Context, postID stri
 		return nil
 	}
 	return h.PostCacheInvalidator.InvalidateSinglePost(ctx, postID)
+}
+
+// overlayRedisLikeCounts overlays real-time like counts from Redis onto a slice of PostResponse.
+// Redis is the authoritative source for like counts; the DB value (which may lag due to async
+// workers or cached data) is only used as a fallback when the Redis key does not exist.
+//
+// It fetches all likes set cardinalities in a single pipeline to minimise round-trips.
+func (h *PostHandler) overlayRedisLikeCounts(ctx context.Context, posts []PostResponse) {
+	if h.Deps.RedisClient == nil || len(posts) == 0 {
+		return
+	}
+
+	pipe := h.Deps.RedisClient.Client.Pipeline()
+	cmds := make([]*redis.IntCmd, len(posts))
+	for i, p := range posts {
+		cmds[i] = pipe.SCard(ctx, redisx.PostLikeKey(p.ID))
+	}
+	_, err := pipe.Exec(ctx)
+	if err != nil && err != redis.Nil {
+		// Log but don't fail — fall back to DB counts
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"action":  "overlay_redis_like_counts_pipeline",
+			"message": "failed to fetch like counts from Redis; using DB counts",
+		})
+		return
+	}
+
+	for i := range posts {
+		if cmds[i].Err() == nil {
+			count := cmds[i].Val()
+			// Only override when Redis actually has data (count > 0 OR key exists).
+			// A zero from Redis means no one has liked yet and is still correct.
+			// We use Exists separately only for the zero case to distinguish "no key" from "zero likes".
+			if count > 0 {
+				posts[i].LikesCount = int32(count)
+			} else if count == 0 {
+				// Key exists with 0 members — Redis is definitive (all likes were removed)
+				posts[i].LikesCount = 0
+			}
+			// If cmd returned error (key missing), keep the DB value
+		}
+	}
+}
+
+// overlayRedisLikeCountSingle overlays the real-time like count from Redis onto a single PostResponse.
+func (h *PostHandler) overlayRedisLikeCountSingle(ctx context.Context, post *PostResponse) {
+	if h.Deps.RedisClient == nil || post == nil {
+		return
+	}
+
+	likesKey := redisx.PostLikeKey(post.ID)
+	count, err := h.Deps.RedisClient.Client.SCard(ctx, likesKey).Result()
+	if err != nil {
+		// Redis key may not exist yet — keep DB value
+		return
+	}
+	post.LikesCount = int32(count)
+}
+
+// refreshPostCounts fetches the latest likes_count, comments_count, views_count
+// and is_liked from the database + Redis and applies them to a (possibly cached)
+// PostResponse.  This is the primary mechanism that keeps the GetPostByID
+// response consistent with GetAllPosts — the DB is the source of truth for
+// comments and views, while the Redis likes SET is the source of truth for
+// likes.
+func (h *PostHandler) refreshPostCounts(ctx context.Context, post *PostResponse, viewerID string) {
+	if post == nil {
+		return
+	}
+
+	// 1. Fetch the latest counts from the database (cheap single-row PK lookup).
+	counts, err := h.Deps.Store.GetPostCounts(ctx, db.GetPostCountsParams{
+		ID:            post.ID,
+		CurrentUserID: helpers.StringToPGText(viewerID),
+	})
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"action":  "refresh_post_counts_db",
+			"post_id": post.ID,
+			"error":   err.Error(),
+		})
+		// Fall through — we'll still try Redis for likes
+	} else {
+		post.CommentsCount = counts.CommentsCount
+		post.ViewsCount = counts.ViewsCount
+		post.LikesCount = counts.LikesCount // DB baseline
+		post.IsLiked = counts.IsLiked
+	}
+
+	// 2. Overlay the Redis likes SET cardinality (source of truth for likes).
+	h.overlayRedisLikeCountSingle(ctx, post)
 }

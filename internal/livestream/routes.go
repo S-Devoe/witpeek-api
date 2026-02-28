@@ -11,6 +11,13 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 	// Apply authentication middleware to all routes
 	livestreamRouter.Use(middleware.AuthMiddleware(h.Deps.TokenMaker))
 
+	// Discovery routes that must come BEFORE /:streamId to avoid param conflict
+	livestreamRouter.Get("/live-users", h.GetLiveUsersHandler)
+	livestreamRouter.Get("/status/:status", h.GetLiveStreamsByStatusHandler)
+	livestreamRouter.Get("/location/:locationCode", h.GetLiveStreamsByLocationHandler)
+	livestreamRouter.Get("/nearby", h.GetNearbyLiveStreamsHandler)
+	livestreamRouter.Get("/history/me", h.GetMyLiveStreamHistoryHandler)
+
 	// Stream lifecycle
 	livestreamRouter.Post("/", h.CreateLiveStreamHandler)
 	livestreamRouter.Get("/:streamId", h.GetLiveStreamHandler)
@@ -18,12 +25,6 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 	livestreamRouter.Patch("/:streamId/status", h.UpdateStreamStatusHandler)
 	livestreamRouter.Delete("/:streamId", h.DeleteLiveStreamHandler)
 	livestreamRouter.Post("/:streamId/end", h.EndLiveStreamHandler)
-
-	// Discovery
-	livestreamRouter.Get("/status/:status", h.GetLiveStreamsByStatusHandler)
-	livestreamRouter.Get("/location/:locationCode", h.GetLiveStreamsByLocationHandler)
-	livestreamRouter.Get("/nearby", h.GetNearbyLiveStreamsHandler)
-	livestreamRouter.Get("/history/me", h.GetMyLiveStreamHistoryHandler)
 
 	// Viewer interactions
 	livestreamRouter.Post("/:streamId/join", h.JoinLiveStreamHandler)

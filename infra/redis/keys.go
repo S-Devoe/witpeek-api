@@ -53,3 +53,6 @@ func CommentKey(commentID string) string {
 func CommentLikesKey(commentID string) string {
 	return fmt.Sprintf("comment:{%s}:likes:set", commentID)
 }
+
+// livestreams
+const LiveUsersCacheKey = "livestream:live_users:v1"

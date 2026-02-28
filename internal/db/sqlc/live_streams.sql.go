@@ -245,6 +245,78 @@ func (q *Queries) GetActiveLiveStreamByHostID(ctx context.Context, hostID string
 	return i, err
 }
 
+const getActiveLiveUsers = `-- name: GetActiveLiveUsers :many
+SELECT
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.location_code,
+    ST_Y(ls.location::geometry)::float8 AS latitude,
+    ST_X(ls.location::geometry)::float8 AS longitude,
+    ls.viewer_count,
+    ls.created_at,
+    u.name AS host_name,
+    u.username AS host_username,
+    u.image_url AS host_image_url
+FROM live_streams ls
+JOIN users u ON ls.host_id = u.id
+WHERE ls.status = 'live'
+  AND ls.deleted_at IS NULL
+ORDER BY ls.viewer_count DESC, ls.created_at DESC
+LIMIT $1 OFFSET $2
+`
+
+type GetActiveLiveUsersParams struct {
+	Limit  int32 `json:"limit"`
+	Offset int32 `json:"offset"`
+}
+
+type GetActiveLiveUsersRow struct {
+	ID           string      `json:"id"`
+	HostID       string      `json:"hostId"`
+	StreamID     string      `json:"streamId"`
+	LocationCode string      `json:"locationCode"`
+	Latitude     float64     `json:"latitude"`
+	Longitude    float64     `json:"longitude"`
+	ViewerCount  int32       `json:"viewerCount"`
+	CreatedAt    time.Time   `json:"createdAt"`
+	HostName     pgtype.Text `json:"hostName"`
+	HostUsername pgtype.Text `json:"hostUsername"`
+	HostImageUrl pgtype.Text `json:"hostImageUrl"`
+}
+
+func (q *Queries) GetActiveLiveUsers(ctx context.Context, arg GetActiveLiveUsersParams) ([]GetActiveLiveUsersRow, error) {
+	rows, err := q.db.Query(ctx, getActiveLiveUsers, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetActiveLiveUsersRow{}
+	for rows.Next() {
+		var i GetActiveLiveUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HostID,
+			&i.StreamID,
+			&i.LocationCode,
+			&i.Latitude,
+			&i.Longitude,
+			&i.ViewerCount,
+			&i.CreatedAt,
+			&i.HostName,
+			&i.HostUsername,
+			&i.HostImageUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getLiveStreamByID = `-- name: GetLiveStreamByID :one
 SELECT 
     ls.id,
