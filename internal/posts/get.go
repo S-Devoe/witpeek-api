@@ -132,6 +132,9 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 		nextCursor = postResponses[len(postResponses)-1].ID
 	}
 
+	// Overlay real-time like counts from Redis (source of truth) over the DB values.
+	h.overlayRedisLikeCounts(goCtx, postResponses)
+
 	return responses.OKResponse(c, GetAllPostsResponse{
 		Results:    postResponses,
 		HasMore:    hasMore,
@@ -187,6 +190,10 @@ func (h *PostHandler) GetPostByIdHandler(c *fiber.Ctx) error {
 	}
 
 	if found {
+		// The cached response may have stale likes/comments/views counts.
+		// Fetch the latest counts from DB + Redis so the single-post view
+		// is always consistent with the list endpoints.
+		h.refreshPostCounts(goCtx, cachedPost, loggedInUserId)
 		return responses.OKResponse(c, cachedPost)
 	}
 
@@ -234,6 +241,10 @@ func (h *PostHandler) GetPostByIdHandler(c *fiber.Ctx) error {
 		DeletedAt:         helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
 		IsLiked:           post.IsLiked,
 	}
+
+	// Overlay the real-time Redis like count before caching so the
+	// cached copy starts with an accurate value.
+	h.overlayRedisLikeCountSingle(goCtx, postResponse)
 
 	// Cache the result
 	if cacheErr := h.cacheSinglePost(goCtx, postID, loggedInUserId, postResponse); cacheErr != nil {
@@ -304,6 +315,8 @@ func (h *PostHandler) GetPostsByAuthorIdHandler(c *fiber.Ctx) error {
 		}
 
 		if found {
+			// Overlay real-time Redis like counts even on a cache hit.
+			h.overlayRedisLikeCounts(goCtx, cachedPosts)
 			return responses.SendPaginatedResponse(c, fiber.StatusOK, cachedPosts, paginationParams.Page, paginationParams.Limit, paginationParams.MaxPages, "author posts fetched successfully")
 		}
 	}
@@ -355,6 +368,9 @@ func (h *PostHandler) GetPostsByAuthorIdHandler(c *fiber.Ctx) error {
 			IsLiked:           post.IsLiked,
 		})
 	}
+
+	// Overlay real-time Redis like counts (source of truth) over DB values.
+	h.overlayRedisLikeCounts(goCtx, postResponses)
 
 	// Only cache first page
 	if isFirstPage {

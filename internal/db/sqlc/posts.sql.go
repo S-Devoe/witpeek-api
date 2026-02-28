@@ -540,6 +540,49 @@ func (q *Queries) GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPo
 	return i, err
 }
 
+const getPostCounts = `-- name: GetPostCounts :one
+SELECT
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  (
+    CASE
+      WHEN $2::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = $2
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
+WHERE p.id = $1 AND p.deleted_at IS NULL
+LIMIT 1
+`
+
+type GetPostCountsParams struct {
+	ID            string      `json:"id"`
+	CurrentUserID pgtype.Text `json:"currentUserId"`
+}
+
+type GetPostCountsRow struct {
+	LikesCount    int32 `json:"likesCount"`
+	CommentsCount int32 `json:"commentsCount"`
+	ViewsCount    int32 `json:"viewsCount"`
+	IsLiked       bool  `json:"isLiked"`
+}
+
+func (q *Queries) GetPostCounts(ctx context.Context, arg GetPostCountsParams) (GetPostCountsRow, error) {
+	row := q.db.QueryRow(ctx, getPostCounts, arg.ID, arg.CurrentUserID)
+	var i GetPostCountsRow
+	err := row.Scan(
+		&i.LikesCount,
+		&i.CommentsCount,
+		&i.ViewsCount,
+		&i.IsLiked,
+	)
+	return i, err
+}
+
 const getPostsByAuthorID = `-- name: GetPostsByAuthorID :many
 SELECT
   p.id,

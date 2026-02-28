@@ -94,6 +94,9 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 			})
 			// Don't fail the request, just log the error
 		}
+
+		// Invalidate the live-users cache so this new stream appears immediately.
+		invalidateLiveUsersCache(goCtx, h.Deps.RedisClient.Client)
 	}
 
 	// Get host info for notification

@@ -70,6 +70,7 @@ type Querier interface {
 	GetActiveDevicesByUserIDs(ctx context.Context, dollar_1 []string) ([]UserDevice, error)
 	GetActiveIncidentResponders(ctx context.Context, arg GetActiveIncidentRespondersParams) ([]GetActiveIncidentRespondersRow, error)
 	GetActiveLiveStreamByHostID(ctx context.Context, hostID string) (GetActiveLiveStreamByHostIDRow, error)
+	GetActiveLiveUsers(ctx context.Context, arg GetActiveLiveUsersParams) ([]GetActiveLiveUsersRow, error)
 	GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]GetAllPostsRow, error)
 	GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error)
 	GetChatByID(ctx context.Context, id string) (Chat, error)
@@ -128,6 +129,7 @@ type Querier interface {
 	// Personal Chat Queries
 	GetPersonalChatBetweenUsers(ctx context.Context, arg GetPersonalChatBetweenUsersParams) (Chat, error)
 	GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPostByIDRow, error)
+	GetPostCounts(ctx context.Context, arg GetPostCountsParams) (GetPostCountsRow, error)
 	GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorIDParams) ([]GetPostsByAuthorIDRow, error)
 	GetRecentChatsForUser(ctx context.Context, arg GetRecentChatsForUserParams) ([]GetRecentChatsForUserRow, error)
 	GetStreamViewers(ctx context.Context, arg GetStreamViewersParams) ([]GetStreamViewersRow, error)

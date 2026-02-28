@@ -123,3 +123,17 @@ type JoinLiveStreamResponse struct {
 	Stream            *LiveStreamResponse `json:"stream,omitempty"`   // Full stream details
 	Message           string              `json:"message"`
 }
+
+// LiveUserResponse is a single live-user entry returned by GetLiveUsersHandler.
+type LiveUserResponse struct {
+	ID           string  `json:"id"`
+	HostID       string  `json:"hostId"`
+	StreamID     string  `json:"streamId"`
+	HostName     string  `json:"hostName"`
+	HostUsername string  `json:"hostUsername"`
+	HostImageURL *string `json:"hostImageUrl"`
+	LocationCode string  `json:"locationCode"`
+	Latitude     float64 `json:"latitude"`
+	Longitude    float64 `json:"longitude"`
+	ViewerCount  int32   `json:"viewerCount"`
+}

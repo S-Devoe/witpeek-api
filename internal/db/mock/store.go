@@ -829,6 +829,21 @@ func (mr *MockStoreMockRecorder) GetActiveLiveStreamByHostID(ctx, hostID any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetActiveLiveStreamByHostID", reflect.TypeOf((*MockStore)(nil).GetActiveLiveStreamByHostID), ctx, hostID)
 }
 
+// GetActiveLiveUsers mocks base method.
+func (m *MockStore) GetActiveLiveUsers(ctx context.Context, arg db.GetActiveLiveUsersParams) ([]db.GetActiveLiveUsersRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetActiveLiveUsers", ctx, arg)
+	ret0, _ := ret[0].([]db.GetActiveLiveUsersRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetActiveLiveUsers indicates an expected call of GetActiveLiveUsers.
+func (mr *MockStoreMockRecorder) GetActiveLiveUsers(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetActiveLiveUsers", reflect.TypeOf((*MockStore)(nil).GetActiveLiveUsers), ctx, arg)
+}
+
 // GetAllPosts mocks base method.
 func (m *MockStore) GetAllPosts(ctx context.Context, arg db.GetAllPostsParams) ([]db.GetAllPostsRow, error) {
 	m.ctrl.T.Helper()
@@ -1517,6 +1532,21 @@ func (m *MockStore) GetPostByID(ctx context.Context, arg db.GetPostByIDParams) (
 func (mr *MockStoreMockRecorder) GetPostByID(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPostByID", reflect.TypeOf((*MockStore)(nil).GetPostByID), ctx, arg)
+}
+
+// GetPostCounts mocks base method.
+func (m *MockStore) GetPostCounts(ctx context.Context, arg db.GetPostCountsParams) (db.GetPostCountsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetPostCounts", ctx, arg)
+	ret0, _ := ret[0].(db.GetPostCountsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetPostCounts indicates an expected call of GetPostCounts.
+func (mr *MockStoreMockRecorder) GetPostCounts(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPostCounts", reflect.TypeOf((*MockStore)(nil).GetPostCounts), ctx, arg)
 }
 
 // GetPostsByAuthorID mocks base method.

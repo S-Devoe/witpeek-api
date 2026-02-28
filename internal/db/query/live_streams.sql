@@ -362,5 +362,23 @@ WHERE lsc.stream_id = $1
 ORDER BY lsc.created_at DESC
 LIMIT $2 OFFSET $3;
 
-
-
+-- name: GetActiveLiveUsers :many
+SELECT
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.location_code,
+    ST_Y(ls.location::geometry)::float8 AS latitude,
+    ST_X(ls.location::geometry)::float8 AS longitude,
+    ls.viewer_count,
+    ls.created_at,
+    u.name AS host_name,
+    u.username AS host_username,
+    u.image_url AS host_image_url
+FROM live_streams ls
+JOIN users u ON ls.host_id = u.id
+WHERE ls.status = 'live'
+  AND ls.deleted_at IS NULL
+  AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR ls.id < sqlc.arg(cursor))
+ORDER BY ls.viewer_count DESC, ls.created_at DESC
+LIMIT $1;

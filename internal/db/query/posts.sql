@@ -261,3 +261,21 @@ WHERE id = $1 AND deleted_at IS NULL;
 UPDATE posts
 SET deleted_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: GetPostCounts :one
+SELECT
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  (
+    CASE
+      WHEN sqlc.narg(current_user_id)::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = sqlc.arg(current_user_id)
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
+WHERE p.id = $1 AND p.deleted_at IS NULL
+LIMIT 1;

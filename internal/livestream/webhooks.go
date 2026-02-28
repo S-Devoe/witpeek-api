@@ -117,6 +117,11 @@ func (h *Handler) HandleStreamStartedWebhook(ctx *fiber.Ctx) error {
 				"stream_id": stream.ID,
 				"call_id":   streamID,
 			})
+
+			// Invalidate the live-users cache so this newly-live stream appears immediately.
+			if h.Deps.RedisClient != nil {
+				invalidateLiveUsersCache(goCtx, h.Deps.RedisClient.Client)
+			}
 		}
 	}
 
@@ -218,6 +223,9 @@ func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
 					"action":    "webhook_remove_user_live_status",
 				})
 			}
+
+			// Invalidate the live-users cache so the ended stream disappears immediately.
+			invalidateLiveUsersCache(goCtx, h.Deps.RedisClient.Client)
 		}
 	}
 
