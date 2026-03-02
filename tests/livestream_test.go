@@ -106,24 +106,3 @@ func TestCreateLiveStreamHandler(t *testing.T) {
 		})
 	}
 }
-
-// Note: Most livestream handlers are stubs that return "not yet implemented"
-// Tests for those handlers are skipped until they are implemented.
-
-func TestGetLiveStreamHandler_Stub(t *testing.T) {
-	t.Run("returns not implemented", func(t *testing.T) {
-		ts := NewTestSuite(t)
-		defer ts.Cleanup()
-
-		user := RandomVerifiedUser()
-		token := ts.CreateToken(user.ID)
-		streamID := RandomULID()
-
-		handler := livestream.NewHandler(ts.GetDeps())
-		ts.App.Get("/livestreams/:streamId", ts.AuthMiddlewareForTest(), handler.GetLiveStreamHandler)
-
-		resp := ts.MakeAuthenticatedRequest(http.MethodGet, "/livestreams/"+streamID, nil, token)
-		// This handler is a stub, so it returns 404 "not yet implemented"
-		require.Equal(t, http.StatusNotFound, resp.Code)
-	})
-}

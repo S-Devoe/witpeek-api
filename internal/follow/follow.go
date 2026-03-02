@@ -44,7 +44,7 @@ func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	_, uErr := users.GetUserByIdOrEmailHelper(h.Deps.Store, followedID, nil)
+	_, uErr := users.GetUserByIDCached(h.Deps, followedID)
 	if uErr != nil {
 		if strings.HasPrefix(uErr.Error(), users.UserNotFoundConst) {
 			return responses.NotFound(c, "User not found")
@@ -81,6 +81,27 @@ func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
 		}
 	}
 
+	// Send push notification to the followed user
+	go func() {
+		followerName := "Someone"
+
+		bgCtx, bgCancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+		defer bgCancel()
+
+		followerUser, fErr := users.GetUserByIDCached(h.Deps, accessTokenPayload.Sub)
+		if fErr == nil && followerUser.Name != nil && *followerUser.Name != "" {
+			followerName = *followerUser.Name
+		}
+
+		if enqErr := h.NotificationEnqueuer.EnqueueFollowNotification(bgCtx, followedID, followerName); enqErr != nil {
+			h.Deps.Logger.PrintError(enqErr, map[string]string{
+				"action":      "enqueue_follow_notification",
+				"followed_id": followedID,
+				"follower_id": accessTokenPayload.Sub,
+			})
+		}
+	}()
+
 	return responses.OKResponse(c, &FollowUserResponse{
 		Message: "User followed successfully",
 	})
@@ -108,7 +129,7 @@ func (h *Handler) UnfollowUserHandler(c *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	_, uErr := users.GetUserByIdOrEmailHelper(h.Deps.Store, followedID, nil)
+	_, uErr := users.GetUserByIDCached(h.Deps, followedID)
 	if uErr != nil {
 		if strings.HasPrefix(uErr.Error(), users.UserNotFoundConst) {
 			return responses.NotFound(c, "User not found")
