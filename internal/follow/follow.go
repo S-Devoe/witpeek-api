@@ -32,6 +32,7 @@ type FollowUserResponse struct {
 // @Router /follow/{id} [post]
 func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	followerID := accessTokenPayload.Sub
 	// Logic to follow a user
 	followedID := c.Params("id")
 
@@ -55,7 +56,7 @@ func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
 	id, _ := helpers.GenerateULID()
 
 	arg := db.FollowUserParams{
-		FollowerID: accessTokenPayload.Sub,
+		FollowerID: followerID,
 		FollowedID: followedID,
 		ID:         id.String(),
 	}
@@ -71,12 +72,12 @@ func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
 
 	// Invalidate the viewer's cached view of the followed user's profile
 	if h.Deps.RedisClient != nil {
-		cacheKey := redisx.UserProfileViewerKey(followedID, accessTokenPayload.Sub)
+		cacheKey := redisx.UserProfileViewerKey(followedID, followerID)
 		if err := h.Deps.RedisClient.Client.Del(goCtx, cacheKey).Err(); err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"action":      "invalidate_profile_cache_on_follow",
 				"followed_id": followedID,
-				"follower_id": accessTokenPayload.Sub,
+				"follower_id": followerID,
 			})
 		}
 	}
@@ -88,16 +89,16 @@ func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
 		bgCtx, bgCancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 		defer bgCancel()
 
-		followerUser, fErr := users.GetUserByIDCached(h.Deps, accessTokenPayload.Sub)
+		followerUser, fErr := users.GetUserByIDCached(h.Deps, followerID)
 		if fErr == nil && followerUser.Name != nil && *followerUser.Name != "" {
 			followerName = *followerUser.Name
 		}
 
-		if enqErr := h.NotificationEnqueuer.EnqueueFollowNotification(bgCtx, followedID, followerName); enqErr != nil {
+		if enqErr := h.NotificationEnqueuer.EnqueueFollowNotification(bgCtx, followedID, followerName, followerID); enqErr != nil {
 			h.Deps.Logger.PrintError(enqErr, map[string]string{
 				"action":      "enqueue_follow_notification",
 				"followed_id": followedID,
-				"follower_id": accessTokenPayload.Sub,
+				"follower_id": followerID,
 			})
 		}
 	}()
