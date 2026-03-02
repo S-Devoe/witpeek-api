@@ -1,13 +1,18 @@
 package follow
 
-import "github.com/witpeek/internal/deps"
+import (
+	"github.com/witpeek/internal/deps"
+	"github.com/witpeek/internal/notifications"
+)
 
 type Handler struct {
-	Deps *deps.Dependencies
+	Deps                 *deps.Dependencies
+	NotificationEnqueuer *notifications.NotificationEnqueuer
 }
 
 func NewHandler(deps *deps.Dependencies) *Handler {
 	return &Handler{
-		Deps: deps,
+		Deps:                 deps,
+		NotificationEnqueuer: notifications.NewNotificationEnqueuer(deps),
 	}
 }

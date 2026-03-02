@@ -3,6 +3,7 @@ package tests
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	db "github.com/witpeek/internal/db/sqlc"
@@ -28,9 +29,11 @@ func TestFollowUserHandler(t *testing.T) {
 				return ts.CreateToken(follower.ID)
 			},
 			buildStubs: func(ts *TestSuite) {
+				// Called once for followed user validation, and potentially
+				// again in the background goroutine for the follower's name lookup
 				ts.MockStore.EXPECT().
 					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
-					Times(1).
+					AnyTimes().
 					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{
 						ID: followed.ID,
 					}, nil)
@@ -42,6 +45,8 @@ func TestFollowUserHandler(t *testing.T) {
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusOK, resp.Code)
+				// Allow the background notification goroutine to complete
+				time.Sleep(100 * time.Millisecond)
 			},
 		},
 		{
