@@ -167,7 +167,7 @@ func (ne *NotificationEnqueuer) enqueueJob(ctx context.Context, job *Notificatio
 }
 
 // EnqueueFollowNotification enqueues a follow notification
-func (ne *NotificationEnqueuer) EnqueueFollowNotification(ctx context.Context, followedID, followerName string) error {
+func (ne *NotificationEnqueuer) EnqueueFollowNotification(ctx context.Context, followedID, followerName, followerID string) error {
 	return ne.EnqueueSingleUserNotification(
 		ctx,
 		followedID,
@@ -177,6 +177,8 @@ func (ne *NotificationEnqueuer) EnqueueFollowNotification(ctx context.Context, f
 		"",
 		map[string]string{
 			"follower_name": followerName,
+			"follower_id":   followerID,
+			"followed_id":   followedID,
 		},
 		nil,
 	)
