@@ -184,10 +184,12 @@ func TestGetOtherUserProfileHandler(t *testing.T) {
 					}).
 					Times(1).
 					Return(db.GetAnotherUserProfileRow{
-						ID:       otherUser.ID,
-						Name:     otherUser.Name,
-						Username: otherUser.Username,
-						ImageUrl: otherUser.ImageUrl,
+						ID:               otherUser.ID,
+						Name:             otherUser.Name,
+						Username:         otherUser.Username,
+						ImageUrl:         otherUser.ImageUrl,
+						IsFollowing:      false,
+						IsTrustedContact: true,
 					}, nil)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {

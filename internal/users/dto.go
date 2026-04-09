@@ -84,26 +84,28 @@ type UserResponse struct {
 }
 
 type UserResponseWithLocation struct {
-	ID                string               `json:"id"`
-	Name              *string              `json:"name"`
-	PhoneNumber       string               `json:"phoneNumber"`
-	CountryDialCode   string               `json:"countryDialCode"`
-	Country           string               `json:"country"`
-	IsAccountVerified bool                 `json:"isAccountVerified"`
-	IsSuspended       bool                 `json:"isSuspended"`
-	ImageUrl          *string              `json:"imageUrl"`
-	FullPhoneNumber   string               `json:"fullPhoneNumber"`
-	Email             *string              `json:"email"`
-	FirstName         *string              `json:"firstName"`
-	LastName          *string              `json:"lastName"`
-	Username          *string              `json:"username"`
-	ProfileType       db.UserProfileType   `json:"profileType"`
-	LocationEnabled   bool                 `json:"locationEnabled"`
-	Latitude          float64              `json:"latitude"`
-	Longitude         float64              `json:"longitude"`
-	MedicalInfo       *MedicalInfoResponse `json:"medicalInfo,omitempty"`
-	CreatedAt         time.Time            `json:"createdAt"`
-	UpdatedAt         time.Time            `json:"updatedAt"`
+	ID                  string               `json:"id"`
+	Name                *string              `json:"name"`
+	PhoneNumber         string               `json:"phoneNumber"`
+	CountryDialCode     string               `json:"countryDialCode"`
+	Country             string               `json:"country"`
+	IsAccountVerified   bool                 `json:"isAccountVerified"`
+	IsSuspended         bool                 `json:"isSuspended"`
+	ImageUrl            *string              `json:"imageUrl"`
+	FullPhoneNumber     string               `json:"fullPhoneNumber"`
+	Email               *string              `json:"email"`
+	FirstName           *string              `json:"firstName"`
+	LastName            *string              `json:"lastName"`
+	Username            *string              `json:"username"`
+	ProfileType         db.UserProfileType   `json:"profileType"`
+	LocationEnabled     bool                 `json:"locationEnabled"`
+	Latitude            float64              `json:"latitude"`
+	Longitude           float64              `json:"longitude"`
+	ResponseCount       int32                `json:"responseCount"`
+	TrustedContactCount int32                `json:"trustedContactCount"`
+	MedicalInfo         *MedicalInfoResponse `json:"medicalInfo,omitempty"`
+	CreatedAt           time.Time            `json:"createdAt"`
+	UpdatedAt           time.Time            `json:"updatedAt"`
 }
 
 // Struct shown to other users — phone number info is removed
@@ -161,25 +163,27 @@ func ToPublicUserResponse(u db.User) PublicUserResponse {
 
 func ToLoggedInUserResponse(u db.GetUserByIdOrEmailorFullPhoneNumberRow) UserResponseWithLocation {
 	return UserResponseWithLocation{
-		ID:                u.ID,
-		Name:              helpers.PGTextToStringOrNil(u.Name),
-		PhoneNumber:       u.PhoneNumber,
-		CountryDialCode:   u.CountryDialCode,
-		Country:           u.Country,
-		IsAccountVerified: u.IsAccountVerified,
-		IsSuspended:       u.IsSuspended,
-		ImageUrl:          helpers.PGTextToStringOrNil(u.ImageUrl),
-		FullPhoneNumber:   u.FullPhoneNumber,
-		Email:             helpers.PGTextToStringOrNil(u.Email),
-		FirstName:         helpers.PGTextToStringOrNil(u.FirstName),
-		LastName:          helpers.PGTextToStringOrNil(u.LastName),
-		ProfileType:       u.ProfileType,
-		Username:          helpers.PGTextToStringOrNil(u.Username),
-		CreatedAt:         u.CreatedAt,
-		UpdatedAt:         u.UpdatedAt,
-		LocationEnabled:   u.LocationEnabled,
-		Latitude:          u.Latitude,
-		Longitude:         u.Longitude,
+		ID:                  u.ID,
+		Name:                helpers.PGTextToStringOrNil(u.Name),
+		PhoneNumber:         u.PhoneNumber,
+		CountryDialCode:     u.CountryDialCode,
+		Country:             u.Country,
+		IsAccountVerified:   u.IsAccountVerified,
+		IsSuspended:         u.IsSuspended,
+		ImageUrl:            helpers.PGTextToStringOrNil(u.ImageUrl),
+		FullPhoneNumber:     u.FullPhoneNumber,
+		Email:               helpers.PGTextToStringOrNil(u.Email),
+		FirstName:           helpers.PGTextToStringOrNil(u.FirstName),
+		LastName:            helpers.PGTextToStringOrNil(u.LastName),
+		ProfileType:         u.ProfileType,
+		Username:            helpers.PGTextToStringOrNil(u.Username),
+		CreatedAt:           u.CreatedAt,
+		UpdatedAt:           u.UpdatedAt,
+		LocationEnabled:     u.LocationEnabled,
+		Latitude:            u.Latitude,
+		Longitude:           u.Longitude,
+		ResponseCount:       u.ResponseCount,
+		TrustedContactCount: u.TrustedContactCount,
 	}
 }
 
@@ -202,9 +206,11 @@ func ToLoggedInUserWithMedicalResponse(u db.GetLoggedInUserWithMedicalInfoRow) U
 		Username:          helpers.PGTextToStringOrNil(u.Username),
 		CreatedAt:         u.CreatedAt,
 		UpdatedAt:         u.UpdatedAt,
-		LocationEnabled:   u.LocationEnabled,
-		Latitude:          u.Latitude,
-		Longitude:         u.Longitude,
+		LocationEnabled:     u.LocationEnabled,
+		Latitude:            u.Latitude,
+		Longitude:           u.Longitude,
+		ResponseCount:       u.ResponseCount,
+		TrustedContactCount: u.TrustedContactCount,
 	}
 
 	// Include medical info if it exists (MedicalInfoID will be valid when LEFT JOIN finds a row)

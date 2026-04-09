@@ -1,5 +1,60 @@
 basePath: /api/v1
 definitions:
+  alertsettings.AlertSettingsResponse:
+    properties:
+      alertRadius:
+        type: number
+      alertType:
+        $ref: '#/definitions/db.AlertType'
+      createdAt:
+        type: string
+      id:
+        type: string
+      latitude:
+        type: number
+      longitude:
+        type: number
+      updatedAt:
+        type: string
+      userId:
+        type: string
+    type: object
+  alertsettings.CreateAlertSettingsRequest:
+    properties:
+      alertRadius:
+        example: 10000
+        type: number
+      alertType:
+        example: public or private
+        type: string
+      latitude:
+        example: 40.73061
+        type: number
+      longitude:
+        example: -73.935242
+        type: number
+      radiusUnit:
+        example: meters, miles, or kilometers
+        type: string
+    type: object
+  alertsettings.UpdateAlertSettingsRequest:
+    properties:
+      alertRadius:
+        example: 10000
+        type: number
+      alertType:
+        example: public or private
+        type: string
+      latitude:
+        example: 40.73061
+        type: number
+      longitude:
+        example: -73.935242
+        type: number
+      radiusUnit:
+        example: meters, miles, or kilometers
+        type: string
+    type: object
   auth.LoginOtpRequest:
     properties:
       email:
@@ -277,6 +332,14 @@ definitions:
       message:
         type: string
     type: object
+  db.AlertType:
+    enum:
+    - public
+    - private
+    type: string
+    x-enum-varnames:
+    - AlertTypePublic
+    - AlertTypePrivate
   db.DeviceType:
     enum:
     - ios
@@ -313,16 +376,6 @@ definitions:
     - MTypeImage
     - MTypeVideo
     - MTypeAudio
-  db.PostLocationType:
-    enum:
-    - local
-    - national
-    - international
-    type: string
-    x-enum-varnames:
-    - PostLocationTypeLocal
-    - PostLocationTypeNational
-    - PostLocationTypeInternational
   db.UserProfileType:
     enum:
     - civilian
@@ -696,10 +749,6 @@ definitions:
         type: number
       mediaData:
         $ref: '#/definitions/posts.MediaDataParams'
-      postType:
-        allOf:
-        - $ref: '#/definitions/db.PostLocationType'
-        example: enter one of local, national or international
     type: object
   posts.CreatePostResponse:
     properties:
@@ -717,8 +766,6 @@ definitions:
         type: string
       mediaData:
         $ref: '#/definitions/posts.MediaDataParams'
-      postType:
-        $ref: '#/definitions/db.PostLocationType'
     type: object
   posts.EditPostResponse:
     properties:
@@ -800,8 +847,6 @@ definitions:
         type: number
       mediaData:
         $ref: '#/definitions/posts.MediaDataParams'
-      postType:
-        $ref: '#/definitions/db.PostLocationType'
       viewsCount:
         type: integer
     type: object
@@ -821,6 +866,39 @@ definitions:
         type: string
       viewed:
         type: boolean
+    type: object
+  trustedcontacts.MessageResponse:
+    properties:
+      message:
+        type: string
+    type: object
+  trustedcontacts.TrustedContactResponse:
+    properties:
+      contactId:
+        type: string
+      contactImageUrl:
+        type: string
+      contactName:
+        type: string
+      contactProfileType:
+        $ref: '#/definitions/db.UserProfileType'
+      contactUsername:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: string
+    type: object
+  trustedcontacts.TrustedContactsListResponse:
+    properties:
+      hasMore:
+        type: boolean
+      nextCursor:
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/trustedcontacts.TrustedContactResponse'
+        type: array
     type: object
   upload.UploadRequesParams:
     properties:
@@ -1036,6 +1114,10 @@ definitions:
         type: string
       profileType:
         $ref: '#/definitions/db.UserProfileType'
+      responseCount:
+        type: integer
+      trustedContactCount:
+        type: integer
       updatedAt:
         type: string
       username:
@@ -1062,6 +1144,68 @@ info:
   title: Witpeek API
   version: "1.0"
 paths:
+  /alert-settings:
+    get:
+      description: Gets the alert settings for the logged-in user
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/alertsettings.AlertSettingsResponse'
+      security:
+      - BearerAuth: []
+      summary: Get alert settings
+      tags:
+      - alert-settings
+    patch:
+      consumes:
+      - application/json
+      description: Updates the alert settings for the logged-in user
+      parameters:
+      - description: Fields to update
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/alertsettings.UpdateAlertSettingsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/alertsettings.AlertSettingsResponse'
+      security:
+      - BearerAuth: []
+      summary: Update alert settings
+      tags:
+      - alert-settings
+    post:
+      consumes:
+      - application/json
+      description: Creates alert settings for the logged-in user. A user can only
+        create this once.
+      parameters:
+      - description: Alert settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/alertsettings.CreateAlertSettingsRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/alertsettings.AlertSettingsResponse'
+      security:
+      - BearerAuth: []
+      summary: Create alert settings
+      tags:
+      - alert-settings
   /auth/logout:
     post:
       consumes:
@@ -1997,21 +2141,37 @@ paths:
     get:
       consumes:
       - application/json
-      description: Retrieves posts with pagination support using cursor-based pagination
+      description: |-
+        Retrieves posts with pagination support using cursor-based pagination and geo-based filtering.
+        postType=local returns posts within the user's local area.
+        postType=national returns posts in the same country but outside the local area.
+        postType=international returns posts from other countries.
       parameters:
-      - description: 'Location Code, can be a state code for local posts, a country
-          code for national posts, or '
+      - description: Filter by post type (local, national, international)
         in: query
-        name: locationCode
+        name: postType
+        required: true
+        type: string
+      - description: User's current latitude
+        format: float64
+        in: query
+        name: latitude
+        required: true
+        type: number
+      - description: User's current longitude
+        format: float64
+        in: query
+        name: longitude
+        required: true
+        type: number
+      - description: User's current country code (e.g. NG, US)
+        in: query
+        name: countryCode
         required: true
         type: string
       - description: Cursor for pagination (ULID of last post)
         in: query
         name: cursor
-        type: string
-      - description: Filter by post type (local, national, international)
-        in: query
-        name: postType
         type: string
       produces:
       - application/json
@@ -2224,6 +2384,67 @@ paths:
       summary: Get posts by author ID
       tags:
       - posts
+  /trusted-contacts:
+    get:
+      description: Gets the logged-in user's trusted contacts with cursor-based pagination
+      parameters:
+      - description: Cursor for pagination
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/trustedcontacts.TrustedContactsListResponse'
+      security:
+      - BearerAuth: []
+      summary: Get trusted contacts
+      tags:
+      - trusted-contacts
+  /trusted-contacts/{id}:
+    delete:
+      description: Removes a user from the logged-in user's trusted contacts
+      parameters:
+      - description: User ID of the contact to remove
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/trustedcontacts.MessageResponse'
+      security:
+      - BearerAuth: []
+      summary: Remove a trusted contact
+      tags:
+      - trusted-contacts
+    post:
+      description: Adds a user to the logged-in user's trusted contacts
+      parameters:
+      - description: User ID of the contact to add
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/trustedcontacts.MessageResponse'
+      security:
+      - BearerAuth: []
+      summary: Add a trusted contact
+      tags:
+      - trusted-contacts
   /upload:
     post:
       consumes:

@@ -372,7 +372,6 @@ func RandomPost() db.Post {
 		ID:            id,
 		AuthorID:      authorId,
 		Content:       pgtype.Text{String: "Test post content", Valid: true},
-		PostType:      db.PostLocationTypeLocal,
 		LocationCode:  "US-NY",
 		LikesCount:    0,
 		CommentsCount: 0,

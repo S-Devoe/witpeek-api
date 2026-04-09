@@ -77,7 +77,6 @@ INSERT INTO posts (
   id,
   author_id,
   content,
-  post_type,
   media_data,
   location,
   location_code
@@ -86,39 +85,35 @@ INSERT INTO posts (
   $2,
   $3,
   $4,
-  $5,
-  ST_SetSRID(ST_MakePoint($6::float8, $7::float8), 4326)::geography,
-  $8
+  ST_SetSRID(ST_MakePoint($5::float8, $6::float8), 4326)::geography,
+  $7
 )
-RETURNING 
+RETURNING
   id,
   author_id,
   content,
-  post_type,
   media_data,
   location_code,
   created_at
 `
 
 type CreatePostParams struct {
-	ID           string           `json:"id"`
-	AuthorID     string           `json:"authorId"`
-	Content      pgtype.Text      `json:"content"`
-	PostType     PostLocationType `json:"postType"`
-	MediaData    []byte           `json:"mediaData"`
-	Longitude    float64          `json:"longitude"`
-	Latitude     float64          `json:"latitude"`
-	LocationCode string           `json:"locationCode"`
+	ID           string      `json:"id"`
+	AuthorID     string      `json:"authorId"`
+	Content      pgtype.Text `json:"content"`
+	MediaData    []byte      `json:"mediaData"`
+	Longitude    float64     `json:"longitude"`
+	Latitude     float64     `json:"latitude"`
+	LocationCode string      `json:"locationCode"`
 }
 
 type CreatePostRow struct {
-	ID           string           `json:"id"`
-	AuthorID     string           `json:"authorId"`
-	Content      pgtype.Text      `json:"content"`
-	PostType     PostLocationType `json:"postType"`
-	MediaData    []byte           `json:"mediaData"`
-	LocationCode string           `json:"locationCode"`
-	CreatedAt    time.Time        `json:"createdAt"`
+	ID           string      `json:"id"`
+	AuthorID     string      `json:"authorId"`
+	Content      pgtype.Text `json:"content"`
+	MediaData    []byte      `json:"mediaData"`
+	LocationCode string      `json:"locationCode"`
+	CreatedAt    time.Time   `json:"createdAt"`
 }
 
 func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (CreatePostRow, error) {
@@ -126,7 +121,6 @@ func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (CreateP
 		arg.ID,
 		arg.AuthorID,
 		arg.Content,
-		arg.PostType,
 		arg.MediaData,
 		arg.Longitude,
 		arg.Latitude,
@@ -137,7 +131,6 @@ func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (CreateP
 		&i.ID,
 		&i.AuthorID,
 		&i.Content,
-		&i.PostType,
 		&i.MediaData,
 		&i.LocationCode,
 		&i.CreatedAt,
@@ -234,129 +227,6 @@ func (q *Queries) EditPost(ctx context.Context, arg EditPostParams) error {
 	return err
 }
 
-const getAllPosts = `-- name: GetAllPosts :many
-SELECT
-  p.id,
-  p.author_id,
-  u.name AS author_name,
-  u.username AS author_username,
-  u.image_url AS author_image_url,
-  u.profile_type AS author_profile_type,
-  p.content,
-  p.post_type,
-  p.media_data,
-  p.location_code,
-  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
-  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
-  p.likes_count,
-  p.comments_count,
-  p.views_count,
-  p.is_pinned,
-  p.is_edited,
-  p.edited_at,
-  p.created_at,
-  p.deleted_at, (
-    CASE
-      WHEN $2::text IS NULL THEN false
-      ELSE EXISTS (
-        SELECT 1 FROM post_likes pl
-        WHERE pl.post_id = p.id AND pl.user_id = $2
-      )
-    END
-  )::boolean AS is_liked
-FROM posts p
-JOIN users u ON p.author_id = u.id
-WHERE
-  deleted_at IS NULL
-  AND (
-    ($3::post_location_type IS NULL OR post_type = $3::post_location_type)
-    AND ($4::text IS NULL OR $4::text = '' OR location_code = $4)
-    AND ($5::text IS NULL OR $5::text = '' OR p.id < $5)
-  )
-ORDER BY p.id DESC
-LIMIT $1
-`
-
-type GetAllPostsParams struct {
-	Limit         int32                `json:"limit"`
-	CurrentUserID pgtype.Text          `json:"currentUserId"`
-	PostType      NullPostLocationType `json:"postType"`
-	LocationCode  string               `json:"locationCode"`
-	Cursor        string               `json:"cursor"`
-}
-
-type GetAllPostsRow struct {
-	ID                string             `json:"id"`
-	AuthorID          string             `json:"authorId"`
-	AuthorName        pgtype.Text        `json:"authorName"`
-	AuthorUsername    pgtype.Text        `json:"authorUsername"`
-	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
-	AuthorProfileType UserProfileType    `json:"authorProfileType"`
-	Content           pgtype.Text        `json:"content"`
-	PostType          PostLocationType   `json:"postType"`
-	MediaData         []byte             `json:"mediaData"`
-	LocationCode      string             `json:"locationCode"`
-	Latitude          float64            `json:"latitude"`
-	Longitude         float64            `json:"longitude"`
-	LikesCount        int32              `json:"likesCount"`
-	CommentsCount     int32              `json:"commentsCount"`
-	ViewsCount        int32              `json:"viewsCount"`
-	IsPinned          bool               `json:"isPinned"`
-	IsEdited          bool               `json:"isEdited"`
-	EditedAt          pgtype.Timestamptz `json:"editedAt"`
-	CreatedAt         time.Time          `json:"createdAt"`
-	DeletedAt         pgtype.Timestamptz `json:"deletedAt"`
-	IsLiked           bool               `json:"isLiked"`
-}
-
-func (q *Queries) GetAllPosts(ctx context.Context, arg GetAllPostsParams) ([]GetAllPostsRow, error) {
-	rows, err := q.db.Query(ctx, getAllPosts,
-		arg.Limit,
-		arg.CurrentUserID,
-		arg.PostType,
-		arg.LocationCode,
-		arg.Cursor,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []GetAllPostsRow{}
-	for rows.Next() {
-		var i GetAllPostsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.AuthorID,
-			&i.AuthorName,
-			&i.AuthorUsername,
-			&i.AuthorImageUrl,
-			&i.AuthorProfileType,
-			&i.Content,
-			&i.PostType,
-			&i.MediaData,
-			&i.LocationCode,
-			&i.Latitude,
-			&i.Longitude,
-			&i.LikesCount,
-			&i.CommentsCount,
-			&i.ViewsCount,
-			&i.IsPinned,
-			&i.IsEdited,
-			&i.EditedAt,
-			&i.CreatedAt,
-			&i.DeletedAt,
-			&i.IsLiked,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getCommentsByPostID = `-- name: GetCommentsByPostID :many
 SELECT c.id, c.post_id, c.author_id, c.content, c.media_data, c.parent_comment_id, c.likes_count, c.is_edited, c.edited_at, c.created_at, c.deleted_at,
   u.name AS author_name,
@@ -445,6 +315,377 @@ func (q *Queries) GetCommentsByPostID(ctx context.Context, arg GetCommentsByPost
 	return items, nil
 }
 
+const getInternationalPosts = `-- name: GetInternationalPosts :many
+SELECT
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.media_data,
+  p.location_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at, (
+    CASE
+      WHEN $2::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = $2
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
+JOIN users u ON p.author_id = u.id
+WHERE
+  p.deleted_at IS NULL
+  -- Different country: location_code does NOT start with the user's country code
+  AND p.location_code NOT LIKE $3::text || '%'
+  AND ($4::text IS NULL OR $4::text = '' OR p.id < $4)
+ORDER BY p.id DESC
+LIMIT $1
+`
+
+type GetInternationalPostsParams struct {
+	Limit         int32       `json:"limit"`
+	CurrentUserID pgtype.Text `json:"currentUserId"`
+	CountryCode   string      `json:"countryCode"`
+	Cursor        string      `json:"cursor"`
+}
+
+type GetInternationalPostsRow struct {
+	ID                string             `json:"id"`
+	AuthorID          string             `json:"authorId"`
+	AuthorName        pgtype.Text        `json:"authorName"`
+	AuthorUsername    pgtype.Text        `json:"authorUsername"`
+	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
+	AuthorProfileType UserProfileType    `json:"authorProfileType"`
+	Content           pgtype.Text        `json:"content"`
+	MediaData         []byte             `json:"mediaData"`
+	LocationCode      string             `json:"locationCode"`
+	Latitude          float64            `json:"latitude"`
+	Longitude         float64            `json:"longitude"`
+	LikesCount        int32              `json:"likesCount"`
+	CommentsCount     int32              `json:"commentsCount"`
+	ViewsCount        int32              `json:"viewsCount"`
+	IsPinned          bool               `json:"isPinned"`
+	IsEdited          bool               `json:"isEdited"`
+	EditedAt          pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	DeletedAt         pgtype.Timestamptz `json:"deletedAt"`
+	IsLiked           bool               `json:"isLiked"`
+}
+
+func (q *Queries) GetInternationalPosts(ctx context.Context, arg GetInternationalPostsParams) ([]GetInternationalPostsRow, error) {
+	rows, err := q.db.Query(ctx, getInternationalPosts,
+		arg.Limit,
+		arg.CurrentUserID,
+		arg.CountryCode,
+		arg.Cursor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetInternationalPostsRow{}
+	for rows.Next() {
+		var i GetInternationalPostsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorUsername,
+			&i.AuthorImageUrl,
+			&i.AuthorProfileType,
+			&i.Content,
+			&i.MediaData,
+			&i.LocationCode,
+			&i.Latitude,
+			&i.Longitude,
+			&i.LikesCount,
+			&i.CommentsCount,
+			&i.ViewsCount,
+			&i.IsPinned,
+			&i.IsEdited,
+			&i.EditedAt,
+			&i.CreatedAt,
+			&i.DeletedAt,
+			&i.IsLiked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getLocalPosts = `-- name: GetLocalPosts :many
+SELECT
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.media_data,
+  p.location_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at, (
+    CASE
+      WHEN $2::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = $2
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
+JOIN users u ON p.author_id = u.id
+WHERE
+  p.deleted_at IS NULL
+  AND p.location IS NOT NULL
+  AND ST_DWithin(
+      p.location,
+      ST_SetSRID(ST_MakePoint($3::float8, $4::float8), 4326)::geography,
+      $5::float8
+  )
+  AND ($6::text IS NULL OR $6::text = '' OR p.id < $6)
+ORDER BY p.id DESC
+LIMIT $1
+`
+
+type GetLocalPostsParams struct {
+	Limit         int32       `json:"limit"`
+	CurrentUserID pgtype.Text `json:"currentUserId"`
+	Longitude     float64     `json:"longitude"`
+	Latitude      float64     `json:"latitude"`
+	Radius        float64     `json:"radius"`
+	Cursor        string      `json:"cursor"`
+}
+
+type GetLocalPostsRow struct {
+	ID                string             `json:"id"`
+	AuthorID          string             `json:"authorId"`
+	AuthorName        pgtype.Text        `json:"authorName"`
+	AuthorUsername    pgtype.Text        `json:"authorUsername"`
+	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
+	AuthorProfileType UserProfileType    `json:"authorProfileType"`
+	Content           pgtype.Text        `json:"content"`
+	MediaData         []byte             `json:"mediaData"`
+	LocationCode      string             `json:"locationCode"`
+	Latitude          float64            `json:"latitude"`
+	Longitude         float64            `json:"longitude"`
+	LikesCount        int32              `json:"likesCount"`
+	CommentsCount     int32              `json:"commentsCount"`
+	ViewsCount        int32              `json:"viewsCount"`
+	IsPinned          bool               `json:"isPinned"`
+	IsEdited          bool               `json:"isEdited"`
+	EditedAt          pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	DeletedAt         pgtype.Timestamptz `json:"deletedAt"`
+	IsLiked           bool               `json:"isLiked"`
+}
+
+func (q *Queries) GetLocalPosts(ctx context.Context, arg GetLocalPostsParams) ([]GetLocalPostsRow, error) {
+	rows, err := q.db.Query(ctx, getLocalPosts,
+		arg.Limit,
+		arg.CurrentUserID,
+		arg.Longitude,
+		arg.Latitude,
+		arg.Radius,
+		arg.Cursor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetLocalPostsRow{}
+	for rows.Next() {
+		var i GetLocalPostsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorUsername,
+			&i.AuthorImageUrl,
+			&i.AuthorProfileType,
+			&i.Content,
+			&i.MediaData,
+			&i.LocationCode,
+			&i.Latitude,
+			&i.Longitude,
+			&i.LikesCount,
+			&i.CommentsCount,
+			&i.ViewsCount,
+			&i.IsPinned,
+			&i.IsEdited,
+			&i.EditedAt,
+			&i.CreatedAt,
+			&i.DeletedAt,
+			&i.IsLiked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getNationalPosts = `-- name: GetNationalPosts :many
+SELECT
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.media_data,
+  p.location_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at, (
+    CASE
+      WHEN $2::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = $2
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
+JOIN users u ON p.author_id = u.id
+WHERE
+  p.deleted_at IS NULL
+  -- Same country: location_code starts with the country code
+  AND p.location_code LIKE $3::text || '%'
+  -- But outside the local radius
+  AND (
+      p.location IS NULL
+      OR NOT ST_DWithin(
+          p.location,
+          ST_SetSRID(ST_MakePoint($4::float8, $5::float8), 4326)::geography,
+          $6::float8
+      )
+  )
+  AND ($7::text IS NULL OR $7::text = '' OR p.id < $7)
+ORDER BY p.id DESC
+LIMIT $1
+`
+
+type GetNationalPostsParams struct {
+	Limit         int32       `json:"limit"`
+	CurrentUserID pgtype.Text `json:"currentUserId"`
+	CountryCode   string      `json:"countryCode"`
+	Longitude     float64     `json:"longitude"`
+	Latitude      float64     `json:"latitude"`
+	Radius        float64     `json:"radius"`
+	Cursor        string      `json:"cursor"`
+}
+
+type GetNationalPostsRow struct {
+	ID                string             `json:"id"`
+	AuthorID          string             `json:"authorId"`
+	AuthorName        pgtype.Text        `json:"authorName"`
+	AuthorUsername    pgtype.Text        `json:"authorUsername"`
+	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
+	AuthorProfileType UserProfileType    `json:"authorProfileType"`
+	Content           pgtype.Text        `json:"content"`
+	MediaData         []byte             `json:"mediaData"`
+	LocationCode      string             `json:"locationCode"`
+	Latitude          float64            `json:"latitude"`
+	Longitude         float64            `json:"longitude"`
+	LikesCount        int32              `json:"likesCount"`
+	CommentsCount     int32              `json:"commentsCount"`
+	ViewsCount        int32              `json:"viewsCount"`
+	IsPinned          bool               `json:"isPinned"`
+	IsEdited          bool               `json:"isEdited"`
+	EditedAt          pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	DeletedAt         pgtype.Timestamptz `json:"deletedAt"`
+	IsLiked           bool               `json:"isLiked"`
+}
+
+func (q *Queries) GetNationalPosts(ctx context.Context, arg GetNationalPostsParams) ([]GetNationalPostsRow, error) {
+	rows, err := q.db.Query(ctx, getNationalPosts,
+		arg.Limit,
+		arg.CurrentUserID,
+		arg.CountryCode,
+		arg.Longitude,
+		arg.Latitude,
+		arg.Radius,
+		arg.Cursor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetNationalPostsRow{}
+	for rows.Next() {
+		var i GetNationalPostsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorUsername,
+			&i.AuthorImageUrl,
+			&i.AuthorProfileType,
+			&i.Content,
+			&i.MediaData,
+			&i.LocationCode,
+			&i.Latitude,
+			&i.Longitude,
+			&i.LikesCount,
+			&i.CommentsCount,
+			&i.ViewsCount,
+			&i.IsPinned,
+			&i.IsEdited,
+			&i.EditedAt,
+			&i.CreatedAt,
+			&i.DeletedAt,
+			&i.IsLiked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getPostByID = `-- name: GetPostByID :one
 SELECT
   p.id,
@@ -454,7 +695,6 @@ SELECT
   u.image_url AS author_image_url,
   u.profile_type AS author_profile_type,
   p.content,
-  p.post_type,
   p.media_data,
   p.location_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
@@ -495,7 +735,6 @@ type GetPostByIDRow struct {
 	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
 	AuthorProfileType UserProfileType    `json:"authorProfileType"`
 	Content           pgtype.Text        `json:"content"`
-	PostType          PostLocationType   `json:"postType"`
 	MediaData         []byte             `json:"mediaData"`
 	LocationCode      string             `json:"locationCode"`
 	Latitude          float64            `json:"latitude"`
@@ -522,7 +761,6 @@ func (q *Queries) GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPo
 		&i.AuthorImageUrl,
 		&i.AuthorProfileType,
 		&i.Content,
-		&i.PostType,
 		&i.MediaData,
 		&i.LocationCode,
 		&i.Latitude,
@@ -592,7 +830,6 @@ SELECT
   u.image_url AS author_image_url,
   u.profile_type AS author_profile_type,
   p.content,
-  p.post_type,
   p.media_data,
   p.location_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
@@ -635,7 +872,6 @@ type GetPostsByAuthorIDRow struct {
 	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
 	AuthorProfileType UserProfileType    `json:"authorProfileType"`
 	Content           pgtype.Text        `json:"content"`
-	PostType          PostLocationType   `json:"postType"`
 	MediaData         []byte             `json:"mediaData"`
 	LocationCode      string             `json:"locationCode"`
 	Latitude          float64            `json:"latitude"`
@@ -673,7 +909,6 @@ func (q *Queries) GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorID
 			&i.AuthorImageUrl,
 			&i.AuthorProfileType,
 			&i.Content,
-			&i.PostType,
 			&i.MediaData,
 			&i.LocationCode,
 			&i.Latitude,

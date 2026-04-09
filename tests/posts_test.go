@@ -24,7 +24,6 @@ func TestCreatePostHandler(t *testing.T) {
 			name: "OK - Create Post",
 			body: map[string]interface{}{
 				"content":      "This is a test post",
-				"postType":     "local",
 				"locationCode": "US-NY",
 				"latitude":     40.7128,
 				"longitude":    -74.0060,
@@ -42,7 +41,6 @@ func TestCreatePostHandler(t *testing.T) {
 						ID:           postID,
 						AuthorID:     userID,
 						Content:      pgtype.Text{String: "This is a test post", Valid: true},
-						PostType:     db.PostLocationTypeLocal,
 						LocationCode: "US-NY",
 						CreatedAt:    time.Now(),
 					}, nil)
@@ -77,7 +75,6 @@ func TestCreatePostHandler(t *testing.T) {
 		{
 			name: "Validation Failed - Missing Content",
 			body: map[string]interface{}{
-				"postType":     "local",
 				"locationCode": "US-NY",
 				"latitude":     40.7128,
 				"longitude":    -74.0060,
@@ -95,7 +92,6 @@ func TestCreatePostHandler(t *testing.T) {
 			name: "Validation Failed - Missing Location Code",
 			body: map[string]interface{}{
 				"content":   "Test post",
-				"postType":  "local",
 				"latitude":  40.7128,
 				"longitude": -74.0060,
 			},
@@ -112,7 +108,6 @@ func TestCreatePostHandler(t *testing.T) {
 			name: "Unauthorized - No Token",
 			body: map[string]interface{}{
 				"content":      "This is a test post",
-				"postType":     "local",
 				"locationCode": "US-NY",
 			},
 			setupAuth: func(ts *TestSuite) string {
@@ -150,23 +145,24 @@ func TestCreatePostHandler(t *testing.T) {
 func TestGetAllPostsHandler(t *testing.T) {
 	testCases := []struct {
 		name          string
+		queryParams   string
 		setupAuth     func(ts *TestSuite) string
 		buildStubs    func(ts *TestSuite)
 		checkResponse func(t *testing.T, resp *TestResponse)
 	}{
 		{
-			name: "OK - Get All Posts",
+			name:        "OK - Get Local Posts",
+			queryParams: "?postType=local&latitude=40.7128&longitude=-74.0060&countryCode=US",
 			setupAuth: func(ts *TestSuite) string {
 				user := RandomVerifiedUser()
 				return ts.CreateToken(user.ID)
 			},
 			buildStubs: func(ts *TestSuite) {
-				mockPosts := []db.GetAllPostsRow{
+				mockPosts := []db.GetLocalPostsRow{
 					{
 						ID:            RandomULID(),
 						AuthorID:      RandomULID(),
 						Content:       pgtype.Text{String: "Test post 1", Valid: true},
-						PostType:      db.PostLocationTypeLocal,
 						LocationCode:  "US-NY",
 						LikesCount:    5,
 						CommentsCount: 3,
@@ -176,7 +172,7 @@ func TestGetAllPostsHandler(t *testing.T) {
 					},
 				}
 				ts.MockStore.EXPECT().
-					GetAllPosts(gomock.Any(), gomock.Any()).
+					GetLocalPosts(gomock.Any(), gomock.Any()).
 					Return(mockPosts, nil)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
@@ -184,22 +180,24 @@ func TestGetAllPostsHandler(t *testing.T) {
 			},
 		},
 		{
-			name: "OK - Empty Posts",
+			name:        "OK - Empty Posts",
+			queryParams: "?postType=local&latitude=40.7128&longitude=-74.0060&countryCode=US",
 			setupAuth: func(ts *TestSuite) string {
 				user := RandomVerifiedUser()
 				return ts.CreateToken(user.ID)
 			},
 			buildStubs: func(ts *TestSuite) {
 				ts.MockStore.EXPECT().
-					GetAllPosts(gomock.Any(), gomock.Any()).
-					Return([]db.GetAllPostsRow{}, nil)
+					GetLocalPosts(gomock.Any(), gomock.Any()).
+					Return([]db.GetLocalPostsRow{}, nil)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusOK, resp.Code)
 			},
 		},
 		{
-			name: "Unauthorized - No Token",
+			name:        "Unauthorized - No Token",
+			queryParams: "?postType=local&latitude=40.7128&longitude=-74.0060&countryCode=US",
 			setupAuth: func(ts *TestSuite) string {
 				return ""
 			},
@@ -223,9 +221,9 @@ func TestGetAllPostsHandler(t *testing.T) {
 
 			var resp *TestResponse
 			if token == "" {
-				resp = ts.MakeRequest("GET", "/posts?locationCode=US-NY", nil)
+				resp = ts.MakeRequest("GET", "/posts"+tc.queryParams, nil)
 			} else {
-				resp = ts.MakeAuthenticatedRequest("GET", "/posts?locationCode=US-NY", nil, token)
+				resp = ts.MakeAuthenticatedRequest("GET", "/posts"+tc.queryParams, nil, token)
 			}
 			tc.checkResponse(t, resp)
 		})
@@ -261,7 +259,6 @@ func TestGetPostByIdHandler(t *testing.T) {
 						ID:            postID,
 						AuthorID:      RandomULID(),
 						Content:       pgtype.Text{String: "Test content", Valid: true},
-						PostType:      db.PostLocationTypeLocal,
 						LocationCode:  "US-NY",
 						LikesCount:    5,
 						CommentsCount: 3,

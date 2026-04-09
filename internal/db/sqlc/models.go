@@ -13,6 +13,57 @@ import (
 	"github.com/witpeek/internal/types"
 )
 
+type AlertType string
+
+const (
+	AlertTypePublic  AlertType = "public"
+	AlertTypePrivate AlertType = "private"
+)
+
+func (e *AlertType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = AlertType(s)
+	case string:
+		*e = AlertType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for AlertType: %T", src)
+	}
+	return nil
+}
+
+type NullAlertType struct {
+	AlertType AlertType `json:"alertType"`
+	Valid     bool      `json:"valid"` // Valid is true if AlertType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullAlertType) Scan(value interface{}) error {
+	if value == nil {
+		ns.AlertType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.AlertType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullAlertType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.AlertType), nil
+}
+
+func (e AlertType) Valid() bool {
+	switch e {
+	case AlertTypePublic,
+		AlertTypePrivate:
+		return true
+	}
+	return false
+}
+
 type DeviceType string
 
 const (
@@ -396,59 +447,6 @@ func (e NotificationType) Valid() bool {
 	return false
 }
 
-type PostLocationType string
-
-const (
-	PostLocationTypeLocal         PostLocationType = "local"
-	PostLocationTypeNational      PostLocationType = "national"
-	PostLocationTypeInternational PostLocationType = "international"
-)
-
-func (e *PostLocationType) Scan(src interface{}) error {
-	switch s := src.(type) {
-	case []byte:
-		*e = PostLocationType(s)
-	case string:
-		*e = PostLocationType(s)
-	default:
-		return fmt.Errorf("unsupported scan type for PostLocationType: %T", src)
-	}
-	return nil
-}
-
-type NullPostLocationType struct {
-	PostLocationType PostLocationType `json:"postLocationType"`
-	Valid            bool             `json:"valid"` // Valid is true if PostLocationType is not NULL
-}
-
-// Scan implements the Scanner interface.
-func (ns *NullPostLocationType) Scan(value interface{}) error {
-	if value == nil {
-		ns.PostLocationType, ns.Valid = "", false
-		return nil
-	}
-	ns.Valid = true
-	return ns.PostLocationType.Scan(value)
-}
-
-// Value implements the driver Valuer interface.
-func (ns NullPostLocationType) Value() (driver.Value, error) {
-	if !ns.Valid {
-		return nil, nil
-	}
-	return string(ns.PostLocationType), nil
-}
-
-func (e PostLocationType) Valid() bool {
-	switch e {
-	case PostLocationTypeLocal,
-		PostLocationTypeNational,
-		PostLocationTypeInternational:
-		return true
-	}
-	return false
-}
-
 type ResponseStatus string
 
 const (
@@ -551,6 +549,16 @@ func (e UserProfileType) Valid() bool {
 		return true
 	}
 	return false
+}
+
+type AlertSetting struct {
+	ID          string      `json:"id"`
+	UserID      string      `json:"userId"`
+	AlertType   AlertType   `json:"alertType"`
+	AlertRadius float64     `json:"alertRadius"`
+	Location    interface{} `json:"location"`
+	CreatedAt   time.Time   `json:"createdAt"`
+	UpdatedAt   time.Time   `json:"updatedAt"`
 }
 
 type Chat struct {
@@ -737,7 +745,6 @@ type Post struct {
 	ID            string             `json:"id"`
 	AuthorID      string             `json:"authorId"`
 	Content       pgtype.Text        `json:"content"`
-	PostType      PostLocationType   `json:"postType"`
 	MediaData     []byte             `json:"mediaData"`
 	Location      interface{}        `json:"location"`
 	LocationCode  string             `json:"locationCode"`
@@ -774,25 +781,34 @@ type Token struct {
 	CreatedAt      time.Time `json:"createdAt"`
 }
 
+type TrustedContact struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"userId"`
+	ContactID string    `json:"contactId"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type User struct {
-	ID                string               `json:"id"`
-	FirstName         pgtype.Text          `json:"firstName"`
-	LastName          pgtype.Text          `json:"lastName"`
-	Name              pgtype.Text          `json:"name"`
-	Username          pgtype.Text          `json:"username"`
-	PhoneNumber       string               `json:"phoneNumber"`
-	CountryDialCode   string               `json:"countryDialCode"`
-	Country           string               `json:"country"`
-	IsAccountVerified bool                 `json:"isAccountVerified"`
-	IsSuspended       bool                 `json:"isSuspended"`
-	ImageUrl          pgtype.Text          `json:"imageUrl"`
-	FullPhoneNumber   string               `json:"fullPhoneNumber"`
-	Email             pgtype.Text          `json:"email"`
-	ProfileType       UserProfileType      `json:"profileType"`
-	CreatedAt         time.Time            `json:"createdAt"`
-	UpdatedAt         time.Time            `json:"updatedAt"`
-	Location          types.GeographyBytes `json:"location"`
-	LocationEnabled   bool                 `json:"locationEnabled"`
+	ID                  string               `json:"id"`
+	FirstName           pgtype.Text          `json:"firstName"`
+	LastName            pgtype.Text          `json:"lastName"`
+	Name                pgtype.Text          `json:"name"`
+	Username            pgtype.Text          `json:"username"`
+	PhoneNumber         string               `json:"phoneNumber"`
+	CountryDialCode     string               `json:"countryDialCode"`
+	Country             string               `json:"country"`
+	IsAccountVerified   bool                 `json:"isAccountVerified"`
+	IsSuspended         bool                 `json:"isSuspended"`
+	ImageUrl            pgtype.Text          `json:"imageUrl"`
+	FullPhoneNumber     string               `json:"fullPhoneNumber"`
+	Email               pgtype.Text          `json:"email"`
+	ProfileType         UserProfileType      `json:"profileType"`
+	ResponseCount       int32                `json:"responseCount"`
+	TrustedContactCount int32                `json:"trustedContactCount"`
+	CreatedAt           time.Time            `json:"createdAt"`
+	UpdatedAt           time.Time            `json:"updatedAt"`
+	Location            types.GeographyBytes `json:"location"`
+	LocationEnabled     bool                 `json:"locationEnabled"`
 }
 
 type UserDevice struct {

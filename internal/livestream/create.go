@@ -113,6 +113,14 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 			"message": "failed to get host info for notification",
 		})
 	} else {
+		// Get the host's alert settings to determine notification behavior
+		alertType := "public" // default
+		alertRadius := float64(10000) // default 10km
+		alertSettings, alertErr := h.Deps.Store.GetAlertSettingsByUserID(goCtx, hostID)
+		if alertErr == nil {
+			alertType = string(alertSettings.AlertType)
+			alertRadius = alertSettings.AlertRadius
+		}
 
 		err = h.NotificationEnqueuer.EnqueueLiveStreamNotification(
 			goCtx,
@@ -122,6 +130,8 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 			fmt.Sprintf("%s started a livestream alert now!", hostName),
 			req.Latitude,
 			req.Longitude,
+			alertType,
+			alertRadius,
 		)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{

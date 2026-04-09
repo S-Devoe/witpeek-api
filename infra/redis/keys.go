@@ -1,6 +1,32 @@
 package redisx
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+
+	"github.com/redis/go-redis/v9"
+)
+
+// InvalidatePatternKeys deletes all keys matching the given pattern using SCAN.
+func InvalidatePatternKeys(ctx context.Context, client *redis.Client, pattern string) {
+	if client == nil {
+		return
+	}
+	var cursor uint64
+	for {
+		keys, nextCursor, err := client.Scan(ctx, cursor, pattern, 100).Result()
+		if err != nil {
+			break
+		}
+		if len(keys) > 0 {
+			client.Del(ctx, keys...)
+		}
+		cursor = nextCursor
+		if cursor == 0 {
+			break
+		}
+	}
+}
 
 const UserProfileKeyPrefix = "user:profile:"
 
@@ -52,6 +78,11 @@ func CommentKey(commentID string) string {
 
 func CommentLikesKey(commentID string) string {
 	return fmt.Sprintf("comment:{%s}:likes:set", commentID)
+}
+
+// alert settings
+func AlertSettingsKey(userID string) string {
+	return fmt.Sprintf("alert_settings:%s", userID)
 }
 
 // livestreams

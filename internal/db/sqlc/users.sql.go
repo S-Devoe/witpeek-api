@@ -16,12 +16,11 @@ const countNearbyUsersForNotification = `-- name: CountNearbyUsersForNotificatio
 SELECT COUNT(DISTINCT u.id) as count
 FROM users u
 WHERE u.id != $1
-  AND u.deleted_at IS NULL
   AND u.location IS NOT NULL
   AND ST_DWithin(
       u.location,
       ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography,
-      10000  -- 10km radius
+      $4::float8
   )
 `
 
@@ -29,10 +28,16 @@ type CountNearbyUsersForNotificationParams struct {
 	ID            string      `json:"id"`
 	StMakepoint   interface{} `json:"stMakepoint"`
 	StMakepoint_2 interface{} `json:"stMakepoint2"`
+	Column4       float64     `json:"column4"`
 }
 
 func (q *Queries) CountNearbyUsersForNotification(ctx context.Context, arg CountNearbyUsersForNotificationParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countNearbyUsersForNotification, arg.ID, arg.StMakepoint, arg.StMakepoint_2)
+	row := q.db.QueryRow(ctx, countNearbyUsersForNotification,
+		arg.ID,
+		arg.StMakepoint,
+		arg.StMakepoint_2,
+		arg.Column4,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -41,7 +46,7 @@ func (q *Queries) CountNearbyUsersForNotification(ctx context.Context, arg Count
 const createUserPartial = `-- name: CreateUserPartial :one
 INSERT INTO users (id, phone_number, country_dial_code, country, email)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, created_at, updated_at, location, location_enabled
+RETURNING id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled
 `
 
 type CreateUserPartialParams struct {
@@ -76,12 +81,25 @@ func (q *Queries) CreateUserPartial(ctx context.Context, arg CreateUserPartialPa
 		&i.FullPhoneNumber,
 		&i.Email,
 		&i.ProfileType,
+		&i.ResponseCount,
+		&i.TrustedContactCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Location,
 		&i.LocationEnabled,
 	)
 	return i, err
+}
+
+const decrementUserTrustedContactCount = `-- name: DecrementUserTrustedContactCount :exec
+UPDATE users
+SET trusted_contact_count = GREATEST(trusted_contact_count - 1, 0)
+WHERE id = $1
+`
+
+func (q *Queries) DecrementUserTrustedContactCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, decrementUserTrustedContactCount, id)
+	return err
 }
 
 const getAnotherUserProfile = `-- name: GetAnotherUserProfile :one
@@ -93,6 +111,8 @@ SELECT
     u.username,
     u.profile_type,
     u.image_url,
+    u.response_count,
+    u.trusted_contact_count,
     u.created_at,
     u.updated_at,
     EXISTS (
@@ -100,7 +120,13 @@ SELECT
         FROM follows f
         WHERE f.follower_id = $1
           AND f.followed_id = u.id
-    ) AS is_following
+    ) AS is_following,
+    EXISTS (
+        SELECT 1
+        FROM trusted_contacts tc
+        WHERE tc.user_id = $1
+          AND tc.contact_id = u.id
+    ) AS is_trusted_contact
 FROM users u
 WHERE u.id = $2
 `
@@ -111,16 +137,19 @@ type GetAnotherUserProfileParams struct {
 }
 
 type GetAnotherUserProfileRow struct {
-	ID          string          `json:"id"`
-	Name        pgtype.Text     `json:"name"`
-	FirstName   pgtype.Text     `json:"firstName"`
-	LastName    pgtype.Text     `json:"lastName"`
-	Username    pgtype.Text     `json:"username"`
-	ProfileType UserProfileType `json:"profileType"`
-	ImageUrl    pgtype.Text     `json:"imageUrl"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	UpdatedAt   time.Time       `json:"updatedAt"`
-	IsFollowing bool            `json:"isFollowing"`
+	ID                  string          `json:"id"`
+	Name                pgtype.Text     `json:"name"`
+	FirstName           pgtype.Text     `json:"firstName"`
+	LastName            pgtype.Text     `json:"lastName"`
+	Username            pgtype.Text     `json:"username"`
+	ProfileType         UserProfileType `json:"profileType"`
+	ImageUrl            pgtype.Text     `json:"imageUrl"`
+	ResponseCount       int32           `json:"responseCount"`
+	TrustedContactCount int32           `json:"trustedContactCount"`
+	CreatedAt           time.Time       `json:"createdAt"`
+	UpdatedAt           time.Time       `json:"updatedAt"`
+	IsFollowing         bool            `json:"isFollowing"`
+	IsTrustedContact    bool            `json:"isTrustedContact"`
 }
 
 func (q *Queries) GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error) {
@@ -134,15 +163,18 @@ func (q *Queries) GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserP
 		&i.Username,
 		&i.ProfileType,
 		&i.ImageUrl,
+		&i.ResponseCount,
+		&i.TrustedContactCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IsFollowing,
+		&i.IsTrustedContact,
 	)
 	return i, err
 }
 
 const getLoggedInUserWithMedicalInfo = `-- name: GetLoggedInUserWithMedicalInfo :one
-SELECT  
+SELECT
   u.id,
   u.first_name,
   u.last_name,
@@ -160,6 +192,8 @@ SELECT
   COALESCE(ST_Y(u.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(u.location::geometry), 0)::float8 AS longitude,
   u.is_suspended,
+  u.response_count,
+  u.trusted_contact_count,
   u.created_at,
   u.updated_at,
   m.id AS medical_info_id,
@@ -181,37 +215,39 @@ LIMIT 1
 `
 
 type GetLoggedInUserWithMedicalInfoRow struct {
-	ID                string             `json:"id"`
-	FirstName         pgtype.Text        `json:"firstName"`
-	LastName          pgtype.Text        `json:"lastName"`
-	Name              pgtype.Text        `json:"name"`
-	Username          pgtype.Text        `json:"username"`
-	ProfileType       UserProfileType    `json:"profileType"`
-	PhoneNumber       string             `json:"phoneNumber"`
-	CountryDialCode   string             `json:"countryDialCode"`
-	Country           string             `json:"country"`
-	FullPhoneNumber   string             `json:"fullPhoneNumber"`
-	ImageUrl          pgtype.Text        `json:"imageUrl"`
-	Email             pgtype.Text        `json:"email"`
-	IsAccountVerified bool               `json:"isAccountVerified"`
-	LocationEnabled   bool               `json:"locationEnabled"`
-	Latitude          float64            `json:"latitude"`
-	Longitude         float64            `json:"longitude"`
-	IsSuspended       bool               `json:"isSuspended"`
-	CreatedAt         time.Time          `json:"createdAt"`
-	UpdatedAt         time.Time          `json:"updatedAt"`
-	MedicalInfoID     pgtype.Text        `json:"medicalInfoId"`
-	BloodType         pgtype.Text        `json:"bloodType"`
-	Allergies         []string           `json:"allergies"`
-	Medications       []string           `json:"medications"`
-	MedicalConditions []string           `json:"medicalConditions"`
-	EmergencyNotes    pgtype.Text        `json:"emergencyNotes"`
-	OrganDonor        pgtype.Bool        `json:"organDonor"`
-	ClinicName        pgtype.Text        `json:"clinicName"`
-	ClinicPhone       pgtype.Text        `json:"clinicPhone"`
-	ShareInfo         pgtype.Bool        `json:"shareInfo"`
-	MedicalCreatedAt  pgtype.Timestamptz `json:"medicalCreatedAt"`
-	MedicalUpdatedAt  pgtype.Timestamptz `json:"medicalUpdatedAt"`
+	ID                  string             `json:"id"`
+	FirstName           pgtype.Text        `json:"firstName"`
+	LastName            pgtype.Text        `json:"lastName"`
+	Name                pgtype.Text        `json:"name"`
+	Username            pgtype.Text        `json:"username"`
+	ProfileType         UserProfileType    `json:"profileType"`
+	PhoneNumber         string             `json:"phoneNumber"`
+	CountryDialCode     string             `json:"countryDialCode"`
+	Country             string             `json:"country"`
+	FullPhoneNumber     string             `json:"fullPhoneNumber"`
+	ImageUrl            pgtype.Text        `json:"imageUrl"`
+	Email               pgtype.Text        `json:"email"`
+	IsAccountVerified   bool               `json:"isAccountVerified"`
+	LocationEnabled     bool               `json:"locationEnabled"`
+	Latitude            float64            `json:"latitude"`
+	Longitude           float64            `json:"longitude"`
+	IsSuspended         bool               `json:"isSuspended"`
+	ResponseCount       int32              `json:"responseCount"`
+	TrustedContactCount int32              `json:"trustedContactCount"`
+	CreatedAt           time.Time          `json:"createdAt"`
+	UpdatedAt           time.Time          `json:"updatedAt"`
+	MedicalInfoID       pgtype.Text        `json:"medicalInfoId"`
+	BloodType           pgtype.Text        `json:"bloodType"`
+	Allergies           []string           `json:"allergies"`
+	Medications         []string           `json:"medications"`
+	MedicalConditions   []string           `json:"medicalConditions"`
+	EmergencyNotes      pgtype.Text        `json:"emergencyNotes"`
+	OrganDonor          pgtype.Bool        `json:"organDonor"`
+	ClinicName          pgtype.Text        `json:"clinicName"`
+	ClinicPhone         pgtype.Text        `json:"clinicPhone"`
+	ShareInfo           pgtype.Bool        `json:"shareInfo"`
+	MedicalCreatedAt    pgtype.Timestamptz `json:"medicalCreatedAt"`
+	MedicalUpdatedAt    pgtype.Timestamptz `json:"medicalUpdatedAt"`
 }
 
 func (q *Queries) GetLoggedInUserWithMedicalInfo(ctx context.Context, id string) (GetLoggedInUserWithMedicalInfoRow, error) {
@@ -235,6 +271,8 @@ func (q *Queries) GetLoggedInUserWithMedicalInfo(ctx context.Context, id string)
 		&i.Latitude,
 		&i.Longitude,
 		&i.IsSuspended,
+		&i.ResponseCount,
+		&i.TrustedContactCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.MedicalInfoID,
@@ -261,12 +299,12 @@ WHERE u.id != $2
   AND ST_DWithin(
       u.location,
       ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography,
-      10000  -- 10km radius
+      $5::float8
   )
   AND (
-      $5::text IS NULL 
-      OR $5::text = ''
-      OR u.id < $5::text 
+      $6::text IS NULL
+      OR $6::text = ''
+      OR u.id < $6::text
   )
 ORDER BY u.id DESC
 LIMIT $1
@@ -277,6 +315,7 @@ type GetNearbyUserIDsNotificationParams struct {
 	HostID    string      `json:"hostId"`
 	Longitude interface{} `json:"longitude"`
 	Latitude  interface{} `json:"latitude"`
+	Radius    float64     `json:"radius"`
 	Cursor    string      `json:"cursor"`
 }
 
@@ -286,6 +325,7 @@ func (q *Queries) GetNearbyUserIDsNotification(ctx context.Context, arg GetNearb
 		arg.HostID,
 		arg.Longitude,
 		arg.Latitude,
+		arg.Radius,
 		arg.Cursor,
 	)
 	if err != nil {
@@ -422,7 +462,7 @@ func (q *Queries) GetNearbyUsersCount(ctx context.Context, arg GetNearbyUsersCou
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT  
+SELECT
   id,
   first_name,
   last_name,
@@ -440,6 +480,8 @@ SELECT
   COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
   is_suspended,
+  response_count,
+  trusted_contact_count,
   created_at,
   updated_at FROM users
 WHERE email = $1
@@ -447,25 +489,27 @@ LIMIT 1
 `
 
 type GetUserByEmailRow struct {
-	ID                string          `json:"id"`
-	FirstName         pgtype.Text     `json:"firstName"`
-	LastName          pgtype.Text     `json:"lastName"`
-	Name              pgtype.Text     `json:"name"`
-	Username          pgtype.Text     `json:"username"`
-	ProfileType       UserProfileType `json:"profileType"`
-	PhoneNumber       string          `json:"phoneNumber"`
-	CountryDialCode   string          `json:"countryDialCode"`
-	Country           string          `json:"country"`
-	FullPhoneNumber   string          `json:"fullPhoneNumber"`
-	ImageUrl          pgtype.Text     `json:"imageUrl"`
-	Email             pgtype.Text     `json:"email"`
-	IsAccountVerified bool            `json:"isAccountVerified"`
-	LocationEnabled   bool            `json:"locationEnabled"`
-	Latitude          float64         `json:"latitude"`
-	Longitude         float64         `json:"longitude"`
-	IsSuspended       bool            `json:"isSuspended"`
-	CreatedAt         time.Time       `json:"createdAt"`
-	UpdatedAt         time.Time       `json:"updatedAt"`
+	ID                  string          `json:"id"`
+	FirstName           pgtype.Text     `json:"firstName"`
+	LastName            pgtype.Text     `json:"lastName"`
+	Name                pgtype.Text     `json:"name"`
+	Username            pgtype.Text     `json:"username"`
+	ProfileType         UserProfileType `json:"profileType"`
+	PhoneNumber         string          `json:"phoneNumber"`
+	CountryDialCode     string          `json:"countryDialCode"`
+	Country             string          `json:"country"`
+	FullPhoneNumber     string          `json:"fullPhoneNumber"`
+	ImageUrl            pgtype.Text     `json:"imageUrl"`
+	Email               pgtype.Text     `json:"email"`
+	IsAccountVerified   bool            `json:"isAccountVerified"`
+	LocationEnabled     bool            `json:"locationEnabled"`
+	Latitude            float64         `json:"latitude"`
+	Longitude           float64         `json:"longitude"`
+	IsSuspended         bool            `json:"isSuspended"`
+	ResponseCount       int32           `json:"responseCount"`
+	TrustedContactCount int32           `json:"trustedContactCount"`
+	CreatedAt           time.Time       `json:"createdAt"`
+	UpdatedAt           time.Time       `json:"updatedAt"`
 }
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUserByEmailRow, error) {
@@ -489,6 +533,8 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUse
 		&i.Latitude,
 		&i.Longitude,
 		&i.IsSuspended,
+		&i.ResponseCount,
+		&i.TrustedContactCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -496,7 +542,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUse
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, created_at, updated_at, location, location_enabled FROM users
+SELECT id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled FROM users
 WHERE id = $1
 LIMIT 1
 `
@@ -519,6 +565,8 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.FullPhoneNumber,
 		&i.Email,
 		&i.ProfileType,
+		&i.ResponseCount,
+		&i.TrustedContactCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Location,
@@ -528,7 +576,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 }
 
 const getUserByIdOrEmailorFullPhoneNumber = `-- name: GetUserByIdOrEmailorFullPhoneNumber :one
-SELECT  
+SELECT
   id,
   first_name,
   last_name,
@@ -546,6 +594,8 @@ SELECT
   COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
   is_suspended,
+  response_count,
+  trusted_contact_count,
   created_at,
   updated_at FROM users
 WHERE id = $1 OR email = $2 OR full_phone_number = $3
@@ -559,25 +609,27 @@ type GetUserByIdOrEmailorFullPhoneNumberParams struct {
 }
 
 type GetUserByIdOrEmailorFullPhoneNumberRow struct {
-	ID                string          `json:"id"`
-	FirstName         pgtype.Text     `json:"firstName"`
-	LastName          pgtype.Text     `json:"lastName"`
-	Name              pgtype.Text     `json:"name"`
-	Username          pgtype.Text     `json:"username"`
-	ProfileType       UserProfileType `json:"profileType"`
-	PhoneNumber       string          `json:"phoneNumber"`
-	CountryDialCode   string          `json:"countryDialCode"`
-	Country           string          `json:"country"`
-	FullPhoneNumber   string          `json:"fullPhoneNumber"`
-	ImageUrl          pgtype.Text     `json:"imageUrl"`
-	Email             pgtype.Text     `json:"email"`
-	IsAccountVerified bool            `json:"isAccountVerified"`
-	LocationEnabled   bool            `json:"locationEnabled"`
-	Latitude          float64         `json:"latitude"`
-	Longitude         float64         `json:"longitude"`
-	IsSuspended       bool            `json:"isSuspended"`
-	CreatedAt         time.Time       `json:"createdAt"`
-	UpdatedAt         time.Time       `json:"updatedAt"`
+	ID                  string          `json:"id"`
+	FirstName           pgtype.Text     `json:"firstName"`
+	LastName            pgtype.Text     `json:"lastName"`
+	Name                pgtype.Text     `json:"name"`
+	Username            pgtype.Text     `json:"username"`
+	ProfileType         UserProfileType `json:"profileType"`
+	PhoneNumber         string          `json:"phoneNumber"`
+	CountryDialCode     string          `json:"countryDialCode"`
+	Country             string          `json:"country"`
+	FullPhoneNumber     string          `json:"fullPhoneNumber"`
+	ImageUrl            pgtype.Text     `json:"imageUrl"`
+	Email               pgtype.Text     `json:"email"`
+	IsAccountVerified   bool            `json:"isAccountVerified"`
+	LocationEnabled     bool            `json:"locationEnabled"`
+	Latitude            float64         `json:"latitude"`
+	Longitude           float64         `json:"longitude"`
+	IsSuspended         bool            `json:"isSuspended"`
+	ResponseCount       int32           `json:"responseCount"`
+	TrustedContactCount int32           `json:"trustedContactCount"`
+	CreatedAt           time.Time       `json:"createdAt"`
+	UpdatedAt           time.Time       `json:"updatedAt"`
 }
 
 func (q *Queries) GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg GetUserByIdOrEmailorFullPhoneNumberParams) (GetUserByIdOrEmailorFullPhoneNumberRow, error) {
@@ -601,10 +653,34 @@ func (q *Queries) GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg G
 		&i.Latitude,
 		&i.Longitude,
 		&i.IsSuspended,
+		&i.ResponseCount,
+		&i.TrustedContactCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const incrementUserResponseCount = `-- name: IncrementUserResponseCount :exec
+UPDATE users
+SET response_count = response_count + 1
+WHERE id = $1
+`
+
+func (q *Queries) IncrementUserResponseCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, incrementUserResponseCount, id)
+	return err
+}
+
+const incrementUserTrustedContactCount = `-- name: IncrementUserTrustedContactCount :exec
+UPDATE users
+SET trusted_contact_count = trusted_contact_count + 1
+WHERE id = $1
+`
+
+func (q *Queries) IncrementUserTrustedContactCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, incrementUserTrustedContactCount, id)
+	return err
 }
 
 const toggleUserLocationEnabled = `-- name: ToggleUserLocationEnabled :exec
@@ -639,7 +715,7 @@ const updateUserProfile = `-- name: UpdateUserProfile :one
 UPDATE users
 SET first_name = COALESCE($2, first_name), last_name = COALESCE($3,last_name), image_url = COALESCE($4, image_url), email = COALESCE($5, email), username = COALESCE($6, username), profile_type = COALESCE($7::user_profile_type, profile_type), updated_at = now()
 WHERE id = $1
-RETURNING 
+RETURNING
   id,
   first_name,
   last_name,
@@ -657,6 +733,8 @@ RETURNING
   COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
   is_suspended,
+  response_count,
+  trusted_contact_count,
   created_at,
   updated_at
 `
@@ -672,25 +750,27 @@ type UpdateUserProfileParams struct {
 }
 
 type UpdateUserProfileRow struct {
-	ID                string          `json:"id"`
-	FirstName         pgtype.Text     `json:"firstName"`
-	LastName          pgtype.Text     `json:"lastName"`
-	Name              pgtype.Text     `json:"name"`
-	Username          pgtype.Text     `json:"username"`
-	ProfileType       UserProfileType `json:"profileType"`
-	PhoneNumber       string          `json:"phoneNumber"`
-	CountryDialCode   string          `json:"countryDialCode"`
-	Country           string          `json:"country"`
-	FullPhoneNumber   string          `json:"fullPhoneNumber"`
-	ImageUrl          pgtype.Text     `json:"imageUrl"`
-	Email             pgtype.Text     `json:"email"`
-	IsAccountVerified bool            `json:"isAccountVerified"`
-	LocationEnabled   bool            `json:"locationEnabled"`
-	Latitude          float64         `json:"latitude"`
-	Longitude         float64         `json:"longitude"`
-	IsSuspended       bool            `json:"isSuspended"`
-	CreatedAt         time.Time       `json:"createdAt"`
-	UpdatedAt         time.Time       `json:"updatedAt"`
+	ID                  string          `json:"id"`
+	FirstName           pgtype.Text     `json:"firstName"`
+	LastName            pgtype.Text     `json:"lastName"`
+	Name                pgtype.Text     `json:"name"`
+	Username            pgtype.Text     `json:"username"`
+	ProfileType         UserProfileType `json:"profileType"`
+	PhoneNumber         string          `json:"phoneNumber"`
+	CountryDialCode     string          `json:"countryDialCode"`
+	Country             string          `json:"country"`
+	FullPhoneNumber     string          `json:"fullPhoneNumber"`
+	ImageUrl            pgtype.Text     `json:"imageUrl"`
+	Email               pgtype.Text     `json:"email"`
+	IsAccountVerified   bool            `json:"isAccountVerified"`
+	LocationEnabled     bool            `json:"locationEnabled"`
+	Latitude            float64         `json:"latitude"`
+	Longitude           float64         `json:"longitude"`
+	IsSuspended         bool            `json:"isSuspended"`
+	ResponseCount       int32           `json:"responseCount"`
+	TrustedContactCount int32           `json:"trustedContactCount"`
+	CreatedAt           time.Time       `json:"createdAt"`
+	UpdatedAt           time.Time       `json:"updatedAt"`
 }
 
 func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error) {
@@ -722,6 +802,8 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.Latitude,
 		&i.Longitude,
 		&i.IsSuspended,
+		&i.ResponseCount,
+		&i.TrustedContactCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

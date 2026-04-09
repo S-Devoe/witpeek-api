@@ -22,7 +22,7 @@ type postCountsResponseEnvelope struct {
 	Success    bool            `json:"success"`
 }
 
-// postCountsListEnvelope wraps the GetAllPosts response shape.
+// postCountsListEnvelope wraps the GetLocalPosts response shape.
 type postCountsListEnvelope struct {
 	Results    []posts.PostResponse `json:"results"`
 	HasMore    bool                 `json:"hasMore"`
@@ -58,10 +58,12 @@ func cleanupRedisKeys(ts *TestSuite, keys []string) {
 	}
 }
 
+const localPostsQueryParams = "?postType=local&latitude=40.7128&longitude=-74.0060&countryCode=US"
+
 // ---------- Tests ----------
 
 // TestPostCountsConsistency verifies that like, comment and view counts are
-// always accurate and consistent between GetAllPosts, GetPostByID and
+// always accurate and consistent between GetLocalPosts, GetPostByID and
 // GetPostsByAuthorID — even when multiple users like/comment/view and the
 // single-post cache is active.
 func TestPostCountsConsistency(t *testing.T) {
@@ -94,36 +96,34 @@ func TestPostCountsConsistency(t *testing.T) {
 	dbComments := int32(12) // authoritative for comments
 	dbViews := int32(245)   // authoritative for views
 
-	// ---- Build mock row used by GetAllPosts ----
-	allPostsRow := db.GetAllPostsRow{
-		ID:             postID,
-		AuthorID:       author.ID,
-		Content:        pgtype.Text{String: "Hello world", Valid: true},
-		PostType:       db.PostLocationTypeLocal,
-		LocationCode:   "US-NY",
-		LikesCount:     dbLikes,
-		CommentsCount:  dbComments,
-		ViewsCount:     dbViews,
-		CreatedAt:      time.Now(),
-		AuthorName:     pgtype.Text{String: "Author Name", Valid: true},
+	// ---- Build mock row used by GetLocalPosts ----
+	localPostsRow := db.GetLocalPostsRow{
+		ID:            postID,
+		AuthorID:      author.ID,
+		Content:       pgtype.Text{String: "Hello world", Valid: true},
+		LocationCode:  "US-NY",
+		LikesCount:    dbLikes,
+		CommentsCount: dbComments,
+		ViewsCount:    dbViews,
+		CreatedAt:     time.Now(),
+		AuthorName:    pgtype.Text{String: "Author Name", Valid: true},
 		AuthorUsername: pgtype.Text{String: "authoruser", Valid: true},
-		IsLiked:        true,
+		IsLiked:       true,
 	}
 
 	// ---- Build mock row used by GetPostByID ----
 	postByIDRow := db.GetPostByIDRow{
-		ID:             postID,
-		AuthorID:       author.ID,
-		Content:        pgtype.Text{String: "Hello world", Valid: true},
-		PostType:       db.PostLocationTypeLocal,
-		LocationCode:   "US-NY",
-		LikesCount:     dbLikes,
-		CommentsCount:  dbComments,
-		ViewsCount:     dbViews,
-		CreatedAt:      time.Now(),
-		AuthorName:     pgtype.Text{String: "Author Name", Valid: true},
+		ID:            postID,
+		AuthorID:      author.ID,
+		Content:       pgtype.Text{String: "Hello world", Valid: true},
+		LocationCode:  "US-NY",
+		LikesCount:    dbLikes,
+		CommentsCount: dbComments,
+		ViewsCount:    dbViews,
+		CreatedAt:     time.Now(),
+		AuthorName:    pgtype.Text{String: "Author Name", Valid: true},
 		AuthorUsername: pgtype.Text{String: "authoruser", Valid: true},
-		IsLiked:        true,
+		IsLiked:       true,
 	}
 
 	// ---- Expected final counts (after Redis overlay) ----
@@ -132,17 +132,17 @@ func TestPostCountsConsistency(t *testing.T) {
 	expectedViews := dbViews                 // 245 (from DB)
 
 	// =====================================================================
-	// Sub-test 1: GetAllPosts — likes must reflect Redis SET, not stale DB
+	// Sub-test 1: GetLocalPosts — likes must reflect Redis SET, not stale DB
 	// =====================================================================
-	t.Run("GetAllPosts returns accurate counts", func(t *testing.T) {
+	t.Run("GetLocalPosts returns accurate counts", func(t *testing.T) {
 		ts.MockStore.EXPECT().
-			GetAllPosts(gomock.Any(), gomock.Any()).
-			Return([]db.GetAllPostsRow{allPostsRow}, nil)
+			GetLocalPosts(gomock.Any(), gomock.Any()).
+			Return([]db.GetLocalPostsRow{localPostsRow}, nil)
 
 		handler := posts.NewHandler(ts.GetDeps())
 		ts.App.Get("/t1/posts", ts.AuthMiddlewareForTest(), handler.GetAllPostsHandler)
 
-		resp := ts.MakeAuthenticatedRequest("GET", "/t1/posts?locationCode=US-NY", nil, viewerToken)
+		resp := ts.MakeAuthenticatedRequest("GET", "/t1/posts"+localPostsQueryParams, nil, viewerToken)
 		require.Equal(t, http.StatusOK, resp.Code)
 
 		var envelope postCountsResponseEnvelope
@@ -154,13 +154,13 @@ func TestPostCountsConsistency(t *testing.T) {
 		require.Len(t, listData.Results, 1)
 
 		p := listData.Results[0]
-		require.Equal(t, expectedLikes, p.LikesCount, "GetAllPosts: likes should come from Redis SET (SCARD)")
-		require.Equal(t, expectedComments, p.CommentsCount, "GetAllPosts: comments should come from DB")
-		require.Equal(t, expectedViews, p.ViewsCount, "GetAllPosts: views should come from DB")
+		require.Equal(t, expectedLikes, p.LikesCount, "GetLocalPosts: likes should come from Redis SET (SCARD)")
+		require.Equal(t, expectedComments, p.CommentsCount, "GetLocalPosts: comments should come from DB")
+		require.Equal(t, expectedViews, p.ViewsCount, "GetLocalPosts: views should come from DB")
 	})
 
 	// =====================================================================
-	// Sub-test 2: GetPostByID (cache miss) — same counts as GetAllPosts
+	// Sub-test 2: GetPostByID (cache miss) — same counts as GetLocalPosts
 	// =====================================================================
 	t.Run("GetPostByID cache miss returns accurate counts", func(t *testing.T) {
 		// Flush the single-post cache so we force a DB fetch.
@@ -244,10 +244,10 @@ func TestPostCountsConsistency(t *testing.T) {
 	})
 
 	// =====================================================================
-	// Sub-test 4: GetAllPosts vs GetPostByID return the SAME counts when
+	// Sub-test 4: GetLocalPosts vs GetPostByID return the SAME counts when
 	//             the underlying data is the same.
 	// =====================================================================
-	t.Run("GetAllPosts and GetPostByID return consistent counts", func(t *testing.T) {
+	t.Run("GetLocalPosts and GetPostByID return consistent counts", func(t *testing.T) {
 		// Clean up single-post cache for a fresh start.
 		cleanupRedisKeys(ts, []string{
 			fmt.Sprintf("posts:single:%s:viewer:%s", postID, viewer.ID),
@@ -258,12 +258,11 @@ func TestPostCountsConsistency(t *testing.T) {
 		consistentComments := int32(25)
 		consistentViews := int32(500)
 
-		// GetAllPosts stub
-		consistentAllPostsRow := db.GetAllPostsRow{
+		// GetLocalPosts stub
+		consistentLocalPostsRow := db.GetLocalPostsRow{
 			ID:            postID,
 			AuthorID:      author.ID,
 			Content:       pgtype.Text{String: "Hello world", Valid: true},
-			PostType:      db.PostLocationTypeLocal,
 			LocationCode:  "US-NY",
 			LikesCount:    consistentLikesDB,
 			CommentsCount: consistentComments,
@@ -273,15 +272,14 @@ func TestPostCountsConsistency(t *testing.T) {
 			IsLiked:       true,
 		}
 		ts.MockStore.EXPECT().
-			GetAllPosts(gomock.Any(), gomock.Any()).
-			Return([]db.GetAllPostsRow{consistentAllPostsRow}, nil)
+			GetLocalPosts(gomock.Any(), gomock.Any()).
+			Return([]db.GetLocalPostsRow{consistentLocalPostsRow}, nil)
 
 		// GetPostByID stubs (cache miss path).
 		consistentPostByIDRow := db.GetPostByIDRow{
 			ID:            postID,
 			AuthorID:      author.ID,
 			Content:       pgtype.Text{String: "Hello world", Valid: true},
-			PostType:      db.PostLocationTypeLocal,
 			LocationCode:  "US-NY",
 			LikesCount:    consistentLikesDB,
 			CommentsCount: consistentComments,
@@ -301,8 +299,8 @@ func TestPostCountsConsistency(t *testing.T) {
 		ts.App.Get("/t4a/posts", ts.AuthMiddlewareForTest(), handler.GetAllPostsHandler)
 		ts.App.Get("/t4b/posts/:postId", ts.AuthMiddlewareForTest(), handler.GetPostByIdHandler)
 
-		// Call GetAllPosts
-		allResp := ts.MakeAuthenticatedRequest("GET", "/t4a/posts?locationCode=US-NY", nil, viewerToken)
+		// Call GetLocalPosts
+		allResp := ts.MakeAuthenticatedRequest("GET", "/t4a/posts"+localPostsQueryParams, nil, viewerToken)
 		require.Equal(t, http.StatusOK, allResp.Code)
 
 		var allEnvelope postCountsResponseEnvelope
@@ -324,11 +322,11 @@ func TestPostCountsConsistency(t *testing.T) {
 
 		// The critical assertion: both endpoints return the same counts.
 		require.Equal(t, allPost.LikesCount, singlePost.LikesCount,
-			"Likes count mismatch: GetAllPosts=%d, GetPostByID=%d", allPost.LikesCount, singlePost.LikesCount)
+			"Likes count mismatch: GetLocalPosts=%d, GetPostByID=%d", allPost.LikesCount, singlePost.LikesCount)
 		require.Equal(t, allPost.CommentsCount, singlePost.CommentsCount,
-			"Comments count mismatch: GetAllPosts=%d, GetPostByID=%d", allPost.CommentsCount, singlePost.CommentsCount)
+			"Comments count mismatch: GetLocalPosts=%d, GetPostByID=%d", allPost.CommentsCount, singlePost.CommentsCount)
 		require.Equal(t, allPost.ViewsCount, singlePost.ViewsCount,
-			"Views count mismatch: GetAllPosts=%d, GetPostByID=%d", allPost.ViewsCount, singlePost.ViewsCount)
+			"Views count mismatch: GetLocalPosts=%d, GetPostByID=%d", allPost.ViewsCount, singlePost.ViewsCount)
 	})
 
 	// =====================================================================
@@ -349,11 +347,10 @@ func TestPostCountsConsistency(t *testing.T) {
 		defer cleanupRedisKeys(ts, []string{redisx.PostLikeKey(zeroPostID)})
 
 		staleLikes := int32(3)
-		zeroAllPostsRow := db.GetAllPostsRow{
+		zeroLocalPostsRow := db.GetLocalPostsRow{
 			ID:            zeroPostID,
 			AuthorID:      author.ID,
 			Content:       pgtype.Text{String: "Zero likes post", Valid: true},
-			PostType:      db.PostLocationTypeLocal,
 			LocationCode:  "US-NY",
 			LikesCount:    staleLikes, // DB still shows 3 until worker syncs
 			CommentsCount: 0,
@@ -362,13 +359,13 @@ func TestPostCountsConsistency(t *testing.T) {
 			AuthorName:    pgtype.Text{String: "Author", Valid: true},
 		}
 		ts.MockStore.EXPECT().
-			GetAllPosts(gomock.Any(), gomock.Any()).
-			Return([]db.GetAllPostsRow{zeroAllPostsRow}, nil)
+			GetLocalPosts(gomock.Any(), gomock.Any()).
+			Return([]db.GetLocalPostsRow{zeroLocalPostsRow}, nil)
 
 		handler := posts.NewHandler(ts.GetDeps())
 		ts.App.Get("/t5/posts", ts.AuthMiddlewareForTest(), handler.GetAllPostsHandler)
 
-		resp := ts.MakeAuthenticatedRequest("GET", "/t5/posts?locationCode=US-NY", nil, viewerToken)
+		resp := ts.MakeAuthenticatedRequest("GET", "/t5/posts"+localPostsQueryParams, nil, viewerToken)
 		require.Equal(t, http.StatusOK, resp.Code)
 
 		var envelope postCountsResponseEnvelope
@@ -385,7 +382,7 @@ func TestPostCountsConsistency(t *testing.T) {
 	})
 
 	// =====================================================================
-	// Sub-test 6: Multiple posts in GetAllPosts — each gets correct count
+	// Sub-test 6: Multiple posts in GetLocalPosts — each gets correct count
 	// =====================================================================
 	t.Run("Multiple posts each get their own correct like count", func(t *testing.T) {
 		postID1 := RandomULID()
@@ -401,12 +398,11 @@ func TestPostCountsConsistency(t *testing.T) {
 			redisx.PostLikeKey(postID3),
 		})
 
-		rows := []db.GetAllPostsRow{
+		rows := []db.GetLocalPostsRow{
 			{
 				ID:            postID1,
 				AuthorID:      author.ID,
 				Content:       pgtype.Text{String: "Post 1", Valid: true},
-				PostType:      db.PostLocationTypeLocal,
 				LocationCode:  "US-NY",
 				LikesCount:    1, // stale
 				CommentsCount: 3,
@@ -418,7 +414,6 @@ func TestPostCountsConsistency(t *testing.T) {
 				ID:            postID2,
 				AuthorID:      author.ID,
 				Content:       pgtype.Text{String: "Post 2", Valid: true},
-				PostType:      db.PostLocationTypeLocal,
 				LocationCode:  "US-NY",
 				LikesCount:    99, // stale — no Redis key, so DB value preserved
 				CommentsCount: 7,
@@ -430,7 +425,6 @@ func TestPostCountsConsistency(t *testing.T) {
 				ID:            postID3,
 				AuthorID:      author.ID,
 				Content:       pgtype.Text{String: "Post 3", Valid: true},
-				PostType:      db.PostLocationTypeLocal,
 				LocationCode:  "US-NY",
 				LikesCount:    0, // stale
 				CommentsCount: 1,
@@ -441,13 +435,13 @@ func TestPostCountsConsistency(t *testing.T) {
 		}
 
 		ts.MockStore.EXPECT().
-			GetAllPosts(gomock.Any(), gomock.Any()).
+			GetLocalPosts(gomock.Any(), gomock.Any()).
 			Return(rows, nil)
 
 		handler := posts.NewHandler(ts.GetDeps())
 		ts.App.Get("/t6/posts", ts.AuthMiddlewareForTest(), handler.GetAllPostsHandler)
 
-		resp := ts.MakeAuthenticatedRequest("GET", "/t6/posts?locationCode=US-NY", nil, viewerToken)
+		resp := ts.MakeAuthenticatedRequest("GET", "/t6/posts"+localPostsQueryParams, nil, viewerToken)
 		require.Equal(t, http.StatusOK, resp.Code)
 
 		var envelope postCountsResponseEnvelope
@@ -496,7 +490,6 @@ func TestPostCountsConsistency(t *testing.T) {
 				ID:            likedPostID,
 				AuthorID:      author.ID,
 				Content:       pgtype.Text{String: "Like test", Valid: true},
-				PostType:      db.PostLocationTypeLocal,
 				LocationCode:  "US-NY",
 				LikesCount:    0,
 				CommentsCount: 0,

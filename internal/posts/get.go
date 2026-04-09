@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -24,13 +25,18 @@ type GetAllPostsResponse struct {
 }
 
 // @Summary Get paginated posts
-// @Description Retrieves posts with pagination support using cursor-based pagination
+// @Description Retrieves posts with pagination support using cursor-based pagination and geo-based filtering.
+// @Description postType=local returns posts within the user's local area.
+// @Description postType=national returns posts in the same country but outside the local area.
+// @Description postType=international returns posts from other countries.
 // @Tags posts
 // @Accept json
 // @Produce json
-// @Param locationCode query string true "Location Code, can be a state code for local posts, a country code for national posts, or "global" for international posts"
+// @Param postType query string true "Filter by post type (local, national, international)"
+// @Param latitude query float64 true "User's current latitude"
+// @Param longitude query float64 true "User's current longitude"
+// @Param countryCode query string true "User's current country code (e.g. NG, US)"
 // @Param cursor query string false "Cursor for pagination (ULID of last post)"
-// @Param postType query string false "Filter by post type (local, national, international)"
 // @Success 200 {object} GetAllPostsResponse "Posts retrieved successfully"
 // @Security BearerAuth
 // @Router /posts [get]
@@ -38,19 +44,19 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	loggedInUserId := accessTokenPayload.Sub
 
-	locationCode := c.Query("locationCode", "")
 	cursor := c.Query("cursor", "")
-	postTypeStr := c.Query("postType")
+	postType := strings.TrimSpace(c.Query("postType", "local"))
+	countryCode := strings.TrimSpace(c.Query("countryCode", ""))
 	limit := 10
 
-	var postTypePtr *db.PostLocationType
-	if strings.TrimSpace(postTypeStr) != "" {
-		pt := db.PostLocationType(postTypeStr)
-		postTypePtr = &pt
-	}
+	// Parse latitude and longitude from query params
+	latStr := c.Query("latitude", "0")
+	lngStr := c.Query("longitude", "0")
+	latitude, _ := strconv.ParseFloat(latStr, 64)
+	longitude, _ := strconv.ParseFloat(lngStr, 64)
 
 	v := validator.New()
-	validateGetPaginatedPostsParams(v, locationCode, &cursor, postTypePtr)
+	validateGetPaginatedPostsParams(v, postType, &cursor, latitude, longitude, countryCode)
 	if !v.Valid() {
 		return responses.ValidationFailed(c, v.Errors)
 	}
@@ -58,77 +64,142 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	var nullPostType db.NullPostLocationType
-	if postTypePtr != nil {
-		nullPostType = db.NullPostLocationType{
-			PostLocationType: *postTypePtr,
-			Valid:            true,
+	radius := LocalRadius(countryCode)
+
+	var postResponses []PostResponse = []PostResponse{}
+	var fetchErr error
+
+	switch postType {
+	case "local":
+		posts, err := h.Deps.Store.GetLocalPosts(goCtx, db.GetLocalPostsParams{
+			CurrentUserID: helpers.StringToPGText(loggedInUserId),
+			Longitude:     longitude,
+			Latitude:      latitude,
+			Radius:        radius,
+			Cursor:        cursor,
+			Limit:         int32(limit) + 1,
+		})
+		fetchErr = err
+		if err == nil {
+			for _, post := range posts {
+				mediaData, _ := UnmarshalMediaData(post.MediaData)
+				postResponses = append(postResponses, PostResponse{
+					ID:                post.ID,
+					AuthorID:          post.AuthorID,
+					Content:           helpers.PGTextToStringOrNil(post.Content),
+					MediaData:         mediaData,
+					LocationCode:      post.LocationCode,
+					Latitude:          post.Latitude,
+					Longitude:         post.Longitude,
+					LikesCount:        post.LikesCount,
+					CommentsCount:     post.CommentsCount,
+					ViewsCount:        post.ViewsCount,
+					IsPinned:          post.IsPinned,
+					IsEdited:          post.IsEdited,
+					EditedAt:          helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
+					CreatedAt:         post.CreatedAt,
+					DeletedAt:         helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
+					IsLiked:           post.IsLiked,
+					AuthorName:        helpers.PGTextToStringOrNil(post.AuthorName),
+					AuthorUsername:    helpers.PGTextToStringOrNil(post.AuthorUsername),
+					AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
+					AuthorProfileType: post.AuthorProfileType,
+				})
+			}
 		}
-	} else {
-		nullPostType = db.NullPostLocationType{
-			Valid: false,
+	case "national":
+		posts, err := h.Deps.Store.GetNationalPosts(goCtx, db.GetNationalPostsParams{
+			CurrentUserID: helpers.StringToPGText(loggedInUserId),
+			CountryCode:   countryCode,
+			Longitude:     longitude,
+			Latitude:      latitude,
+			Radius:        radius,
+			Cursor:        cursor,
+			Limit:         int32(limit) + 1,
+		})
+		fetchErr = err
+		if err == nil {
+			for _, post := range posts {
+				mediaData, _ := UnmarshalMediaData(post.MediaData)
+				postResponses = append(postResponses, PostResponse{
+					ID:                post.ID,
+					AuthorID:          post.AuthorID,
+					Content:           helpers.PGTextToStringOrNil(post.Content),
+					MediaData:         mediaData,
+					LocationCode:      post.LocationCode,
+					Latitude:          post.Latitude,
+					Longitude:         post.Longitude,
+					LikesCount:        post.LikesCount,
+					CommentsCount:     post.CommentsCount,
+					ViewsCount:        post.ViewsCount,
+					IsPinned:          post.IsPinned,
+					IsEdited:          post.IsEdited,
+					EditedAt:          helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
+					CreatedAt:         post.CreatedAt,
+					DeletedAt:         helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
+					IsLiked:           post.IsLiked,
+					AuthorName:        helpers.PGTextToStringOrNil(post.AuthorName),
+					AuthorUsername:    helpers.PGTextToStringOrNil(post.AuthorUsername),
+					AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
+					AuthorProfileType: post.AuthorProfileType,
+				})
+			}
+		}
+	case "international":
+		posts, err := h.Deps.Store.GetInternationalPosts(goCtx, db.GetInternationalPostsParams{
+			CurrentUserID: helpers.StringToPGText(loggedInUserId),
+			CountryCode:   countryCode,
+			Cursor:        cursor,
+			Limit:         int32(limit) + 1,
+		})
+		fetchErr = err
+		if err == nil {
+			for _, post := range posts {
+				mediaData, _ := UnmarshalMediaData(post.MediaData)
+				postResponses = append(postResponses, PostResponse{
+					ID:                post.ID,
+					AuthorID:          post.AuthorID,
+					Content:           helpers.PGTextToStringOrNil(post.Content),
+					MediaData:         mediaData,
+					LocationCode:      post.LocationCode,
+					Latitude:          post.Latitude,
+					Longitude:         post.Longitude,
+					LikesCount:        post.LikesCount,
+					CommentsCount:     post.CommentsCount,
+					ViewsCount:        post.ViewsCount,
+					IsPinned:          post.IsPinned,
+					IsEdited:          post.IsEdited,
+					EditedAt:          helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
+					CreatedAt:         post.CreatedAt,
+					DeletedAt:         helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
+					IsLiked:           post.IsLiked,
+					AuthorName:        helpers.PGTextToStringOrNil(post.AuthorName),
+					AuthorUsername:    helpers.PGTextToStringOrNil(post.AuthorUsername),
+					AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
+					AuthorProfileType: post.AuthorProfileType,
+				})
+			}
 		}
 	}
-	params := db.GetAllPostsParams{
-		CurrentUserID: helpers.StringToPGText(loggedInUserId),
-		LocationCode:  locationCode,
-		Cursor:        cursor,
-		PostType:      nullPostType,
-		Limit:         int32(limit) + 1, // Request one extra to check for more
-	}
 
-	posts, err := h.Deps.Store.GetAllPosts(goCtx, params)
-
-	if err != nil {
+	if fetchErr != nil {
 		h.Deps.Logger.PrintError(fmt.Errorf("Failed to get posts"),
 			map[string]string{
-				"userId": loggedInUserId,
-				"error":  err.Error(),
+				"userId":   loggedInUserId,
+				"postType": postType,
+				"error":    fetchErr.Error(),
 			},
 		)
 		return responses.ServerError(c, fmt.Errorf("Failed to fetch posts"))
 	}
 
-	var postResponses []PostResponse = []PostResponse{}
-
-	for _, post := range posts {
-		mediaData, err := UnmarshalMediaData(post.MediaData)
-		if err != nil {
-			mediaData = nil
-		}
-
-		postResponses = append(postResponses, PostResponse{
-			ID:                post.ID,
-			AuthorID:          post.AuthorID,
-			Content:           helpers.PGTextToStringOrNil(post.Content),
-			PostType:          post.PostType,
-			MediaData:         mediaData,
-			LocationCode:      post.LocationCode,
-			Latitude:          post.Latitude,
-			Longitude:         post.Longitude,
-			LikesCount:        post.LikesCount,
-			CommentsCount:     post.CommentsCount,
-			ViewsCount:        post.ViewsCount,
-			IsPinned:          post.IsPinned,
-			IsEdited:          post.IsEdited,
-			EditedAt:          helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
-			CreatedAt:         post.CreatedAt,
-			DeletedAt:         helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
-			IsLiked:           post.IsLiked,
-			AuthorName:        helpers.PGTextToStringOrNil(post.AuthorName),
-			AuthorUsername:    helpers.PGTextToStringOrNil(post.AuthorUsername),
-			AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
-			AuthorProfileType: post.AuthorProfileType,
-		})
-	}
-
 	hasMore := false
 	nextCursor := ""
-	if int32(len(posts)) > int32(limit) {
+	if int32(len(postResponses)) > int32(limit) {
 		hasMore = true
 		postResponses = postResponses[:limit]
 	}
-	if len(posts) > 0 && hasMore {
+	if len(postResponses) > 0 && hasMore {
 		nextCursor = postResponses[len(postResponses)-1].ID
 	}
 
@@ -226,7 +297,6 @@ func (h *PostHandler) GetPostByIdHandler(c *fiber.Ctx) error {
 		AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
 		AuthorProfileType: post.AuthorProfileType,
 		Content:           helpers.PGTextToStringOrNil(post.Content),
-		PostType:          post.PostType,
 		MediaData:         mediaData,
 		LocationCode:      post.LocationCode,
 		Latitude:          post.Latitude,
@@ -352,7 +422,6 @@ func (h *PostHandler) GetPostsByAuthorIdHandler(c *fiber.Ctx) error {
 			AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
 			AuthorProfileType: post.AuthorProfileType,
 			Content:           helpers.PGTextToStringOrNil(post.Content),
-			PostType:          post.PostType,
 			MediaData:         mediaData,
 			LocationCode:      post.LocationCode,
 			Latitude:          post.Latitude,

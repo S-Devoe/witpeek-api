@@ -44,10 +44,12 @@ func GetUserByFullPhoneNumberHelper(store db.Store, fullPhoneNumber string) (Use
 		LocationEnabled:   user.LocationEnabled,
 		Latitude:          user.Latitude,
 		Longitude:         user.Longitude,
-		FirstName:         helpers.PGTextToStringOrNil(user.FirstName),
-		LastName:          helpers.PGTextToStringOrNil(user.LastName),
-		Username:          helpers.PGTextToStringOrNil(user.Username),
-		ProfileType:       user.ProfileType,
+		FirstName:           helpers.PGTextToStringOrNil(user.FirstName),
+		LastName:            helpers.PGTextToStringOrNil(user.LastName),
+		Username:            helpers.PGTextToStringOrNil(user.Username),
+		ProfileType:         user.ProfileType,
+		ResponseCount:       user.ResponseCount,
+		TrustedContactCount: user.TrustedContactCount,
 	}, nil
 }
 
@@ -82,10 +84,12 @@ func GetUserByIdOrEmailHelper(store db.Store, id string, email *string) (UserRes
 		LocationEnabled:   user.LocationEnabled,
 		Latitude:          user.Latitude,
 		Longitude:         user.Longitude,
-		FirstName:         helpers.PGTextToStringOrNil(user.FirstName),
-		LastName:          helpers.PGTextToStringOrNil(user.LastName),
-		Username:          helpers.PGTextToStringOrNil(user.Username),
-		ProfileType:       user.ProfileType,
+		FirstName:           helpers.PGTextToStringOrNil(user.FirstName),
+		LastName:            helpers.PGTextToStringOrNil(user.LastName),
+		Username:            helpers.PGTextToStringOrNil(user.Username),
+		ProfileType:         user.ProfileType,
+		ResponseCount:       user.ResponseCount,
+		TrustedContactCount: user.TrustedContactCount,
 	}, nil
 }
 
@@ -118,10 +122,12 @@ func GetUserByEmailHelper(store db.Store, email string) (UserResponseWithLocatio
 		LocationEnabled:   user.LocationEnabled,
 		Latitude:          user.Latitude,
 		Longitude:         user.Longitude,
-		FirstName:         helpers.PGTextToStringOrNil(user.FirstName),
-		LastName:          helpers.PGTextToStringOrNil(user.LastName),
-		Username:          helpers.PGTextToStringOrNil(user.Username),
-		ProfileType:       user.ProfileType,
+		FirstName:           helpers.PGTextToStringOrNil(user.FirstName),
+		LastName:            helpers.PGTextToStringOrNil(user.LastName),
+		Username:            helpers.PGTextToStringOrNil(user.Username),
+		ProfileType:         user.ProfileType,
+		ResponseCount:       user.ResponseCount,
+		TrustedContactCount: user.TrustedContactCount,
 	}, nil
 }
 
@@ -174,10 +180,12 @@ func GetUserByIDCached(d *deps.Dependencies, userID string) (UserResponseWithLoc
 		LocationEnabled:   user.LocationEnabled,
 		Latitude:          user.Latitude,
 		Longitude:         user.Longitude,
-		FirstName:         helpers.PGTextToStringOrNil(user.FirstName),
-		LastName:          helpers.PGTextToStringOrNil(user.LastName),
-		Username:          helpers.PGTextToStringOrNil(user.Username),
-		ProfileType:       user.ProfileType,
+		FirstName:           helpers.PGTextToStringOrNil(user.FirstName),
+		LastName:            helpers.PGTextToStringOrNil(user.LastName),
+		Username:            helpers.PGTextToStringOrNil(user.Username),
+		ProfileType:         user.ProfileType,
+		ResponseCount:       user.ResponseCount,
+		TrustedContactCount: user.TrustedContactCount,
 	}
 
 	// Cache the result

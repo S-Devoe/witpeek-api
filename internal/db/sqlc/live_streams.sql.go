@@ -260,8 +260,11 @@ SELECT
     u.image_url AS host_image_url
 FROM live_streams ls
 JOIN users u ON ls.host_id = u.id
+LEFT JOIN alert_settings als ON als.user_id = ls.host_id
 WHERE ls.status = 'live'
   AND ls.deleted_at IS NULL
+  -- Exclude private alert users from the public live users list
+  AND (als.alert_type IS NULL OR als.alert_type != 'private')
   AND ($2::text IS NULL OR $2::text = '' OR ls.id < $2)
 ORDER BY ls.viewer_count DESC, ls.created_at DESC
 LIMIT $1
