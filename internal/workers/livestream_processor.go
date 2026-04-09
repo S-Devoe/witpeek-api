@@ -47,12 +47,25 @@ func (p *NotificationProcessor) processLivestreamNotification(ctx context.Contex
 		return fmt.Errorf("invalid longitude value: %w", err)
 	}
 
-	// Send notifications
-	return p.sendLiveStreamNotifications(ctx, streamID, hostID, hostName, title, latitude, longitude)
+	// Extract alert settings from job payload
+	alertType, _ := job.Payload["alert_type"].(string)
+	if alertType == "" {
+		alertType = "public"
+	}
+
+	alertRadius, _ := helpers.GetFloatValue(job.Payload, "alert_radius")
+	if alertRadius <= 0 {
+		alertRadius = LiveStreamRadius
+	}
+
+	// Send notifications based on alert type
+	return p.sendLiveStreamNotifications(ctx, streamID, hostID, hostName, title, latitude, longitude, alertType, alertRadius)
 }
 
-// sendLiveStreamNotifications sends notifications to followers and nearby users in efficient batches
-func (p *NotificationProcessor) sendLiveStreamNotifications(ctx context.Context, streamID, hostID, hostName, title string, latitude, longitude float64) error {
+// sendLiveStreamNotifications sends notifications based on the host's alert settings.
+// If alertType is "private", only trusted contacts are notified.
+// If alertType is "public", followers, trusted contacts, and nearby users within alertRadius are notified.
+func (p *NotificationProcessor) sendLiveStreamNotifications(ctx context.Context, streamID, hostID, hostName, title string, latitude, longitude float64, alertType string, alertRadius float64) error {
 	notificationTitle := fmt.Sprintf("%s started an alert!", hostName)
 	notificationBody := title
 	notificationData := map[string]string{
@@ -64,50 +77,91 @@ func (p *NotificationProcessor) sendLiveStreamNotifications(ctx context.Context,
 	// Track all user IDs to deduplicate
 	allUserIDs := make(map[string]bool)
 
-	// Step 1: Get ALL followers efficiently (followers are usually < 10k per user)
-	p.deps.Logger.PrintInfo("Fetching followers for live stream notification", map[string]string{
-		"stream_id": streamID,
-		"host_id":   hostID,
-	})
-
-	followerIDs, err := p.fetchAllFollowers(ctx, hostID)
-	if err != nil {
-		p.deps.Logger.PrintError(err, map[string]string{
-			"error":     err.Error(),
-			"action":    "fetch_all_followers",
+	if alertType == "private" {
+		// Private: only notify trusted contacts
+		p.deps.Logger.PrintInfo("Private alert — fetching trusted contacts only", map[string]string{
 			"stream_id": streamID,
+			"host_id":   hostID,
 		})
-	} else {
-		for _, followerID := range followerIDs {
-			allUserIDs[followerID] = true
+
+		trustedIDs, err := p.fetchAllTrustedContacts(ctx, hostID)
+		if err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"error":     err.Error(),
+				"action":    "fetch_trusted_contacts",
+				"stream_id": streamID,
+			})
+		} else {
+			for _, id := range trustedIDs {
+				allUserIDs[id] = true
+			}
+			p.deps.Logger.PrintInfo("Fetched trusted contacts", map[string]string{
+				"stream_id":     streamID,
+				"contact_count": fmt.Sprintf("%d", len(trustedIDs)),
+			})
 		}
-		p.deps.Logger.PrintInfo("Fetched followers", map[string]string{
-			"stream_id":      streamID,
-			"follower_count": fmt.Sprintf("%d", len(followerIDs)),
-		})
-	}
-
-	// Step 2: Stream nearby users efficiently (can be 100k+)
-	p.deps.Logger.PrintInfo("Streaming nearby users for live stream notification", map[string]string{
-		"stream_id": streamID,
-		"radius":    "10km",
-	})
-
-	nearbyCount, err := p.streamNearbyUsers(ctx, hostID, latitude, longitude, allUserIDs)
-	if err != nil {
-		p.deps.Logger.PrintError(err, map[string]string{
-			"error":     err.Error(),
-			"action":    "stream_nearby_users",
-			"stream_id": streamID,
-		})
 	} else {
-		p.deps.Logger.PrintInfo("Streamed nearby users", map[string]string{
-			"stream_id":    streamID,
-			"nearby_count": fmt.Sprintf("%d", nearbyCount),
+		// Public: notify followers + trusted contacts + nearby users within alert radius
+
+		// Step 1: Fetch followers
+		p.deps.Logger.PrintInfo("Public alert — fetching followers", map[string]string{
+			"stream_id": streamID,
+			"host_id":   hostID,
 		})
+
+		followerIDs, err := p.fetchAllFollowers(ctx, hostID)
+		if err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"error":     err.Error(),
+				"action":    "fetch_all_followers",
+				"stream_id": streamID,
+			})
+		} else {
+			for _, followerID := range followerIDs {
+				allUserIDs[followerID] = true
+			}
+			p.deps.Logger.PrintInfo("Fetched followers", map[string]string{
+				"stream_id":      streamID,
+				"follower_count": fmt.Sprintf("%d", len(followerIDs)),
+			})
+		}
+
+		// Step 2: Fetch trusted contacts
+		trustedIDs, err := p.fetchAllTrustedContacts(ctx, hostID)
+		if err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"error":     err.Error(),
+				"action":    "fetch_trusted_contacts",
+				"stream_id": streamID,
+			})
+		} else {
+			for _, id := range trustedIDs {
+				allUserIDs[id] = true
+			}
+		}
+
+		// Step 3: Stream nearby users within the alert radius
+		p.deps.Logger.PrintInfo("Streaming nearby users for live stream notification", map[string]string{
+			"stream_id": streamID,
+			"radius":    fmt.Sprintf("%.0fm", alertRadius),
+		})
+
+		nearbyCount, err := p.streamNearbyUsersWithRadius(ctx, hostID, latitude, longitude, alertRadius, allUserIDs)
+		if err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"error":     err.Error(),
+				"action":    "stream_nearby_users",
+				"stream_id": streamID,
+			})
+		} else {
+			p.deps.Logger.PrintInfo("Streamed nearby users", map[string]string{
+				"stream_id":    streamID,
+				"nearby_count": fmt.Sprintf("%d", nearbyCount),
+			})
+		}
 	}
 
-	// Step 3: Send notifications to all unique users
+	// Send notifications to all unique users
 	uniqueUserIDs := make([]string, 0, len(allUserIDs))
 	for userID := range allUserIDs {
 		uniqueUserIDs = append(uniqueUserIDs, userID)
@@ -123,10 +177,97 @@ func (p *NotificationProcessor) sendLiveStreamNotifications(ctx context.Context,
 
 	p.deps.Logger.PrintInfo("Sending live stream notifications", map[string]string{
 		"stream_id":        streamID,
+		"alert_type":       alertType,
 		"total_recipients": fmt.Sprintf("%d", len(uniqueUserIDs)),
 	})
 
 	return p.sendNotificationBatches(ctx, streamID, uniqueUserIDs, notificationTitle, notificationBody, notificationData)
+}
+
+// fetchAllTrustedContacts fetches all trusted contact IDs using cursor pagination
+func (p *NotificationProcessor) fetchAllTrustedContacts(ctx context.Context, userID string) ([]string, error) {
+	allContacts := make([]string, 0)
+	batchSize := int32(1000)
+	var cursor string
+
+	for {
+		contactIDs, err := p.deps.Store.GetTrustedContactIDs(ctx, db.GetTrustedContactIDsParams{
+			Limit:  batchSize,
+			UserID: userID,
+			Cursor: cursor,
+		})
+		if err != nil {
+			return allContacts, fmt.Errorf("failed to fetch trusted contacts with cursor %s: %w", cursor, err)
+		}
+
+		if len(contactIDs) == 0 {
+			break
+		}
+
+		allContacts = append(allContacts, contactIDs...)
+		cursor = contactIDs[len(contactIDs)-1]
+
+		if len(contactIDs) < int(batchSize) {
+			break
+		}
+	}
+
+	return allContacts, nil
+}
+
+// streamNearbyUsersWithRadius is like streamNearbyUsers but uses a custom radius
+func (p *NotificationProcessor) streamNearbyUsersWithRadius(ctx context.Context, hostID string, latitude, longitude, radius float64, userIDMap map[string]bool) (int, error) {
+	batchSize := int32(1000)
+	totalProcessed := 0
+	emptyBatches := 0
+	maxEmptyBatches := 3
+	var cursor string
+
+	for {
+		nearbyUsers, err := p.deps.Store.GetNearbyUserIDsNotification(ctx, db.GetNearbyUserIDsNotificationParams{
+			Limit:     batchSize,
+			HostID:    hostID,
+			Longitude: longitude,
+			Latitude:  latitude,
+			Radius:    radius,
+			Cursor:    cursor,
+		})
+
+		if err != nil {
+			return totalProcessed, fmt.Errorf("failed to fetch nearby users with cursor %s: %w", cursor, err)
+		}
+
+		if len(nearbyUsers) == 0 {
+			emptyBatches++
+			if emptyBatches >= maxEmptyBatches {
+				break
+			}
+			continue
+		}
+
+		emptyBatches = 0
+
+		for _, userID := range nearbyUsers {
+			userIDMap[userID] = true
+			totalProcessed++
+		}
+
+		cursor = nearbyUsers[len(nearbyUsers)-1]
+
+		if len(nearbyUsers) < int(batchSize) {
+			break
+		}
+
+		if totalProcessed >= 100000 {
+			p.deps.Logger.PrintWarn("Reached safety limit for nearby users", map[string]string{
+				"total_processed": fmt.Sprintf("%d", totalProcessed),
+				"action":          "stream_nearby_users",
+			})
+			break
+		}
+	}
+
+	return totalProcessed, nil
 }
 
 // fetchAllFollowers fetches all followers in batches using cursor pagination (followers are typically < 10k)
@@ -165,66 +306,6 @@ func (p *NotificationProcessor) fetchAllFollowers(ctx context.Context, hostID st
 	}
 
 	return allFollowers, nil
-}
-
-// streamNearbyUsers streams nearby users in batches using cursor pagination without loading all into memory at once
-func (p *NotificationProcessor) streamNearbyUsers(ctx context.Context, hostID string, latitude, longitude float64, userIDMap map[string]bool) (int, error) {
-	batchSize := int32(1000)
-	totalProcessed := 0
-	emptyBatches := 0
-	maxEmptyBatches := 3 // Stop after 3 consecutive empty batches
-	var cursor string    // Start with empty cursor for first page
-
-	for {
-		// Fetch next batch of nearby users using cursor pagination
-		nearbyUsers, err := p.deps.Store.GetNearbyUserIDsNotification(ctx, db.GetNearbyUserIDsNotificationParams{
-			Limit:     batchSize,
-			HostID:    hostID,
-			Longitude: longitude,
-			Latitude:  latitude,
-			Cursor:    cursor, // Use cursor instead of offset
-		})
-
-		if err != nil {
-			return totalProcessed, fmt.Errorf("failed to fetch nearby users with cursor %s: %w", cursor, err)
-		}
-
-		if len(nearbyUsers) == 0 {
-			emptyBatches++
-			if emptyBatches >= maxEmptyBatches {
-				break
-			}
-			continue
-		}
-
-		emptyBatches = 0 // Reset counter on successful batch
-
-		// Add to map (automatic deduplication)
-		for _, userID := range nearbyUsers {
-			userIDMap[userID] = true
-			totalProcessed++
-		}
-
-		// Update cursor to the last user ID for next iteration
-		// Since results are ordered by ID DESC, the last item is the smallest ID
-		cursor = nearbyUsers[len(nearbyUsers)-1]
-
-		// If we got less than batch size, we're likely done
-		if len(nearbyUsers) < int(batchSize) {
-			break
-		}
-
-		// Safety limit: stop after processing 100k nearby users
-		if totalProcessed >= 100000 {
-			p.deps.Logger.PrintWarn("Reached safety limit for nearby users", map[string]string{
-				"total_processed": fmt.Sprintf("%d", totalProcessed),
-				"action":          "stream_nearby_users",
-			})
-			break
-		}
-	}
-
-	return totalProcessed, nil
 }
 
 func (p *NotificationProcessor) sendNotificationBatches(ctx context.Context, streamID string, userIDs []string, title, body string, data map[string]string) error {

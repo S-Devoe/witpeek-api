@@ -23,6 +23,8 @@ create table users (
     ) stored,
     email citext,
     profile_type user_profile_type not null default 'civilian',
+    response_count int not null default 0,
+    trusted_contact_count int not null default 0,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );

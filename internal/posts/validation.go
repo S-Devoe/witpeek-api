@@ -6,7 +6,6 @@ import (
 	"github.com/oklog/ulid"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/validator"
-	db "github.com/witpeek/internal/db/sqlc"
 )
 
 type MediaDataParams struct {
@@ -17,12 +16,11 @@ type MediaDataParams struct {
 }
 
 type CreatePostRequest struct {
-	Content      *string             `json:"content" example:"This is my first post!"`
-	PostType     db.PostLocationType `json:"postType" example:"enter one of local, national or international"`
-	MediaData    *MediaDataParams    `json:"mediaData"`
-	Longitude    float64             `json:"longitude" example:"-73.935242"`
-	Latitude     float64             `json:"latitude" example:"40.730610"`
-	LocationCode string              `json:"locationCode" example:"NG-LA"`
+	Content      *string          `json:"content" example:"This is my first post!"`
+	MediaData    *MediaDataParams `json:"mediaData"`
+	Longitude    float64          `json:"longitude" example:"-73.935242"`
+	Latitude     float64          `json:"latitude" example:"40.730610"`
+	LocationCode string           `json:"locationCode" example:"NG-LA"`
 }
 
 func validateCreatePostRequest(v *validator.Validator, post *CreatePostRequest) {
@@ -30,15 +28,6 @@ func validateCreatePostRequest(v *validator.Validator, post *CreatePostRequest) 
 
 	v.Check(post.Latitude >= -90 && post.Latitude <= 90, "latitude must be between -90 and 90")
 	v.Check(post.Longitude >= -180 && post.Longitude <= 180, "longitude must be between -180 and 180")
-
-	validPostTypes := map[db.PostLocationType]bool{
-		db.PostLocationTypeLocal:         true,
-		db.PostLocationTypeNational:      true,
-		db.PostLocationTypeInternational: true,
-	}
-	if _, ok := validPostTypes[post.PostType]; !ok {
-		v.Check(false, "postType must be one of 'local', 'national', or 'international'")
-	}
 
 	media := post.MediaData
 	hasMedia := media != nil &&
@@ -60,24 +49,24 @@ func validateCreatePostRequest(v *validator.Validator, post *CreatePostRequest) 
 	}
 }
 
-func validateGetPaginatedPostsParams(v *validator.Validator, locationCode string, cursor *string, postType *db.PostLocationType) {
-	v.Check(locationCode != "", "locationCode must be provided")
+func validateGetPaginatedPostsParams(v *validator.Validator, postType string, cursor *string, latitude, longitude float64, countryCode string) {
+	validPostTypes := map[string]bool{
+		"local":         true,
+		"national":      true,
+		"international": true,
+	}
+	if _, ok := validPostTypes[postType]; !ok {
+		v.Check(false, "postType must be one of 'local', 'national', or 'international'")
+	}
+
+	v.Check(latitude >= -90 && latitude <= 90, "latitude must be between -90 and 90")
+	v.Check(longitude >= -180 && longitude <= 180, "longitude must be between -180 and 180")
+	v.Check(countryCode != "", "countryCode is required")
 
 	if cursor != nil && strings.TrimSpace(*cursor) != "" {
 		_, err := ulid.Parse(*cursor)
 		if err != nil {
 			v.Check(false, "cursor must be a valid ULID")
-		}
-	}
-
-	if postType != nil {
-		validPostTypes := map[db.PostLocationType]bool{
-			db.PostLocationTypeLocal:         true,
-			db.PostLocationTypeNational:      true,
-			db.PostLocationTypeInternational: true,
-		}
-		if _, ok := validPostTypes[*postType]; !ok {
-			v.Check(false, "postType must be one of 'local', 'national', or 'international'")
 		}
 	}
 }

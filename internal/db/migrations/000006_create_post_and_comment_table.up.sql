@@ -1,14 +1,10 @@
-
-CREATE TYPE post_location_type AS ENUM ('local','national','international');
-
 CREATE TABLE posts (
   id           CHAR(26) PRIMARY KEY NOT NULL,
   author_id    CHAR(26) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   content      TEXT, -- may be NULL for non-text messages
-  post_type    post_location_type NOT NULL DEFAULT 'local',
   media_data   JSONB, -- details for non-text messages
   location geography(Point, 4326),
-  location_code TEXT NOT NULL, -- e.g. country code, city code
+  location_code TEXT NOT NULL, -- e.g. country code, city code (e.g. "NG-LA", "US-NY", "NG", "US")
   likes_count  INT NOT NULL DEFAULT 0,
   comments_count INT NOT NULL DEFAULT 0,
   views_count INT NOT NULL DEFAULT 0,
@@ -16,13 +12,12 @@ CREATE TABLE posts (
   is_edited    BOOLEAN NOT NULL DEFAULT FALSE,
   edited_at    TIMESTAMPTZ,
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  deleted_at   TIMESTAMPTZ 
+  deleted_at   TIMESTAMPTZ
 );
 
 CREATE INDEX idx_posts_author_created ON posts(author_id, created_at DESC);
 CREATE INDEX idx_posts_deleted_at       ON posts(deleted_at);
 CREATE INDEX idx_posts_is_pinned         ON posts(is_pinned);
-CREATE INDEX idx_posts_post_type        ON posts(post_type);
 CREATE INDEX idx_posts_location         ON posts USING GIST(location);
 CREATE INDEX idx_posts_location_code  ON posts(location_code);
 CREATE INDEX idx_posts_media_data       ON posts USING GIN (media_data jsonb_path_ops);

@@ -7,7 +7,7 @@ RETURNING *;
 UPDATE users
 SET first_name = COALESCE($2, first_name), last_name = COALESCE($3,last_name), image_url = COALESCE($4, image_url), email = COALESCE($5, email), username = COALESCE($6, username), profile_type = COALESCE(sqlc.narg(profile_type)::user_profile_type, profile_type), updated_at = now()
 WHERE id = $1
-RETURNING 
+RETURNING
   id,
   first_name,
   last_name,
@@ -25,11 +25,13 @@ RETURNING
   COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
   is_suspended,
+  response_count,
+  trusted_contact_count,
   created_at,
   updated_at;
 
 -- name: GetUserByIdOrEmailorFullPhoneNumber :one
-SELECT  
+SELECT
   id,
   first_name,
   last_name,
@@ -47,13 +49,15 @@ SELECT
   COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
   is_suspended,
+  response_count,
+  trusted_contact_count,
   created_at,
   updated_at FROM users
 WHERE id = $1 OR email = $2 OR full_phone_number = $3
 LIMIT 1;
 
 -- name: GetLoggedInUserWithMedicalInfo :one
-SELECT  
+SELECT
   u.id,
   u.first_name,
   u.last_name,
@@ -71,6 +75,8 @@ SELECT
   COALESCE(ST_Y(u.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(u.location::geometry), 0)::float8 AS longitude,
   u.is_suspended,
+  u.response_count,
+  u.trusted_contact_count,
   u.created_at,
   u.updated_at,
   m.id AS medical_info_id,
@@ -91,7 +97,7 @@ WHERE u.id = $1
 LIMIT 1;
 
 -- name: GetUserByEmail :one
-SELECT  
+SELECT
   id,
   first_name,
   last_name,
@@ -109,6 +115,8 @@ SELECT
   COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
   is_suspended,
+  response_count,
+  trusted_contact_count,
   created_at,
   updated_at FROM users
 WHERE email = $1
@@ -193,6 +201,8 @@ SELECT
     u.username,
     u.profile_type,
     u.image_url,
+    u.response_count,
+    u.trusted_contact_count,
     u.created_at,
     u.updated_at,
     EXISTS (
@@ -200,7 +210,13 @@ SELECT
         FROM follows f
         WHERE f.follower_id = $1
           AND f.followed_id = u.id
-    ) AS is_following
+    ) AS is_following,
+    EXISTS (
+        SELECT 1
+        FROM trusted_contacts tc
+        WHERE tc.user_id = $1
+          AND tc.contact_id = u.id
+    ) AS is_trusted_contact
 FROM users u
 WHERE u.id = $2;
 
@@ -220,12 +236,12 @@ WHERE u.id != sqlc.arg('host_id')
   AND ST_DWithin(
       u.location,
       ST_SetSRID(ST_MakePoint(sqlc.arg('longitude'), sqlc.arg('latitude')), 4326)::geography,
-      10000  -- 10km radius
+      sqlc.arg('radius')::float8
   )
   AND (
-      sqlc.arg('cursor')::text IS NULL 
+      sqlc.arg('cursor')::text IS NULL
       OR sqlc.arg('cursor')::text = ''
-      OR u.id < sqlc.arg('cursor')::text 
+      OR u.id < sqlc.arg('cursor')::text
   )
 ORDER BY u.id DESC
 LIMIT $1;
@@ -234,10 +250,24 @@ LIMIT $1;
 SELECT COUNT(DISTINCT u.id) as count
 FROM users u
 WHERE u.id != $1
-  AND u.deleted_at IS NULL
   AND u.location IS NOT NULL
   AND ST_DWithin(
       u.location,
       ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography,
-      10000  -- 10km radius
+      $4::float8
   );
+
+-- name: IncrementUserResponseCount :exec
+UPDATE users
+SET response_count = response_count + 1
+WHERE id = $1;
+
+-- name: IncrementUserTrustedContactCount :exec
+UPDATE users
+SET trusted_contact_count = trusted_contact_count + 1
+WHERE id = $1;
+
+-- name: DecrementUserTrustedContactCount :exec
+UPDATE users
+SET trusted_contact_count = GREATEST(trusted_contact_count - 1, 0)
+WHERE id = $1;

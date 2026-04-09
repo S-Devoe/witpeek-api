@@ -73,6 +73,36 @@ func (mr *MockStoreMockRecorder) AddLiveStreamComment(ctx, arg any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddLiveStreamComment", reflect.TypeOf((*MockStore)(nil).AddLiveStreamComment), ctx, arg)
 }
 
+// AddTrustedContact mocks base method.
+func (m *MockStore) AddTrustedContact(ctx context.Context, arg db.AddTrustedContactParams) (db.TrustedContact, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AddTrustedContact", ctx, arg)
+	ret0, _ := ret[0].(db.TrustedContact)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AddTrustedContact indicates an expected call of AddTrustedContact.
+func (mr *MockStoreMockRecorder) AddTrustedContact(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddTrustedContact", reflect.TypeOf((*MockStore)(nil).AddTrustedContact), ctx, arg)
+}
+
+// AlertSettingsExist mocks base method.
+func (m *MockStore) AlertSettingsExist(ctx context.Context, userID string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AlertSettingsExist", ctx, userID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AlertSettingsExist indicates an expected call of AlertSettingsExist.
+func (mr *MockStoreMockRecorder) AlertSettingsExist(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AlertSettingsExist", reflect.TypeOf((*MockStore)(nil).AlertSettingsExist), ctx, userID)
+}
+
 // BatchMarkMessagesAsRead mocks base method.
 func (m *MockStore) BatchMarkMessagesAsRead(ctx context.Context, arg db.BatchMarkMessagesAsReadParams) error {
 	m.ctrl.T.Helper()
@@ -318,6 +348,21 @@ func (m *MockStore) CountOldNotifications(ctx context.Context, createdAt time.Ti
 func (mr *MockStoreMockRecorder) CountOldNotifications(ctx, createdAt any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountOldNotifications", reflect.TypeOf((*MockStore)(nil).CountOldNotifications), ctx, createdAt)
+}
+
+// CreateAlertSettings mocks base method.
+func (m *MockStore) CreateAlertSettings(ctx context.Context, arg db.CreateAlertSettingsParams) (db.CreateAlertSettingsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateAlertSettings", ctx, arg)
+	ret0, _ := ret[0].(db.CreateAlertSettingsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateAlertSettings indicates an expected call of CreateAlertSettings.
+func (mr *MockStoreMockRecorder) CreateAlertSettings(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateAlertSettings", reflect.TypeOf((*MockStore)(nil).CreateAlertSettings), ctx, arg)
 }
 
 // CreateChat mocks base method.
@@ -629,6 +674,20 @@ func (mr *MockStoreMockRecorder) DecrementPostLikeCount(ctx, id any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecrementPostLikeCount", reflect.TypeOf((*MockStore)(nil).DecrementPostLikeCount), ctx, id)
 }
 
+// DecrementUserTrustedContactCount mocks base method.
+func (m *MockStore) DecrementUserTrustedContactCount(ctx context.Context, id string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DecrementUserTrustedContactCount", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DecrementUserTrustedContactCount indicates an expected call of DecrementUserTrustedContactCount.
+func (mr *MockStoreMockRecorder) DecrementUserTrustedContactCount(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecrementUserTrustedContactCount", reflect.TypeOf((*MockStore)(nil).DecrementUserTrustedContactCount), ctx, id)
+}
+
 // DeleteChat mocks base method.
 func (m *MockStore) DeleteChat(ctx context.Context, id string) error {
 	m.ctrl.T.Helper()
@@ -844,19 +903,19 @@ func (mr *MockStoreMockRecorder) GetActiveLiveUsers(ctx, arg any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetActiveLiveUsers", reflect.TypeOf((*MockStore)(nil).GetActiveLiveUsers), ctx, arg)
 }
 
-// GetAllPosts mocks base method.
-func (m *MockStore) GetAllPosts(ctx context.Context, arg db.GetAllPostsParams) ([]db.GetAllPostsRow, error) {
+// GetAlertSettingsByUserID mocks base method.
+func (m *MockStore) GetAlertSettingsByUserID(ctx context.Context, userID string) (db.GetAlertSettingsByUserIDRow, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAllPosts", ctx, arg)
-	ret0, _ := ret[0].([]db.GetAllPostsRow)
+	ret := m.ctrl.Call(m, "GetAlertSettingsByUserID", ctx, userID)
+	ret0, _ := ret[0].(db.GetAlertSettingsByUserIDRow)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// GetAllPosts indicates an expected call of GetAllPosts.
-func (mr *MockStoreMockRecorder) GetAllPosts(ctx, arg any) *gomock.Call {
+// GetAlertSettingsByUserID indicates an expected call of GetAlertSettingsByUserID.
+func (mr *MockStoreMockRecorder) GetAlertSettingsByUserID(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAllPosts", reflect.TypeOf((*MockStore)(nil).GetAllPosts), ctx, arg)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAlertSettingsByUserID", reflect.TypeOf((*MockStore)(nil).GetAlertSettingsByUserID), ctx, userID)
 }
 
 // GetAnotherUserProfile mocks base method.
@@ -1204,6 +1263,21 @@ func (mr *MockStoreMockRecorder) GetIncidentWithResponderCount(ctx, id any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetIncidentWithResponderCount", reflect.TypeOf((*MockStore)(nil).GetIncidentWithResponderCount), ctx, id)
 }
 
+// GetInternationalPosts mocks base method.
+func (m *MockStore) GetInternationalPosts(ctx context.Context, arg db.GetInternationalPostsParams) ([]db.GetInternationalPostsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetInternationalPosts", ctx, arg)
+	ret0, _ := ret[0].([]db.GetInternationalPostsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetInternationalPosts indicates an expected call of GetInternationalPosts.
+func (mr *MockStoreMockRecorder) GetInternationalPosts(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetInternationalPosts", reflect.TypeOf((*MockStore)(nil).GetInternationalPosts), ctx, arg)
+}
+
 // GetLastMessage mocks base method.
 func (m *MockStore) GetLastMessage(ctx context.Context, chatID string) (db.GetLastMessageRow, error) {
 	m.ctrl.T.Helper()
@@ -1307,6 +1381,21 @@ func (m *MockStore) GetLiveStreamsByStatus(ctx context.Context, arg db.GetLiveSt
 func (mr *MockStoreMockRecorder) GetLiveStreamsByStatus(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLiveStreamsByStatus", reflect.TypeOf((*MockStore)(nil).GetLiveStreamsByStatus), ctx, arg)
+}
+
+// GetLocalPosts mocks base method.
+func (m *MockStore) GetLocalPosts(ctx context.Context, arg db.GetLocalPostsParams) ([]db.GetLocalPostsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetLocalPosts", ctx, arg)
+	ret0, _ := ret[0].([]db.GetLocalPostsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetLocalPosts indicates an expected call of GetLocalPosts.
+func (mr *MockStoreMockRecorder) GetLocalPosts(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLocalPosts", reflect.TypeOf((*MockStore)(nil).GetLocalPosts), ctx, arg)
 }
 
 // GetLoggedInUserWithMedicalInfo mocks base method.
@@ -1442,6 +1531,21 @@ func (m *MockStore) GetMessagesWithStatus(ctx context.Context, arg db.GetMessage
 func (mr *MockStoreMockRecorder) GetMessagesWithStatus(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMessagesWithStatus", reflect.TypeOf((*MockStore)(nil).GetMessagesWithStatus), ctx, arg)
+}
+
+// GetNationalPosts mocks base method.
+func (m *MockStore) GetNationalPosts(ctx context.Context, arg db.GetNationalPostsParams) ([]db.GetNationalPostsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetNationalPosts", ctx, arg)
+	ret0, _ := ret[0].([]db.GetNationalPostsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetNationalPosts indicates an expected call of GetNationalPosts.
+func (mr *MockStoreMockRecorder) GetNationalPosts(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetNationalPosts", reflect.TypeOf((*MockStore)(nil).GetNationalPosts), ctx, arg)
 }
 
 // GetNearbyLiveStreams mocks base method.
@@ -1607,6 +1711,51 @@ func (m *MockStore) GetStreamViewersCount(ctx context.Context, streamID string) 
 func (mr *MockStoreMockRecorder) GetStreamViewersCount(ctx, streamID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetStreamViewersCount", reflect.TypeOf((*MockStore)(nil).GetStreamViewersCount), ctx, streamID)
+}
+
+// GetTrustedContactCount mocks base method.
+func (m *MockStore) GetTrustedContactCount(ctx context.Context, userID string) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTrustedContactCount", ctx, userID)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTrustedContactCount indicates an expected call of GetTrustedContactCount.
+func (mr *MockStoreMockRecorder) GetTrustedContactCount(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTrustedContactCount", reflect.TypeOf((*MockStore)(nil).GetTrustedContactCount), ctx, userID)
+}
+
+// GetTrustedContactIDs mocks base method.
+func (m *MockStore) GetTrustedContactIDs(ctx context.Context, arg db.GetTrustedContactIDsParams) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTrustedContactIDs", ctx, arg)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTrustedContactIDs indicates an expected call of GetTrustedContactIDs.
+func (mr *MockStoreMockRecorder) GetTrustedContactIDs(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTrustedContactIDs", reflect.TypeOf((*MockStore)(nil).GetTrustedContactIDs), ctx, arg)
+}
+
+// GetTrustedContacts mocks base method.
+func (m *MockStore) GetTrustedContacts(ctx context.Context, arg db.GetTrustedContactsParams) ([]db.GetTrustedContactsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTrustedContacts", ctx, arg)
+	ret0, _ := ret[0].([]db.GetTrustedContactsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTrustedContacts indicates an expected call of GetTrustedContacts.
+func (mr *MockStoreMockRecorder) GetTrustedContacts(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTrustedContacts", reflect.TypeOf((*MockStore)(nil).GetTrustedContacts), ctx, arg)
 }
 
 // GetUndeliveredMessages mocks base method.
@@ -1979,6 +2128,34 @@ func (mr *MockStoreMockRecorder) IncrementPostViewCount(ctx, id any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IncrementPostViewCount", reflect.TypeOf((*MockStore)(nil).IncrementPostViewCount), ctx, id)
 }
 
+// IncrementUserResponseCount mocks base method.
+func (m *MockStore) IncrementUserResponseCount(ctx context.Context, id string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IncrementUserResponseCount", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// IncrementUserResponseCount indicates an expected call of IncrementUserResponseCount.
+func (mr *MockStoreMockRecorder) IncrementUserResponseCount(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IncrementUserResponseCount", reflect.TypeOf((*MockStore)(nil).IncrementUserResponseCount), ctx, id)
+}
+
+// IncrementUserTrustedContactCount mocks base method.
+func (m *MockStore) IncrementUserTrustedContactCount(ctx context.Context, id string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IncrementUserTrustedContactCount", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// IncrementUserTrustedContactCount indicates an expected call of IncrementUserTrustedContactCount.
+func (mr *MockStoreMockRecorder) IncrementUserTrustedContactCount(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IncrementUserTrustedContactCount", reflect.TypeOf((*MockStore)(nil).IncrementUserTrustedContactCount), ctx, id)
+}
+
 // IsIncidentResponseActive mocks base method.
 func (m *MockStore) IsIncidentResponseActive(ctx context.Context, arg db.IsIncidentResponseActiveParams) (bool, error) {
 	m.ctrl.T.Helper()
@@ -1992,6 +2169,21 @@ func (m *MockStore) IsIncidentResponseActive(ctx context.Context, arg db.IsIncid
 func (mr *MockStoreMockRecorder) IsIncidentResponseActive(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsIncidentResponseActive", reflect.TypeOf((*MockStore)(nil).IsIncidentResponseActive), ctx, arg)
+}
+
+// IsTrustedContact mocks base method.
+func (m *MockStore) IsTrustedContact(ctx context.Context, arg db.IsTrustedContactParams) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IsTrustedContact", ctx, arg)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IsTrustedContact indicates an expected call of IsTrustedContact.
+func (mr *MockStoreMockRecorder) IsTrustedContact(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsTrustedContact", reflect.TypeOf((*MockStore)(nil).IsTrustedContact), ctx, arg)
 }
 
 // IsUserInChat mocks base method.
@@ -2211,6 +2403,20 @@ func (mr *MockStoreMockRecorder) RemoveChatParticipant(ctx, arg any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RemoveChatParticipant", reflect.TypeOf((*MockStore)(nil).RemoveChatParticipant), ctx, arg)
 }
 
+// RemoveTrustedContact mocks base method.
+func (m *MockStore) RemoveTrustedContact(ctx context.Context, arg db.RemoveTrustedContactParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RemoveTrustedContact", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RemoveTrustedContact indicates an expected call of RemoveTrustedContact.
+func (mr *MockStoreMockRecorder) RemoveTrustedContact(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RemoveTrustedContact", reflect.TypeOf((*MockStore)(nil).RemoveTrustedContact), ctx, arg)
+}
+
 // SearchFilesByName mocks base method.
 func (m *MockStore) SearchFilesByName(ctx context.Context, arg db.SearchFilesByNameParams) ([]db.SearchFilesByNameRow, error) {
 	m.ctrl.T.Helper()
@@ -2295,6 +2501,21 @@ func (m *MockStore) UnlikePost(ctx context.Context, arg db.UnlikePostParams) err
 func (mr *MockStoreMockRecorder) UnlikePost(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UnlikePost", reflect.TypeOf((*MockStore)(nil).UnlikePost), ctx, arg)
+}
+
+// UpdateAlertSettings mocks base method.
+func (m *MockStore) UpdateAlertSettings(ctx context.Context, arg db.UpdateAlertSettingsParams) (db.UpdateAlertSettingsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateAlertSettings", ctx, arg)
+	ret0, _ := ret[0].(db.UpdateAlertSettingsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateAlertSettings indicates an expected call of UpdateAlertSettings.
+func (mr *MockStoreMockRecorder) UpdateAlertSettings(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateAlertSettings", reflect.TypeOf((*MockStore)(nil).UpdateAlertSettings), ctx, arg)
 }
 
 // UpdateChat mocks base method.

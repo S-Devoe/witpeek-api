@@ -327,6 +327,11 @@ func TestRespondToIncidentHandler(t *testing.T) {
 						Status:      "active",
 						RespondedAt: time.Now(),
 					}, nil)
+
+				ts.MockStore.EXPECT().
+					IncrementUserResponseCount(gomock.Any(), user.ID).
+					Times(1).
+					Return(nil)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusCreated, resp.Code)

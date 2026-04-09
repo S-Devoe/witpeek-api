@@ -13,6 +13,7 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
+	redisx "github.com/witpeek/infra/redis"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/middleware"
@@ -172,6 +173,19 @@ func (h *Handler) RespondToIncidentHandler(c *fiber.Ctx) error {
 	})
 	if err != nil {
 		return responses.ServerError(c, err)
+	}
+
+	// Increment the responder's response count
+	if err := h.Deps.Store.IncrementUserResponseCount(goCtx, userID); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"action":  "increment_response_count",
+			"user_id": userID,
+		})
+	}
+
+	// Invalidate user profile cache
+	if h.Deps.RedisClient != nil {
+		redisx.InvalidatePatternKeys(goCtx, h.Deps.RedisClient.Client, redisx.UserProfileKeyPrefix+userID+"*")
 	}
 
 	return responses.CreatedResponse(c, &ResponderResponse{

@@ -71,7 +71,7 @@ func (ne *NotificationEnqueuer) EnqueuePostNotification(ctx context.Context, pos
 }
 
 // EnqueueLiveStreamNotification enqueues a live stream notification job
-func (ne *NotificationEnqueuer) EnqueueLiveStreamNotification(ctx context.Context, streamID, hostID, hostName, title string, latitude, longitude float64) error {
+func (ne *NotificationEnqueuer) EnqueueLiveStreamNotification(ctx context.Context, streamID, hostID, hostName, title string, latitude, longitude float64, alertType string, alertRadius float64) error {
 	job := &NotificationJob{
 		Type: NotificationJobTypePush,
 		Payload: map[string]any{
@@ -82,6 +82,8 @@ func (ne *NotificationEnqueuer) EnqueueLiveStreamNotification(ctx context.Contex
 			"latitude":          latitude,
 			"longitude":         longitude,
 			"notification_type": NotificationTypeLiveStream,
+			"alert_type":        alertType,
+			"alert_radius":      alertRadius,
 		},
 	}
 	return ne.enqueueJob(ctx, job)

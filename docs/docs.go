@@ -15,6 +15,105 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/alert-settings": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Gets the alert settings for the logged-in user",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alert-settings"
+                ],
+                "summary": "Get alert settings",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/alertsettings.AlertSettingsResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates alert settings for the logged-in user. A user can only create this once.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alert-settings"
+                ],
+                "summary": "Create alert settings",
+                "parameters": [
+                    {
+                        "description": "Alert settings",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/alertsettings.CreateAlertSettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/alertsettings.AlertSettingsResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Updates the alert settings for the logged-in user",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alert-settings"
+                ],
+                "summary": "Update alert settings",
+                "parameters": [
+                    {
+                        "description": "Fields to update",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/alertsettings.UpdateAlertSettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/alertsettings.AlertSettingsResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/logout": {
             "post": {
                 "security": [
@@ -1479,7 +1578,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves posts with pagination support using cursor-based pagination",
+                "description": "Retrieves posts with pagination support using cursor-based pagination and geo-based filtering.\npostType=local returns posts within the user's local area.\npostType=national returns posts in the same country but outside the local area.\npostType=international returns posts from other countries.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1493,8 +1592,31 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Location Code, can be a state code for local posts, a country code for national posts, or ",
-                        "name": "locationCode",
+                        "description": "Filter by post type (local, national, international)",
+                        "name": "postType",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "format": "float64",
+                        "description": "User's current latitude",
+                        "name": "latitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "format": "float64",
+                        "description": "User's current longitude",
+                        "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User's current country code (e.g. NG, US)",
+                        "name": "countryCode",
                         "in": "query",
                         "required": true
                     },
@@ -1502,12 +1624,6 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Cursor for pagination (ULID of last post)",
                         "name": "cursor",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Filter by post type (local, national, international)",
-                        "name": "postType",
                         "in": "query"
                     }
                 ],
@@ -1834,6 +1950,105 @@ const docTemplate = `{
                 }
             }
         },
+        "/trusted-contacts": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Gets the logged-in user's trusted contacts with cursor-based pagination",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "trusted-contacts"
+                ],
+                "summary": "Get trusted contacts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Cursor for pagination",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/trustedcontacts.TrustedContactsListResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/trusted-contacts/{id}": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Adds a user to the logged-in user's trusted contacts",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "trusted-contacts"
+                ],
+                "summary": "Add a trusted contact",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID of the contact to add",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/trustedcontacts.MessageResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes a user from the logged-in user's trusted contacts",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "trusted-contacts"
+                ],
+                "summary": "Remove a trusted contact",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID of the contact to remove",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/trustedcontacts.MessageResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/upload": {
             "post": {
                 "security": [
@@ -2102,6 +2317,85 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "alertsettings.AlertSettingsResponse": {
+            "type": "object",
+            "properties": {
+                "alertRadius": {
+                    "type": "number"
+                },
+                "alertType": {
+                    "$ref": "#/definitions/db.AlertType"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "string"
+                }
+            }
+        },
+        "alertsettings.CreateAlertSettingsRequest": {
+            "type": "object",
+            "properties": {
+                "alertRadius": {
+                    "type": "number",
+                    "example": 10000
+                },
+                "alertType": {
+                    "type": "string",
+                    "example": "public or private"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 40.73061
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -73.935242
+                },
+                "radiusUnit": {
+                    "type": "string",
+                    "example": "meters, miles, or kilometers"
+                }
+            }
+        },
+        "alertsettings.UpdateAlertSettingsRequest": {
+            "type": "object",
+            "properties": {
+                "alertRadius": {
+                    "type": "number",
+                    "example": 10000
+                },
+                "alertType": {
+                    "type": "string",
+                    "example": "public or private"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 40.73061
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -73.935242
+                },
+                "radiusUnit": {
+                    "type": "string",
+                    "example": "meters, miles, or kilometers"
+                }
+            }
+        },
         "auth.LoginOtpRequest": {
             "type": "object",
             "properties": {
@@ -2512,6 +2806,17 @@ const docTemplate = `{
                 }
             }
         },
+        "db.AlertType": {
+            "type": "string",
+            "enum": [
+                "public",
+                "private"
+            ],
+            "x-enum-varnames": [
+                "AlertTypePublic",
+                "AlertTypePrivate"
+            ]
+        },
         "db.DeviceType": {
             "type": "string",
             "enum": [
@@ -2555,19 +2860,6 @@ const docTemplate = `{
                 "MTypeImage",
                 "MTypeVideo",
                 "MTypeAudio"
-            ]
-        },
-        "db.PostLocationType": {
-            "type": "string",
-            "enum": [
-                "local",
-                "national",
-                "international"
-            ],
-            "x-enum-varnames": [
-                "PostLocationTypeLocal",
-                "PostLocationTypeNational",
-                "PostLocationTypeInternational"
             ]
         },
         "db.UserProfileType": {
@@ -3143,14 +3435,6 @@ const docTemplate = `{
                 },
                 "mediaData": {
                     "$ref": "#/definitions/posts.MediaDataParams"
-                },
-                "postType": {
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/db.PostLocationType"
-                        }
-                    ],
-                    "example": "enter one of local, national or international"
                 }
             }
         },
@@ -3177,9 +3461,6 @@ const docTemplate = `{
                 },
                 "mediaData": {
                     "$ref": "#/definitions/posts.MediaDataParams"
-                },
-                "postType": {
-                    "$ref": "#/definitions/db.PostLocationType"
                 }
             }
         },
@@ -3303,9 +3584,6 @@ const docTemplate = `{
                 "mediaData": {
                     "$ref": "#/definitions/posts.MediaDataParams"
                 },
-                "postType": {
-                    "$ref": "#/definitions/db.PostLocationType"
-                },
                 "viewsCount": {
                     "type": "integer"
                 }
@@ -3334,6 +3612,57 @@ const docTemplate = `{
                 },
                 "viewed": {
                     "type": "boolean"
+                }
+            }
+        },
+        "trustedcontacts.MessageResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "trustedcontacts.TrustedContactResponse": {
+            "type": "object",
+            "properties": {
+                "contactId": {
+                    "type": "string"
+                },
+                "contactImageUrl": {
+                    "type": "string"
+                },
+                "contactName": {
+                    "type": "string"
+                },
+                "contactProfileType": {
+                    "$ref": "#/definitions/db.UserProfileType"
+                },
+                "contactUsername": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                }
+            }
+        },
+        "trustedcontacts.TrustedContactsListResponse": {
+            "type": "object",
+            "properties": {
+                "hasMore": {
+                    "type": "boolean"
+                },
+                "nextCursor": {
+                    "type": "string"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/trustedcontacts.TrustedContactResponse"
+                    }
                 }
             }
         },
@@ -3654,6 +3983,12 @@ const docTemplate = `{
                 },
                 "profileType": {
                     "$ref": "#/definitions/db.UserProfileType"
+                },
+                "responseCount": {
+                    "type": "integer"
+                },
+                "trustedContactCount": {
+                    "type": "integer"
                 },
                 "updatedAt": {
                     "type": "string"

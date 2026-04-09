@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/swagger"
 	"github.com/witpeek/helpers/responses"
+	alertsettings "github.com/witpeek/internal/alert_settings"
 	"github.com/witpeek/internal/auth"
 	"github.com/witpeek/internal/chats"
 	"github.com/witpeek/internal/comments"
@@ -21,6 +22,7 @@ import (
 	"github.com/witpeek/internal/news"
 	"github.com/witpeek/internal/notifications"
 	"github.com/witpeek/internal/posts"
+	trustedcontacts "github.com/witpeek/internal/trusted_contacts"
 	"github.com/witpeek/internal/upload"
 	"github.com/witpeek/internal/users"
 	ws "github.com/witpeek/internal/websocket"
@@ -61,6 +63,8 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	comments.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	auth.NewHandler(appDeps).GuardedAuthRoutes(guardedRoutes)
 	incidents.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
+	alertsettings.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
+	trustedcontacts.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 
 	setupWebSocketRoutes(appDeps)
 

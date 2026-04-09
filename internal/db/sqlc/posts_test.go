@@ -29,7 +29,6 @@ func createNewPost(t *testing.T) Post {
 		ID:           id.String(),
 		AuthorID:     user.ID,
 		Content:      helpers.StringToPGText("Hello, world! This is my first post."),
-		PostType:     "local",
 		LocationCode: "NG-LA", // Example location code, Lagos, Nigeria used
 		Latitude:     6.95432,
 		Longitude:    3.34321,
@@ -42,7 +41,6 @@ func createNewPost(t *testing.T) Post {
 	require.Equal(t, arg.ID, post.ID)
 	require.Equal(t, arg.AuthorID, post.AuthorID)
 	require.Equal(t, arg.Content, post.Content)
-	require.Equal(t, arg.PostType, post.PostType)
 	require.Equal(t, arg.LocationCode, post.LocationCode)
 	require.NotEmpty(t, post.MediaData)
 	require.NotEmpty(t, post.CreatedAt)
@@ -51,7 +49,6 @@ func createNewPost(t *testing.T) Post {
 		ID:            post.ID,
 		AuthorID:      post.AuthorID,
 		Content:       post.Content,
-		PostType:      post.PostType,
 		MediaData:     post.MediaData,
 		CreatedAt:     post.CreatedAt,
 		LocationCode:  post.LocationCode,
@@ -101,7 +98,6 @@ func TestGetPostByID(t *testing.T) {
 	require.Equal(t, post.ID, retrievedPost.ID)
 	require.Equal(t, post.AuthorID, retrievedPost.AuthorID)
 	require.Equal(t, post.Content, retrievedPost.Content)
-	require.Equal(t, post.PostType, retrievedPost.PostType)
 	require.Equal(t, post.LocationCode, retrievedPost.LocationCode)
 	require.Equal(t, post.ViewsCount, retrievedPost.ViewsCount)
 	require.Equal(t, post.LikesCount, retrievedPost.LikesCount)
@@ -138,7 +134,6 @@ func createNewPostWithAuthor(t *testing.T, authorID string) Post {
 		ID:           id.String(),
 		AuthorID:     authorID,
 		Content:      helpers.StringToPGText("Hello, world! This is my post."),
-		PostType:     PostLocationTypeLocal,
 		LocationCode: "NG-LA",
 		Latitude:     6.95432,
 		Longitude:    3.34321,
@@ -153,7 +148,6 @@ func createNewPostWithAuthor(t *testing.T, authorID string) Post {
 		ID:            post.ID,
 		AuthorID:      post.AuthorID,
 		Content:       post.Content,
-		PostType:      post.PostType,
 		MediaData:     post.MediaData,
 		CreatedAt:     post.CreatedAt,
 		LocationCode:  post.LocationCode,
@@ -190,7 +184,6 @@ func TestGetPostsByAuthorID(t *testing.T) {
 				found = true
 				require.Equal(t, createdPost.AuthorID, p.AuthorID)
 				require.Equal(t, createdPost.Content, p.Content)
-				require.Equal(t, createdPost.PostType, p.PostType)
 				require.Equal(t, createdPost.LocationCode, p.LocationCode)
 				require.Equal(t, createdPost.ViewsCount, p.ViewsCount)
 				require.Equal(t, createdPost.LikesCount, p.LikesCount)
@@ -207,7 +200,7 @@ func TestGetPostsByAuthorID(t *testing.T) {
 
 }
 
-func TestGetAllPosts(t *testing.T) {
+func TestGetLocalPosts(t *testing.T) {
 
 	user := CreateRandomUserWithName(t)
 
@@ -216,32 +209,14 @@ func TestGetAllPosts(t *testing.T) {
 		createNewPostWithAuthor(t, user.ID)
 	}
 
-	posts, err := testStore.GetAllPosts(context.Background(), GetAllPostsParams{
-		Limit: 10,
-		PostType: NullPostLocationType{
-			PostLocationType: PostLocationTypeLocal,
-			Valid:            true,
-		},
-		LocationCode: "NG-LA",
-		Cursor:       "",
+	posts, err := testStore.GetLocalPosts(context.Background(), GetLocalPostsParams{
+		Limit:     10,
+		Latitude:  6.95432,
+		Longitude: 3.34321,
+		Radius:    100000, // 100km
+		Cursor:    "",
 	})
 
-	require.NoError(t, err)
-	require.NotEmpty(t, posts)
-	require.LessOrEqual(t, len(posts), 10)
-
-}
-
-func TestGetAllPostsWithNoFilter(t *testing.T) {
-
-	user := CreateRandomUserWithName(t)
-	for range [15]struct{}{} {
-		createNewPostWithAuthor(t, user.ID)
-	}
-
-	posts, err := testStore.GetAllPosts(context.Background(), GetAllPostsParams{
-		Limit: 10,
-	})
 	require.NoError(t, err)
 	require.NotEmpty(t, posts)
 	require.LessOrEqual(t, len(posts), 10)

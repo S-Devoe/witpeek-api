@@ -3,7 +3,6 @@ INSERT INTO posts (
   id,
   author_id,
   content,
-  post_type,
   media_data,
   location,
   location_code
@@ -11,16 +10,14 @@ INSERT INTO posts (
   sqlc.arg(id),
   sqlc.arg(author_id),
   sqlc.arg(content),
-  sqlc.arg(post_type),
   sqlc.arg(media_data),
   ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography,
   sqlc.arg(location_code)
 )
-RETURNING 
+RETURNING
   id,
   author_id,
   content,
-  post_type,
   media_data,
   location_code,
   created_at;
@@ -39,7 +36,6 @@ SELECT
   u.image_url AS author_image_url,
   u.profile_type AS author_profile_type,
   p.content,
-  p.post_type,
   p.media_data,
   p.location_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
@@ -76,7 +72,6 @@ SELECT
   u.image_url AS author_image_url,
   u.profile_type AS author_profile_type,
   p.content,
-  p.post_type,
   p.media_data,
   p.location_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
@@ -110,7 +105,7 @@ FROM posts
 WHERE author_id = $1
   AND deleted_at IS NULL;
 
--- name: GetAllPosts :many
+-- name: GetLocalPosts :many
 SELECT
   p.id,
   p.author_id,
@@ -119,7 +114,6 @@ SELECT
   u.image_url AS author_image_url,
   u.profile_type AS author_profile_type,
   p.content,
-  p.post_type,
   p.media_data,
   p.location_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
@@ -143,12 +137,101 @@ SELECT
 FROM posts p
 JOIN users u ON p.author_id = u.id
 WHERE
-  deleted_at IS NULL
-  AND (
-    (sqlc.narg(post_type)::post_location_type IS NULL OR post_type = sqlc.arg(post_type)::post_location_type)
-    AND (sqlc.arg(location_code)::text IS NULL OR sqlc.arg(location_code)::text = '' OR location_code = sqlc.arg(location_code))
-    AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR p.id < sqlc.arg(cursor))
+  p.deleted_at IS NULL
+  AND p.location IS NOT NULL
+  AND ST_DWithin(
+      p.location,
+      ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography,
+      sqlc.arg(radius)::float8
   )
+  AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR p.id < sqlc.arg(cursor))
+ORDER BY p.id DESC
+LIMIT $1;
+
+-- name: GetNationalPosts :many
+SELECT
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.media_data,
+  p.location_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at, (
+    CASE
+      WHEN sqlc.narg(current_user_id)::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = sqlc.arg(current_user_id)
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
+JOIN users u ON p.author_id = u.id
+WHERE
+  p.deleted_at IS NULL
+  -- Same country: location_code starts with the country code
+  AND p.location_code LIKE sqlc.arg(country_code)::text || '%'
+  -- But outside the local radius
+  AND (
+      p.location IS NULL
+      OR NOT ST_DWithin(
+          p.location,
+          ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography,
+          sqlc.arg(radius)::float8
+      )
+  )
+  AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR p.id < sqlc.arg(cursor))
+ORDER BY p.id DESC
+LIMIT $1;
+
+-- name: GetInternationalPosts :many
+SELECT
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.media_data,
+  p.location_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at, (
+    CASE
+      WHEN sqlc.narg(current_user_id)::text IS NULL THEN false
+      ELSE EXISTS (
+        SELECT 1 FROM post_likes pl
+        WHERE pl.post_id = p.id AND pl.user_id = sqlc.arg(current_user_id)
+      )
+    END
+  )::boolean AS is_liked
+FROM posts p
+JOIN users u ON p.author_id = u.id
+WHERE
+  p.deleted_at IS NULL
+  -- Different country: location_code does NOT start with the user's country code
+  AND p.location_code NOT LIKE sqlc.arg(country_code)::text || '%'
+  AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR p.id < sqlc.arg(cursor))
 ORDER BY p.id DESC
 LIMIT $1;
 
