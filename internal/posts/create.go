@@ -63,6 +63,9 @@ func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
+	// Increment author's post count via RabbitMQ
+	h.enqueuePostCountUpdate(goCtx, post.AuthorID, "user_post_count_increment")
+
 	// Invalidate author's posts cache (new post created)
 	if err := h.InvalidateAuthorPostsCache(goCtx, post.AuthorID); err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{

@@ -67,6 +67,9 @@ func (h *PostHandler) DeletePostHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
+	// Decrement author's post count via RabbitMQ
+	h.enqueuePostCountUpdate(goCtx, found_post.AuthorID, "user_post_count_decrement")
+
 	// Invalidate author's posts cache (post deleted)
 	if err := h.InvalidateAuthorPostsCache(goCtx, found_post.AuthorID); err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{

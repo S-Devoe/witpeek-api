@@ -50,6 +50,8 @@ func GetUserByFullPhoneNumberHelper(store db.Store, fullPhoneNumber string) (Use
 		ProfileType:         user.ProfileType,
 		ResponseCount:       user.ResponseCount,
 		TrustedContactCount: user.TrustedContactCount,
+		PostCount:           user.PostCount,
+		LikesCount:          user.LikesCount,
 	}, nil
 }
 
@@ -90,6 +92,8 @@ func GetUserByIdOrEmailHelper(store db.Store, id string, email *string) (UserRes
 		ProfileType:         user.ProfileType,
 		ResponseCount:       user.ResponseCount,
 		TrustedContactCount: user.TrustedContactCount,
+		PostCount:           user.PostCount,
+		LikesCount:          user.LikesCount,
 	}, nil
 }
 
@@ -128,6 +132,8 @@ func GetUserByEmailHelper(store db.Store, email string) (UserResponseWithLocatio
 		ProfileType:         user.ProfileType,
 		ResponseCount:       user.ResponseCount,
 		TrustedContactCount: user.TrustedContactCount,
+		PostCount:           user.PostCount,
+		LikesCount:          user.LikesCount,
 	}, nil
 }
 
@@ -186,6 +192,8 @@ func GetUserByIDCached(d *deps.Dependencies, userID string) (UserResponseWithLoc
 		ProfileType:         user.ProfileType,
 		ResponseCount:       user.ResponseCount,
 		TrustedContactCount: user.TrustedContactCount,
+		PostCount:           user.PostCount,
+		LikesCount:          user.LikesCount,
 	}
 
 	// Cache the result

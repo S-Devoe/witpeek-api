@@ -43,8 +43,11 @@ const (
 	JobTypeLiveStreamNotification JobType = "livestream_notification"
 
 	// User related jobs
-	JobTypeUserUpdate    JobType = "user_update"
-	JobTypeUserAnalytics JobType = "user_analytics"
+	JobTypeUserUpdate              JobType = "user_update"
+	JobTypeUserAnalytics           JobType = "user_analytics"
+	JobTypeUserPostCountIncrement  JobType = "user_post_count_increment"
+	JobTypeUserPostCountDecrement  JobType = "user_post_count_decrement"
+	JobTypeLikesCountRecalculation JobType = "likes_count_recalculation"
 
 	// System jobs
 	JobTypeBatch               JobType = "batch"

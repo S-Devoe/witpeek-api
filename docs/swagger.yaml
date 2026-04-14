@@ -1102,6 +1102,8 @@ definitions:
         type: string
       latitude:
         type: number
+      likesCount:
+        type: integer
       locationEnabled:
         type: boolean
       longitude:
@@ -1112,6 +1114,8 @@ definitions:
         type: string
       phoneNumber:
         type: string
+      postCount:
+        type: integer
       profileType:
         $ref: '#/definitions/db.UserProfileType'
       responseCount:

@@ -60,6 +60,7 @@ type Querier interface {
 	DecrementLiveStreamViewerCount(ctx context.Context, id string) error
 	DecrementPostCommentCount(ctx context.Context, id string) error
 	DecrementPostLikeCount(ctx context.Context, id string) error
+	DecrementUserPostCount(ctx context.Context, id string) error
 	DecrementUserTrustedContactCount(ctx context.Context, id string) error
 	DeleteChat(ctx context.Context, id string) error
 	DeleteIncidentResponder(ctx context.Context, arg DeleteIncidentResponderParams) error
@@ -172,6 +173,7 @@ type Querier interface {
 	IncrementPostCommentCount(ctx context.Context, id string) error
 	IncrementPostLikeCount(ctx context.Context, id string) error
 	IncrementPostViewCount(ctx context.Context, id string) error
+	IncrementUserPostCount(ctx context.Context, id string) error
 	IncrementUserResponseCount(ctx context.Context, id string) error
 	IncrementUserTrustedContactCount(ctx context.Context, id string) error
 	IsIncidentResponseActive(ctx context.Context, arg IsIncidentResponseActiveParams) (bool, error)
@@ -192,6 +194,8 @@ type Querier interface {
 	PostExists(ctx context.Context, id string) (bool, error)
 	PostsByAuthorIDCount(ctx context.Context, authorID string) (int32, error)
 	ReactivateIncidentResponse(ctx context.Context, arg ReactivateIncidentResponseParams) (IncidentResponseSetting, error)
+	RecalculateAllUsersLikesCounts(ctx context.Context) error
+	RecalculateUserLikesCount(ctx context.Context, id string) error
 	RegisterDeviceToken(ctx context.Context, arg RegisterDeviceTokenParams) (UserDevice, error)
 	RemoveChatParticipant(ctx context.Context, arg RemoveChatParticipantParams) (ChatParticipant, error)
 	RemoveTrustedContact(ctx context.Context, arg RemoveTrustedContactParams) error

@@ -809,6 +809,8 @@ type User struct {
 	UpdatedAt           time.Time            `json:"updatedAt"`
 	Location            types.GeographyBytes `json:"location"`
 	LocationEnabled     bool                 `json:"locationEnabled"`
+	PostCount           int32                `json:"postCount"`
+	LikesCount          int32                `json:"likesCount"`
 }
 
 type UserDevice struct {

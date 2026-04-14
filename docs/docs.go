@@ -3966,6 +3966,9 @@ const docTemplate = `{
                 "latitude": {
                     "type": "number"
                 },
+                "likesCount": {
+                    "type": "integer"
+                },
                 "locationEnabled": {
                     "type": "boolean"
                 },
@@ -3980,6 +3983,9 @@ const docTemplate = `{
                 },
                 "phoneNumber": {
                     "type": "string"
+                },
+                "postCount": {
+                    "type": "integer"
                 },
                 "profileType": {
                     "$ref": "#/definitions/db.UserProfileType"

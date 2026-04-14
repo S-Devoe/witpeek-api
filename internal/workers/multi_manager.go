@@ -129,9 +129,11 @@ func NewDefaultMultiWorkerManager(deps *deps.Dependencies) *MultiWorkerManager {
 		multiManager.RegisterWorkerManager("notifications", notificationsManager)
 	}
 
-	// Register users worker manager (if needed in the future)
-	// usersManager := NewUsersWorkerManager(deps)
-	// multiManager.RegisterWorkerManager("users", usersManager)
+	// Register users worker manager for post count and likes count processing
+	usersManager := NewUsersWorkerManager(deps)
+	usersManager.RegisterProcessor(NewPostCountProcessor(deps))
+	usersManager.RegisterProcessor(NewLikesCountRecalculationProcessor(deps))
+	multiManager.RegisterWorkerManager("users", usersManager)
 
 	// Register general worker manager for system jobs like cleanup
 	generalManager := NewGeneralWorkerManager(deps)
