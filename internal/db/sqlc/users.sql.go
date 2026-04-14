@@ -46,7 +46,7 @@ func (q *Queries) CountNearbyUsersForNotification(ctx context.Context, arg Count
 const createUserPartial = `-- name: CreateUserPartial :one
 INSERT INTO users (id, phone_number, country_dial_code, country, email)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled
+RETURNING id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled, post_count, likes_count
 `
 
 type CreateUserPartialParams struct {
@@ -87,8 +87,21 @@ func (q *Queries) CreateUserPartial(ctx context.Context, arg CreateUserPartialPa
 		&i.UpdatedAt,
 		&i.Location,
 		&i.LocationEnabled,
+		&i.PostCount,
+		&i.LikesCount,
 	)
 	return i, err
+}
+
+const decrementUserPostCount = `-- name: DecrementUserPostCount :exec
+UPDATE users
+SET post_count = GREATEST(post_count - 1, 0)
+WHERE id = $1
+`
+
+func (q *Queries) DecrementUserPostCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, decrementUserPostCount, id)
+	return err
 }
 
 const decrementUserTrustedContactCount = `-- name: DecrementUserTrustedContactCount :exec
@@ -113,6 +126,8 @@ SELECT
     u.image_url,
     u.response_count,
     u.trusted_contact_count,
+    u.post_count,
+    u.likes_count,
     u.created_at,
     u.updated_at,
     EXISTS (
@@ -146,6 +161,8 @@ type GetAnotherUserProfileRow struct {
 	ImageUrl            pgtype.Text     `json:"imageUrl"`
 	ResponseCount       int32           `json:"responseCount"`
 	TrustedContactCount int32           `json:"trustedContactCount"`
+	PostCount           int32           `json:"postCount"`
+	LikesCount          int32           `json:"likesCount"`
 	CreatedAt           time.Time       `json:"createdAt"`
 	UpdatedAt           time.Time       `json:"updatedAt"`
 	IsFollowing         bool            `json:"isFollowing"`
@@ -165,6 +182,8 @@ func (q *Queries) GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserP
 		&i.ImageUrl,
 		&i.ResponseCount,
 		&i.TrustedContactCount,
+		&i.PostCount,
+		&i.LikesCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IsFollowing,
@@ -194,6 +213,8 @@ SELECT
   u.is_suspended,
   u.response_count,
   u.trusted_contact_count,
+  u.post_count,
+  u.likes_count,
   u.created_at,
   u.updated_at,
   m.id AS medical_info_id,
@@ -234,6 +255,8 @@ type GetLoggedInUserWithMedicalInfoRow struct {
 	IsSuspended         bool               `json:"isSuspended"`
 	ResponseCount       int32              `json:"responseCount"`
 	TrustedContactCount int32              `json:"trustedContactCount"`
+	PostCount           int32              `json:"postCount"`
+	LikesCount          int32              `json:"likesCount"`
 	CreatedAt           time.Time          `json:"createdAt"`
 	UpdatedAt           time.Time          `json:"updatedAt"`
 	MedicalInfoID       pgtype.Text        `json:"medicalInfoId"`
@@ -273,6 +296,8 @@ func (q *Queries) GetLoggedInUserWithMedicalInfo(ctx context.Context, id string)
 		&i.IsSuspended,
 		&i.ResponseCount,
 		&i.TrustedContactCount,
+		&i.PostCount,
+		&i.LikesCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.MedicalInfoID,
@@ -482,6 +507,8 @@ SELECT
   is_suspended,
   response_count,
   trusted_contact_count,
+  post_count,
+  likes_count,
   created_at,
   updated_at FROM users
 WHERE email = $1
@@ -508,6 +535,8 @@ type GetUserByEmailRow struct {
 	IsSuspended         bool            `json:"isSuspended"`
 	ResponseCount       int32           `json:"responseCount"`
 	TrustedContactCount int32           `json:"trustedContactCount"`
+	PostCount           int32           `json:"postCount"`
+	LikesCount          int32           `json:"likesCount"`
 	CreatedAt           time.Time       `json:"createdAt"`
 	UpdatedAt           time.Time       `json:"updatedAt"`
 }
@@ -535,6 +564,8 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUse
 		&i.IsSuspended,
 		&i.ResponseCount,
 		&i.TrustedContactCount,
+		&i.PostCount,
+		&i.LikesCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -542,7 +573,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUse
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled FROM users
+SELECT id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled, post_count, likes_count FROM users
 WHERE id = $1
 LIMIT 1
 `
@@ -571,6 +602,8 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.UpdatedAt,
 		&i.Location,
 		&i.LocationEnabled,
+		&i.PostCount,
+		&i.LikesCount,
 	)
 	return i, err
 }
@@ -596,6 +629,8 @@ SELECT
   is_suspended,
   response_count,
   trusted_contact_count,
+  post_count,
+  likes_count,
   created_at,
   updated_at FROM users
 WHERE id = $1 OR email = $2 OR full_phone_number = $3
@@ -628,6 +663,8 @@ type GetUserByIdOrEmailorFullPhoneNumberRow struct {
 	IsSuspended         bool            `json:"isSuspended"`
 	ResponseCount       int32           `json:"responseCount"`
 	TrustedContactCount int32           `json:"trustedContactCount"`
+	PostCount           int32           `json:"postCount"`
+	LikesCount          int32           `json:"likesCount"`
 	CreatedAt           time.Time       `json:"createdAt"`
 	UpdatedAt           time.Time       `json:"updatedAt"`
 }
@@ -655,10 +692,23 @@ func (q *Queries) GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg G
 		&i.IsSuspended,
 		&i.ResponseCount,
 		&i.TrustedContactCount,
+		&i.PostCount,
+		&i.LikesCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const incrementUserPostCount = `-- name: IncrementUserPostCount :exec
+UPDATE users
+SET post_count = post_count + 1
+WHERE id = $1
+`
+
+func (q *Queries) IncrementUserPostCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, incrementUserPostCount, id)
+	return err
 }
 
 const incrementUserResponseCount = `-- name: IncrementUserResponseCount :exec
@@ -680,6 +730,42 @@ WHERE id = $1
 
 func (q *Queries) IncrementUserTrustedContactCount(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, incrementUserTrustedContactCount, id)
+	return err
+}
+
+const recalculateAllUsersLikesCounts = `-- name: RecalculateAllUsersLikesCounts :exec
+UPDATE users u
+SET likes_count = COALESCE(sub.total_likes, 0)
+FROM (
+    SELECT p.author_id, COUNT(pl.post_id) AS total_likes
+    FROM posts p
+    JOIN post_likes pl ON pl.post_id = p.id
+    WHERE p.deleted_at IS NULL
+    GROUP BY p.author_id
+) sub
+WHERE u.id = sub.author_id
+  AND u.likes_count != sub.total_likes
+`
+
+func (q *Queries) RecalculateAllUsersLikesCounts(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, recalculateAllUsersLikesCounts)
+	return err
+}
+
+const recalculateUserLikesCount = `-- name: RecalculateUserLikesCount :exec
+UPDATE users u
+SET likes_count = (
+    SELECT COUNT(*)
+    FROM post_likes pl
+    JOIN posts p ON pl.post_id = p.id
+    WHERE p.author_id = u.id
+      AND p.deleted_at IS NULL
+)
+WHERE u.id = $1
+`
+
+func (q *Queries) RecalculateUserLikesCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, recalculateUserLikesCount, id)
 	return err
 }
 
@@ -735,6 +821,8 @@ RETURNING
   is_suspended,
   response_count,
   trusted_contact_count,
+  post_count,
+  likes_count,
   created_at,
   updated_at
 `
@@ -769,6 +857,8 @@ type UpdateUserProfileRow struct {
 	IsSuspended         bool            `json:"isSuspended"`
 	ResponseCount       int32           `json:"responseCount"`
 	TrustedContactCount int32           `json:"trustedContactCount"`
+	PostCount           int32           `json:"postCount"`
+	LikesCount          int32           `json:"likesCount"`
 	CreatedAt           time.Time       `json:"createdAt"`
 	UpdatedAt           time.Time       `json:"updatedAt"`
 }
@@ -804,6 +894,8 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.IsSuspended,
 		&i.ResponseCount,
 		&i.TrustedContactCount,
+		&i.PostCount,
+		&i.LikesCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

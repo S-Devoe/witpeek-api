@@ -29,11 +29,12 @@ import (
 
 type Server struct {
 	*deps.Dependencies
-	ctx                context.Context
-	cancel             context.CancelFunc
-	wg                 sync.WaitGroup
-	multiWorkerManager *workers.MultiWorkerManager
-	cleanupScheduler   *workers.NotificationCleanupScheduler
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	wg                   sync.WaitGroup
+	multiWorkerManager   *workers.MultiWorkerManager
+	cleanupScheduler     *workers.NotificationCleanupScheduler
+	likesCountScheduler  *workers.LikesCountScheduler
 }
 
 // Newserver creates a new http server and setup routing
@@ -149,15 +150,21 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 	cleanupScheduler.Start()
 	logger.PrintInfo("Notification cleanup scheduler started", nil)
 
+	// Start likes count recalculation scheduler (every 20 minutes)
+	likesCountScheduler := workers.NewLikesCountScheduler(server)
+	likesCountScheduler.Start()
+	logger.PrintInfo("Likes count scheduler started", nil)
+
 	router.SetUpRoutes(server)
 	responses.InjectLogger(logger)
 
 	return &Server{
-		Dependencies:       server,
-		ctx:                ctx,
-		cancel:             cancel,
-		multiWorkerManager: multiWorkerManager,
-		cleanupScheduler:   cleanupScheduler,
+		Dependencies:        server,
+		ctx:                 ctx,
+		cancel:              cancel,
+		multiWorkerManager:  multiWorkerManager,
+		cleanupScheduler:    cleanupScheduler,
+		likesCountScheduler: likesCountScheduler,
 	}, nil
 }
 
@@ -184,6 +191,13 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		log.Println("Stopping notification cleanup scheduler...")
 		s.cleanupScheduler.Stop()
 		log.Println("Notification cleanup scheduler stopped")
+	}
+
+	// Stop likes count scheduler
+	if s.likesCountScheduler != nil {
+		log.Println("Stopping likes count scheduler...")
+		s.likesCountScheduler.Stop()
+		log.Println("Likes count scheduler stopped")
 	}
 
 	// Cancel the server context to stop all goroutines

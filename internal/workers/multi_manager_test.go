@@ -57,4 +57,11 @@ func TestDefaultMultiWorkerManager(t *testing.T) {
 	names := multiManager.GetManagerNames()
 	assert.Contains(t, names, "posts")
 	assert.Contains(t, names, "comments")
+	assert.Contains(t, names, "users")
+	assert.Contains(t, names, "general")
+
+	// Verify the users manager exists and has the right processors
+	usersManager, exists := multiManager.GetManager("users")
+	assert.True(t, exists)
+	assert.NotNil(t, usersManager)
 }

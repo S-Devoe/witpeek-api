@@ -27,6 +27,8 @@ RETURNING
   is_suspended,
   response_count,
   trusted_contact_count,
+  post_count,
+  likes_count,
   created_at,
   updated_at;
 
@@ -51,6 +53,8 @@ SELECT
   is_suspended,
   response_count,
   trusted_contact_count,
+  post_count,
+  likes_count,
   created_at,
   updated_at FROM users
 WHERE id = $1 OR email = $2 OR full_phone_number = $3
@@ -77,6 +81,8 @@ SELECT
   u.is_suspended,
   u.response_count,
   u.trusted_contact_count,
+  u.post_count,
+  u.likes_count,
   u.created_at,
   u.updated_at,
   m.id AS medical_info_id,
@@ -117,6 +123,8 @@ SELECT
   is_suspended,
   response_count,
   trusted_contact_count,
+  post_count,
+  likes_count,
   created_at,
   updated_at FROM users
 WHERE email = $1
@@ -203,6 +211,8 @@ SELECT
     u.image_url,
     u.response_count,
     u.trusted_contact_count,
+    u.post_count,
+    u.likes_count,
     u.created_at,
     u.updated_at,
     EXISTS (
@@ -271,3 +281,37 @@ WHERE id = $1;
 UPDATE users
 SET trusted_contact_count = GREATEST(trusted_contact_count - 1, 0)
 WHERE id = $1;
+
+-- name: IncrementUserPostCount :exec
+UPDATE users
+SET post_count = post_count + 1
+WHERE id = $1;
+
+-- name: DecrementUserPostCount :exec
+UPDATE users
+SET post_count = GREATEST(post_count - 1, 0)
+WHERE id = $1;
+
+-- name: RecalculateUserLikesCount :exec
+UPDATE users u
+SET likes_count = (
+    SELECT COUNT(*)
+    FROM post_likes pl
+    JOIN posts p ON pl.post_id = p.id
+    WHERE p.author_id = u.id
+      AND p.deleted_at IS NULL
+)
+WHERE u.id = $1;
+
+-- name: RecalculateAllUsersLikesCounts :exec
+UPDATE users u
+SET likes_count = COALESCE(sub.total_likes, 0)
+FROM (
+    SELECT p.author_id, COUNT(pl.post_id) AS total_likes
+    FROM posts p
+    JOIN post_likes pl ON pl.post_id = p.id
+    WHERE p.deleted_at IS NULL
+    GROUP BY p.author_id
+) sub
+WHERE u.id = sub.author_id
+  AND u.likes_count != sub.total_likes;

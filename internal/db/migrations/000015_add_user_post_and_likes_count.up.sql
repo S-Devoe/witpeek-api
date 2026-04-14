@@ -1,0 +1,3 @@
+ALTER TABLE users
+    ADD COLUMN post_count INT NOT NULL DEFAULT 0,
+    ADD COLUMN likes_count INT NOT NULL DEFAULT 0;

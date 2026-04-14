@@ -45,10 +45,22 @@ func TestGetLoggedInUserHandler(t *testing.T) {
 						CreatedAt:         user.CreatedAt,
 						UpdatedAt:         user.UpdatedAt,
 						LocationEnabled:   user.LocationEnabled,
+						PostCount:         5,
+						LikesCount:        42,
 					}, nil)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusOK, resp.Code)
+
+				var body map[string]interface{}
+				err := json.NewDecoder(resp.Body).Decode(&body)
+				require.NoError(t, err)
+
+				data, ok := body["data"].(map[string]interface{})
+				require.True(t, ok, "response should have data field")
+
+				require.Equal(t, float64(5), data["postCount"], "postCount should be 5")
+				require.Equal(t, float64(42), data["likesCount"], "likesCount should be 42")
 			},
 		},
 		{
@@ -74,6 +86,8 @@ func TestGetLoggedInUserHandler(t *testing.T) {
 						CreatedAt:         user.CreatedAt,
 						UpdatedAt:         user.UpdatedAt,
 						LocationEnabled:   user.LocationEnabled,
+						PostCount:         10,
+						LikesCount:        150,
 						MedicalInfoID:     pgtype.Text{String: RandomULID(), Valid: true},
 						BloodType:         pgtype.Text{String: "O+", Valid: true},
 						Allergies:         []string{"peanuts"},
@@ -190,10 +204,22 @@ func TestGetOtherUserProfileHandler(t *testing.T) {
 						ImageUrl:         otherUser.ImageUrl,
 						IsFollowing:      false,
 						IsTrustedContact: true,
+						PostCount:        7,
+						LikesCount:       88,
 					}, nil)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusOK, resp.Code)
+
+				var body map[string]interface{}
+				err := json.NewDecoder(resp.Body).Decode(&body)
+				require.NoError(t, err)
+
+				data, ok := body["data"].(map[string]interface{})
+				require.True(t, ok, "response should have data field")
+
+				require.Equal(t, float64(7), data["postCount"], "postCount should be 7")
+				require.Equal(t, float64(88), data["likesCount"], "likesCount should be 88")
 			},
 		},
 		{
@@ -382,6 +408,8 @@ func TestUpdateUserHandler(t *testing.T) {
 						CountryDialCode: user.CountryDialCode,
 						Country:         user.Country,
 						FullPhoneNumber: user.FullPhoneNumber,
+						PostCount:       3,
+						LikesCount:      20,
 						CreatedAt:       user.CreatedAt,
 						UpdatedAt:       time.Now(),
 					}, nil)
@@ -394,6 +422,16 @@ func TestUpdateUserHandler(t *testing.T) {
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusOK, resp.Code)
+
+				var body map[string]interface{}
+				err := json.NewDecoder(resp.Body).Decode(&body)
+				require.NoError(t, err)
+
+				data, ok := body["data"].(map[string]interface{})
+				require.True(t, ok, "response should have data field")
+
+				require.Equal(t, float64(3), data["postCount"], "postCount should be 3")
+				require.Equal(t, float64(20), data["likesCount"], "likesCount should be 20")
 			},
 		},
 		{
@@ -431,6 +469,8 @@ func TestUpdateUserHandler(t *testing.T) {
 						CountryDialCode: user.CountryDialCode,
 						Country:         user.Country,
 						FullPhoneNumber: user.FullPhoneNumber,
+						PostCount:       3,
+						LikesCount:      20,
 						CreatedAt:       user.CreatedAt,
 						UpdatedAt:       time.Now(),
 					}, nil)
@@ -536,10 +576,12 @@ func TestGetOtherUserProfileNoMedicalInfoLeak(t *testing.T) {
 			}).
 			Times(1).
 			Return(db.GetAnotherUserProfileRow{
-				ID:       otherUser.ID,
-				Name:     otherUser.Name,
-				Username: otherUser.Username,
-				ImageUrl: otherUser.ImageUrl,
+				ID:         otherUser.ID,
+				Name:       otherUser.Name,
+				Username:   otherUser.Username,
+				ImageUrl:   otherUser.ImageUrl,
+				PostCount:  15,
+				LikesCount: 200,
 			}, nil)
 
 		handler := users.NewHandler(ts.GetDeps())

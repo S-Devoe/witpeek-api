@@ -103,6 +103,8 @@ type UserResponseWithLocation struct {
 	Longitude           float64              `json:"longitude"`
 	ResponseCount       int32                `json:"responseCount"`
 	TrustedContactCount int32                `json:"trustedContactCount"`
+	PostCount           int32                `json:"postCount"`
+	LikesCount          int32                `json:"likesCount"`
 	MedicalInfo         *MedicalInfoResponse `json:"medicalInfo,omitempty"`
 	CreatedAt           time.Time            `json:"createdAt"`
 	UpdatedAt           time.Time            `json:"updatedAt"`
@@ -184,6 +186,8 @@ func ToLoggedInUserResponse(u db.GetUserByIdOrEmailorFullPhoneNumberRow) UserRes
 		Longitude:           u.Longitude,
 		ResponseCount:       u.ResponseCount,
 		TrustedContactCount: u.TrustedContactCount,
+		PostCount:           u.PostCount,
+		LikesCount:          u.LikesCount,
 	}
 }
 
@@ -211,6 +215,8 @@ func ToLoggedInUserWithMedicalResponse(u db.GetLoggedInUserWithMedicalInfoRow) U
 		Longitude:           u.Longitude,
 		ResponseCount:       u.ResponseCount,
 		TrustedContactCount: u.TrustedContactCount,
+		PostCount:           u.PostCount,
+		LikesCount:          u.LikesCount,
 	}
 
 	// Include medical info if it exists (MedicalInfoID will be valid when LEFT JOIN finds a row)

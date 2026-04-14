@@ -674,6 +674,20 @@ func (mr *MockStoreMockRecorder) DecrementPostLikeCount(ctx, id any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecrementPostLikeCount", reflect.TypeOf((*MockStore)(nil).DecrementPostLikeCount), ctx, id)
 }
 
+// DecrementUserPostCount mocks base method.
+func (m *MockStore) DecrementUserPostCount(ctx context.Context, id string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DecrementUserPostCount", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DecrementUserPostCount indicates an expected call of DecrementUserPostCount.
+func (mr *MockStoreMockRecorder) DecrementUserPostCount(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecrementUserPostCount", reflect.TypeOf((*MockStore)(nil).DecrementUserPostCount), ctx, id)
+}
+
 // DecrementUserTrustedContactCount mocks base method.
 func (m *MockStore) DecrementUserTrustedContactCount(ctx context.Context, id string) error {
 	m.ctrl.T.Helper()
@@ -2128,6 +2142,20 @@ func (mr *MockStoreMockRecorder) IncrementPostViewCount(ctx, id any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IncrementPostViewCount", reflect.TypeOf((*MockStore)(nil).IncrementPostViewCount), ctx, id)
 }
 
+// IncrementUserPostCount mocks base method.
+func (m *MockStore) IncrementUserPostCount(ctx context.Context, id string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IncrementUserPostCount", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// IncrementUserPostCount indicates an expected call of IncrementUserPostCount.
+func (mr *MockStoreMockRecorder) IncrementUserPostCount(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IncrementUserPostCount", reflect.TypeOf((*MockStore)(nil).IncrementUserPostCount), ctx, id)
+}
+
 // IncrementUserResponseCount mocks base method.
 func (m *MockStore) IncrementUserResponseCount(ctx context.Context, id string) error {
 	m.ctrl.T.Helper()
@@ -2371,6 +2399,34 @@ func (m *MockStore) ReactivateIncidentResponse(ctx context.Context, arg db.React
 func (mr *MockStoreMockRecorder) ReactivateIncidentResponse(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReactivateIncidentResponse", reflect.TypeOf((*MockStore)(nil).ReactivateIncidentResponse), ctx, arg)
+}
+
+// RecalculateAllUsersLikesCounts mocks base method.
+func (m *MockStore) RecalculateAllUsersLikesCounts(ctx context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecalculateAllUsersLikesCounts", ctx)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RecalculateAllUsersLikesCounts indicates an expected call of RecalculateAllUsersLikesCounts.
+func (mr *MockStoreMockRecorder) RecalculateAllUsersLikesCounts(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecalculateAllUsersLikesCounts", reflect.TypeOf((*MockStore)(nil).RecalculateAllUsersLikesCounts), ctx)
+}
+
+// RecalculateUserLikesCount mocks base method.
+func (m *MockStore) RecalculateUserLikesCount(ctx context.Context, id string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecalculateUserLikesCount", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RecalculateUserLikesCount indicates an expected call of RecalculateUserLikesCount.
+func (mr *MockStoreMockRecorder) RecalculateUserLikesCount(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecalculateUserLikesCount", reflect.TypeOf((*MockStore)(nil).RecalculateUserLikesCount), ctx, id)
 }
 
 // RegisterDeviceToken mocks base method.
