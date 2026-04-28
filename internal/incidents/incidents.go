@@ -40,7 +40,7 @@ func (h *Handler) GetIncidentBySourceHandler(c *fiber.Ctx) error {
 		return responses.ValidationFailed(c, v.Errors)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	incidentExists, err := h.Deps.Store.IncidentExists(goCtx, db.IncidentExistsParams{
@@ -130,7 +130,7 @@ func (h *Handler) RespondToIncidentHandler(c *fiber.Ctx) error {
 		return responses.BadRequest(c, err)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	// Check if incident exists and is active
@@ -175,8 +175,10 @@ func (h *Handler) RespondToIncidentHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
+	bgCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
 	// Increment the responder's response count
-	if err := h.Deps.Store.IncrementUserResponseCount(goCtx, userID); err != nil {
+	if err := h.Deps.Store.IncrementUserResponseCount(bgCtx, userID); err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"action":  "increment_response_count",
 			"user_id": userID,
@@ -217,7 +219,7 @@ func (h *Handler) GetIncidentRespondersHandler(c *fiber.Ctx) error {
 		return responses.ValidationFailed(c, v.Errors)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	// Get total count
@@ -275,7 +277,7 @@ func (h *Handler) DeactivateIncidentHandler(c *fiber.Ctx) error {
 		return responses.BadRequest(c, err)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	// Check author before DB update
@@ -338,7 +340,7 @@ func (h *Handler) ReactivateIncidentHandler(c *fiber.Ctx) error {
 		return responses.ValidationFailed(c, v.Errors)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	// Check author before DB update
@@ -395,7 +397,7 @@ func (h *Handler) CancelResponseHandler(c *fiber.Ctx) error {
 		return responses.ValidationFailed(c, v.Errors)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	_, err := h.Deps.Store.CancelResponderByUser(goCtx, db.CancelResponderByUserParams{
@@ -433,7 +435,7 @@ func (h *Handler) CompleteResponseHandler(c *fiber.Ctx) error {
 		return responses.ValidationFailed(c, v.Errors)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	_, err := h.Deps.Store.CompleteResponderByUser(goCtx, db.CompleteResponderByUserParams{
@@ -464,7 +466,7 @@ func (h *Handler) GetMyResponsesHandler(c *fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	// For pagination, we'll use default values
@@ -472,7 +474,7 @@ func (h *Handler) GetMyResponsesHandler(c *fiber.Ctx) error {
 	limit := c.QueryInt("limit", 20)
 	offset := (page - 1) * limit
 
-	responses_list, err := h.Deps.Store.GetUserIncidentResponses(goCtx, db.GetUserIncidentResponsesParams{
+	responsesList, err := h.Deps.Store.GetUserIncidentResponses(goCtx, db.GetUserIncidentResponsesParams{
 		ResponderID: userID,
 		Limit:       int32(limit),
 		Offset:      int32(offset),
@@ -481,7 +483,7 @@ func (h *Handler) GetMyResponsesHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	return responses.OKResponse(c, responses_list)
+	return responses.OKResponse(c, responsesList)
 }
 
 // Helper to verify if user is the author of the source

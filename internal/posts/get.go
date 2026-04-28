@@ -234,7 +234,7 @@ func (h *PostHandler) GetPostByIdHandler(c *fiber.Ctx) error {
 		return responses.ValidationFailed(c, v.Errors)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 	_, err := h.Deps.Store.GetUserByIdOrEmailorFullPhoneNumber(goCtx, db.GetUserByIdOrEmailorFullPhoneNumberParams{ID: loggedInUserId})
 
@@ -352,7 +352,7 @@ func (h *PostHandler) GetPostsByAuthorIdHandler(c *fiber.Ctx) error {
 		return responses.ValidationFailed(c, v.Errors)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	postCount, err := h.Deps.Store.PostsByAuthorIDCount(goCtx, authorID)

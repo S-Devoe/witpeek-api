@@ -23,7 +23,7 @@ func (h *Handler) LogoutHandler(ctx *fiber.Ctx) error {
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(ctx.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	// Deactivate all devices for this user (if notification service is available)
