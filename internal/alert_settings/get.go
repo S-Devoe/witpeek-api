@@ -25,7 +25,7 @@ func (h *Handler) GetAlertSettingsHandler(c *fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	// Try cache first

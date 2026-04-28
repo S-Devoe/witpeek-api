@@ -42,7 +42,7 @@ func (h *CommentHandler) GetCommentsHandler(ctx *fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(ctx.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	exists, err := h.Deps.Store.PostExists(goCtx, postID)

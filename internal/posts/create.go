@@ -55,7 +55,7 @@ func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
 		arg.MediaData = mediaJSON
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(ctx.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	post, err := h.Deps.Store.CreatePost(goCtx, arg)

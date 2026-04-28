@@ -40,7 +40,7 @@ func (h *Handler) UpdateAlertSettingsHandler(c *fiber.Ctx) error {
 		return responses.ValidationFailed(c, v.Errors)
 	}
 
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	// Build update params

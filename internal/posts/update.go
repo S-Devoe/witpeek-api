@@ -44,7 +44,7 @@ func (h *PostHandler) UpdatePostHandler(ctx *fiber.Ctx) error {
 	if !v.Valid() {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(ctx.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	found_post, err := h.Deps.Store.GetPostByID(goCtx, db.GetPostByIDParams{

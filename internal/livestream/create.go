@@ -45,7 +45,7 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 	}
 
 	// Check if user already has an active stream
-	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	goCtx, cancel := context.WithTimeout(ctx.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
 	existingStream, err := h.Deps.Store.GetActiveLiveStreamByHostID(goCtx, hostID)
@@ -114,7 +114,7 @@ func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
 		})
 	} else {
 		// Get the host's alert settings to determine notification behavior
-		alertType := "public" // default
+		alertType := "public"         // default
 		alertRadius := float64(10000) // default 10km
 		alertSettings, alertErr := h.Deps.Store.GetAlertSettingsByUserID(goCtx, hostID)
 		if alertErr == nil {
