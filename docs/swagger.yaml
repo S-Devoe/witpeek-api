@@ -2147,8 +2147,9 @@ paths:
       - application/json
       description: |-
         Retrieves posts with pagination support using cursor-based pagination and geo-based filtering.
-        postType=local returns posts within the user's local area.
-        postType=national returns posts in the same country but outside the local area.
+        The user's state and country are derived server-side from latitude/longitude.
+        postType=local returns posts in the user's state (e.g. Texas, Lagos).
+        postType=national returns posts in the same country but in other states.
         postType=international returns posts from other countries.
       parameters:
       - description: Filter by post type (local, national, international)

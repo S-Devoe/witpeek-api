@@ -26,8 +26,9 @@ type GetAllPostsResponse struct {
 
 // @Summary Get paginated posts
 // @Description Retrieves posts with pagination support using cursor-based pagination and geo-based filtering.
-// @Description postType=local returns posts within the user's local area.
-// @Description postType=national returns posts in the same country but outside the local area.
+// @Description The user's state and country are derived server-side from latitude/longitude.
+// @Description postType=local returns posts in the user's state (e.g. Texas, Lagos).
+// @Description postType=national returns posts in the same country but in other states.
 // @Description postType=international returns posts from other countries.
 // @Tags posts
 // @Accept json
@@ -64,7 +65,12 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	radius := LocalRadius(countryCode)
+	// Derive the viewer's state (e.g. US-TX, NG-LA) and country from their
+	// coordinates. Posts store the same state-level location_code, so local =
+	// same state, national = same country but another state. The radius is
+	// only used as a fallback when the state can't be resolved.
+	stateCode, resolvedCountryCode := h.ResolveViewerLocation(latitude, longitude, countryCode)
+	radius := LocalRadius(resolvedCountryCode)
 
 	var postResponses []PostResponse = []PostResponse{}
 	var fetchErr error
@@ -73,6 +79,7 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 	case "local":
 		posts, err := h.Deps.Store.GetLocalPosts(goCtx, db.GetLocalPostsParams{
 			CurrentUserID: helpers.StringToPGText(loggedInUserId),
+			StateCode:     stateCode,
 			Longitude:     longitude,
 			Latitude:      latitude,
 			Radius:        radius,
@@ -110,7 +117,8 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 	case "national":
 		posts, err := h.Deps.Store.GetNationalPosts(goCtx, db.GetNationalPostsParams{
 			CurrentUserID: helpers.StringToPGText(loggedInUserId),
-			CountryCode:   countryCode,
+			CountryCode:   resolvedCountryCode,
+			StateCode:     stateCode,
 			Longitude:     longitude,
 			Latitude:      latitude,
 			Radius:        radius,
@@ -148,7 +156,7 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 	case "international":
 		posts, err := h.Deps.Store.GetInternationalPosts(goCtx, db.GetInternationalPostsParams{
 			CurrentUserID: helpers.StringToPGText(loggedInUserId),
-			CountryCode:   countryCode,
+			CountryCode:   resolvedCountryCode,
 			Cursor:        cursor,
 			Limit:         int32(limit) + 1,
 		})

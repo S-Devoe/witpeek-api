@@ -464,13 +464,24 @@ FROM posts p
 JOIN users u ON p.author_id = u.id
 WHERE
   p.deleted_at IS NULL
-  AND p.location IS NOT NULL
-  AND ST_DWithin(
-      p.location,
-      ST_SetSRID(ST_MakePoint($3::float8, $4::float8), 4326)::geography,
-      $5::float8
+  AND (
+    -- Same state as the viewer (location_code is an ISO 3166-2 state code, e.g. US-TX)
+    (
+      $3::text <> ''
+      AND p.location_code = $3::text
+    )
+    -- Fallback when the viewer's state could not be resolved: radius search
+    OR (
+      $3::text = ''
+      AND p.location IS NOT NULL
+      AND ST_DWithin(
+          p.location,
+          ST_SetSRID(ST_MakePoint($4::float8, $5::float8), 4326)::geography,
+          $6::float8
+      )
+    )
   )
-  AND ($6::text IS NULL OR $6::text = '' OR p.id < $6)
+  AND ($7::text IS NULL OR $7::text = '' OR p.id < $7)
 ORDER BY p.id DESC
 LIMIT $1
 `
@@ -478,6 +489,7 @@ LIMIT $1
 type GetLocalPostsParams struct {
 	Limit         int32       `json:"limit"`
 	CurrentUserID pgtype.Text `json:"currentUserId"`
+	StateCode     string      `json:"stateCode"`
 	Longitude     float64     `json:"longitude"`
 	Latitude      float64     `json:"latitude"`
 	Radius        float64     `json:"radius"`
@@ -511,6 +523,7 @@ func (q *Queries) GetLocalPosts(ctx context.Context, arg GetLocalPostsParams) ([
 	rows, err := q.db.Query(ctx, getLocalPosts,
 		arg.Limit,
 		arg.CurrentUserID,
+		arg.StateCode,
 		arg.Longitude,
 		arg.Latitude,
 		arg.Radius,
@@ -590,16 +603,26 @@ WHERE
   p.deleted_at IS NULL
   -- Same country: location_code starts with the country code
   AND p.location_code LIKE $3::text || '%'
-  -- But outside the local radius
+  -- But not in the viewer's state
   AND (
-      p.location IS NULL
-      OR NOT ST_DWithin(
-          p.location,
-          ST_SetSRID(ST_MakePoint($4::float8, $5::float8), 4326)::geography,
-          $6::float8
+    (
+      $4::text <> ''
+      AND p.location_code <> $4::text
+    )
+    -- Fallback when the viewer's state could not be resolved: outside the local radius
+    OR (
+      $4::text = ''
+      AND (
+        p.location IS NULL
+        OR NOT ST_DWithin(
+            p.location,
+            ST_SetSRID(ST_MakePoint($5::float8, $6::float8), 4326)::geography,
+            $7::float8
+        )
       )
+    )
   )
-  AND ($7::text IS NULL OR $7::text = '' OR p.id < $7)
+  AND ($8::text IS NULL OR $8::text = '' OR p.id < $8)
 ORDER BY p.id DESC
 LIMIT $1
 `
@@ -608,6 +631,7 @@ type GetNationalPostsParams struct {
 	Limit         int32       `json:"limit"`
 	CurrentUserID pgtype.Text `json:"currentUserId"`
 	CountryCode   string      `json:"countryCode"`
+	StateCode     string      `json:"stateCode"`
 	Longitude     float64     `json:"longitude"`
 	Latitude      float64     `json:"latitude"`
 	Radius        float64     `json:"radius"`
@@ -642,6 +666,7 @@ func (q *Queries) GetNationalPosts(ctx context.Context, arg GetNationalPostsPara
 		arg.Limit,
 		arg.CurrentUserID,
 		arg.CountryCode,
+		arg.StateCode,
 		arg.Longitude,
 		arg.Latitude,
 		arg.Radius,

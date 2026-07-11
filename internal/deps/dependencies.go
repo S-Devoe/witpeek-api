@@ -17,6 +17,7 @@ import (
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/fcm"
+	"github.com/witpeek/internal/geo"
 )
 
 type Dependencies struct {
@@ -36,4 +37,5 @@ type Dependencies struct {
 	GetStreamClient *getstream.GetStreamClient
 	Termii          *termiisender.Client
 	Mailer          *mailer.Mailer
+	Geocoder        geo.ReverseGeocoder
 }
