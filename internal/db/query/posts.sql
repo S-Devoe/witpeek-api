@@ -138,11 +138,22 @@ FROM posts p
 JOIN users u ON p.author_id = u.id
 WHERE
   p.deleted_at IS NULL
-  AND p.location IS NOT NULL
-  AND ST_DWithin(
-      p.location,
-      ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography,
-      sqlc.arg(radius)::float8
+  AND (
+    -- Same state as the viewer (location_code is an ISO 3166-2 state code, e.g. US-TX)
+    (
+      sqlc.arg(state_code)::text <> ''
+      AND p.location_code = sqlc.arg(state_code)::text
+    )
+    -- Fallback when the viewer's state could not be resolved: radius search
+    OR (
+      sqlc.arg(state_code)::text = ''
+      AND p.location IS NOT NULL
+      AND ST_DWithin(
+          p.location,
+          ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography,
+          sqlc.arg(radius)::float8
+      )
+    )
   )
   AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR p.id < sqlc.arg(cursor))
 ORDER BY p.id DESC
@@ -183,14 +194,24 @@ WHERE
   p.deleted_at IS NULL
   -- Same country: location_code starts with the country code
   AND p.location_code LIKE sqlc.arg(country_code)::text || '%'
-  -- But outside the local radius
+  -- But not in the viewer's state
   AND (
-      p.location IS NULL
-      OR NOT ST_DWithin(
-          p.location,
-          ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography,
-          sqlc.arg(radius)::float8
+    (
+      sqlc.arg(state_code)::text <> ''
+      AND p.location_code <> sqlc.arg(state_code)::text
+    )
+    -- Fallback when the viewer's state could not be resolved: outside the local radius
+    OR (
+      sqlc.arg(state_code)::text = ''
+      AND (
+        p.location IS NULL
+        OR NOT ST_DWithin(
+            p.location,
+            ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography,
+            sqlc.arg(radius)::float8
+        )
       )
+    )
   )
   AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR p.id < sqlc.arg(cursor))
 ORDER BY p.id DESC

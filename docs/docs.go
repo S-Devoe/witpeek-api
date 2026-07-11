@@ -1578,7 +1578,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves posts with pagination support using cursor-based pagination and geo-based filtering.\npostType=local returns posts within the user's local area.\npostType=national returns posts in the same country but outside the local area.\npostType=international returns posts from other countries.",
+                "description": "Retrieves posts with pagination support using cursor-based pagination and geo-based filtering.\nThe user's state and country are derived server-side from latitude/longitude.\npostType=local returns posts in the user's state (e.g. Texas, Lagos).\npostType=national returns posts in the same country but in other states.\npostType=international returns posts from other countries.",
                 "consumes": [
                     "application/json"
                 ],

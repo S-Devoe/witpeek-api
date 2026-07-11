@@ -1,5 +1,43 @@
 package posts
 
+import (
+	"errors"
+	"strconv"
+
+	"github.com/witpeek/internal/geo"
+)
+
+// ResolveViewerLocation derives the viewer's state code (ISO 3166-2, e.g.
+// US-TX, NG-LA) and country code from their coordinates using the offline
+// reverse geocoder. When the coordinates can't be resolved (no geocoder
+// configured, point in the ocean, ...), it returns an empty state code —
+// which makes the feed queries fall back to radius-based matching — and the
+// client-supplied country code.
+func (h *PostHandler) ResolveViewerLocation(latitude, longitude float64, fallbackCountryCode string) (stateCode, countryCode string) {
+	countryCode = fallbackCountryCode
+
+	if h.Deps.Geocoder == nil {
+		return "", countryCode
+	}
+
+	loc, err := h.Deps.Geocoder.ReverseGeocode(latitude, longitude)
+	if err != nil {
+		if !errors.Is(err, geo.ErrLocationNotFound) {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"action":    "reverse_geocode_viewer_location",
+				"latitude":  strconv.FormatFloat(latitude, 'f', -1, 64),
+				"longitude": strconv.FormatFloat(longitude, 'f', -1, 64),
+			})
+		}
+		return "", countryCode
+	}
+
+	if loc.CountryCode != "" {
+		countryCode = loc.CountryCode
+	}
+	return loc.StateCode, countryCode
+}
+
 // LocalRadius returns the "local area" radius in meters for a given country code.
 // The algorithm uses tiered sizing based on country land area/density:
 //   - Very small countries (city-states, islands): 25 km

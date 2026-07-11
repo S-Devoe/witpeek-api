@@ -20,6 +20,7 @@ import (
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
 	"github.com/witpeek/internal/fcm"
+	"github.com/witpeek/internal/geo"
 	"github.com/witpeek/internal/router"
 	"github.com/witpeek/internal/workers"
 
@@ -29,12 +30,12 @@ import (
 
 type Server struct {
 	*deps.Dependencies
-	ctx                  context.Context
-	cancel               context.CancelFunc
-	wg                   sync.WaitGroup
-	multiWorkerManager   *workers.MultiWorkerManager
-	cleanupScheduler     *workers.NotificationCleanupScheduler
-	likesCountScheduler  *workers.LikesCountScheduler
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	wg                  sync.WaitGroup
+	multiWorkerManager  *workers.MultiWorkerManager
+	cleanupScheduler    *workers.NotificationCleanupScheduler
+	likesCountScheduler *workers.LikesCountScheduler
 }
 
 // Newserver creates a new http server and setup routing
@@ -117,6 +118,22 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		logger.PrintInfo("RabbitMQ not configured - workers will use Redis streams", nil)
 	}
 
+	// Offline reverse geocoder used to resolve coordinates to a state code
+	// (e.g. US-TX, NG-LA) for the local/national/international feeds.
+	// Warm it in the background: loading the boundary dataset takes a few
+	// seconds and shouldn't delay server startup.
+	geocoder := geo.NewRgeoGeocoder()
+	go func() {
+		if err := geocoder.Warm(); err != nil {
+			logger.PrintError(fmt.Errorf("error loading reverse-geocoding dataset: %w", err), map[string]string{
+				"config": "geo",
+				"error":  err.Error(),
+			})
+		} else {
+			logger.PrintInfo("Reverse-geocoding dataset loaded", nil)
+		}
+	}()
+
 	server := &deps.Dependencies{
 		Store:           store,
 		App:             app,
@@ -133,6 +150,7 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		Termii:          termiiClient,
 		GetStreamClient: getStreamClient,
 		Mailer:          mailer,
+		Geocoder:        geocoder,
 	}
 
 	// Initialize multi-worker manager for background processing

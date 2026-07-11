@@ -42,13 +42,24 @@ func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
+	// Derive the state-level location code (e.g. US-TX, NG-LA) from the
+	// post's coordinates so feed bucketing doesn't depend on the value the
+	// client sends. The client-supplied code is kept as a fallback when the
+	// coordinates can't be resolved.
+	locationCode := req.LocationCode
+	if h.Deps.Geocoder != nil {
+		if loc, geoErr := h.Deps.Geocoder.ReverseGeocode(req.Latitude, req.Longitude); geoErr == nil && loc.StateCode != "" {
+			locationCode = loc.StateCode
+		}
+	}
+
 	arg := db.CreatePostParams{
 		ID:           genId.String(),
 		AuthorID:     accessTokenPayload.Sub,
 		Content:      helpers.StringOrNilToPGText(req.Content),
 		Longitude:    req.Longitude,
 		Latitude:     req.Latitude,
-		LocationCode: req.LocationCode,
+		LocationCode: locationCode,
 	}
 
 	if mediaJSON, err := MarshalMediaData(req.MediaData); err == nil {
