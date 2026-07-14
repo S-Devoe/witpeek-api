@@ -71,12 +71,33 @@ func (maker *JWTMaker) VerifyToken(token string) (*Payload, error) {
 	return payload, nil
 }
 
-// a function that returns the payload of a token without validating it
-func (maker *JWTMaker) GetAccessTokenPayload(token string) (*Payload, error) {
-	jwtToken, err := jwt.ParseWithClaims(token, &Payload{}, func(token *jwt.Token) (interface{}, error) {
+// VerifyTokenIgnoringExpiry returns the payload of a token WITHOUT enforcing
+// expiration. The signature (and signing method) are still verified, so the
+// payload can be trusted, but an expired token is accepted.
+//
+// This exists ONLY for the refresh-token flow, where the access token is just a
+// carrier for the user id and is expected to be expired. Do not use it for
+// authenticating requests — use VerifyToken, which enforces expiry.
+func (maker *JWTMaker) VerifyTokenIgnoringExpiry(token string) (*Payload, error) {
+	keyFunc := func(t *jwt.Token) (interface{}, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, ErrInvalidToken
+		}
 		return []byte(maker.secretKey), nil
-	})
+	}
+
+	// WithoutClaimsValidation skips the exp/nbf checks while still verifying the
+	// signature via keyFunc, so a forged or tampered token is still rejected.
+	parser := jwt.NewParser(
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithoutClaimsValidation(),
+	)
+
+	jwtToken, err := parser.ParseWithClaims(token, &Payload{}, keyFunc)
 	if err != nil {
+		if errors.Is(err, jwt.ErrTokenMalformed) || errors.Is(err, jwt.ErrTokenSignatureInvalid) {
+			return nil, ErrInvalidToken
+		}
 		return nil, err
 	}
 
