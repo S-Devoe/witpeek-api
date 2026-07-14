@@ -769,6 +769,118 @@ func (q *Queries) RecalculateUserLikesCount(ctx context.Context, id string) erro
 	return err
 }
 
+const searchUsers = `-- name: SearchUsers :many
+SELECT
+    u.id,
+    u.name,
+    u.first_name,
+    u.last_name,
+    u.username,
+    u.profile_type,
+    u.image_url,
+    u.country,
+    EXISTS (
+        SELECT 1
+        FROM follows f
+        WHERE f.follower_id = $3
+          AND f.followed_id = u.id
+    ) AS is_following
+FROM users u
+WHERE u.id != $3
+  AND u.is_suspended = false
+  AND (
+      u.username ILIKE $4 || '%'
+      OR u.name ILIKE '%' || $4 || '%'
+      OR u.first_name ILIKE $4 || '%'
+      OR u.last_name ILIKE $4 || '%'
+  )
+ORDER BY
+    -- Exact/prefix username matches first, then everyone else, then alphabetical.
+    (u.username ILIKE $4 || '%') DESC,
+    u.username ASC NULLS LAST,
+    u.id ASC
+LIMIT $1 OFFSET $2
+`
+
+type SearchUsersParams struct {
+	Limit         int32       `json:"limit"`
+	Offset        int32       `json:"offset"`
+	CurrentUserID string      `json:"currentUserId"`
+	Query         pgtype.Text `json:"query"`
+}
+
+type SearchUsersRow struct {
+	ID          string          `json:"id"`
+	Name        pgtype.Text     `json:"name"`
+	FirstName   pgtype.Text     `json:"firstName"`
+	LastName    pgtype.Text     `json:"lastName"`
+	Username    pgtype.Text     `json:"username"`
+	ProfileType UserProfileType `json:"profileType"`
+	ImageUrl    pgtype.Text     `json:"imageUrl"`
+	Country     string          `json:"country"`
+	IsFollowing bool            `json:"isFollowing"`
+}
+
+func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error) {
+	rows, err := q.db.Query(ctx, searchUsers,
+		arg.Limit,
+		arg.Offset,
+		arg.CurrentUserID,
+		arg.Query,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchUsersRow{}
+	for rows.Next() {
+		var i SearchUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.FirstName,
+			&i.LastName,
+			&i.Username,
+			&i.ProfileType,
+			&i.ImageUrl,
+			&i.Country,
+			&i.IsFollowing,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchUsersCount = `-- name: SearchUsersCount :one
+SELECT COUNT(*)
+FROM users u
+WHERE u.id != $1
+  AND u.is_suspended = false
+  AND (
+      u.username ILIKE $2 || '%'
+      OR u.name ILIKE '%' || $2 || '%'
+      OR u.first_name ILIKE $2 || '%'
+      OR u.last_name ILIKE $2 || '%'
+  )
+`
+
+type SearchUsersCountParams struct {
+	CurrentUserID string      `json:"currentUserId"`
+	Query         pgtype.Text `json:"query"`
+}
+
+func (q *Queries) SearchUsersCount(ctx context.Context, arg SearchUsersCountParams) (int64, error) {
+	row := q.db.QueryRow(ctx, searchUsersCount, arg.CurrentUserID, arg.Query)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const toggleUserLocationEnabled = `-- name: ToggleUserLocationEnabled :exec
 UPDATE users
 SET location_enabled = NOT location_enabled

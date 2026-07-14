@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/redis/go-redis/v9"
 	"github.com/witpeek/config"
 	"github.com/witpeek/infra/cloudinary"
 	getstream "github.com/witpeek/infra/get-stream"
@@ -118,21 +119,16 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 		logger.PrintInfo("RabbitMQ not configured - workers will use Redis streams", nil)
 	}
 
-	// Offline reverse geocoder used to resolve coordinates to a state code
-	// (e.g. US-TX, NG-LA) for the local/national/international feeds.
-	// Warm it in the background: loading the boundary dataset takes a few
-	// seconds and shouldn't delay server startup.
-	geocoder := geo.NewRgeoGeocoder()
-	go func() {
-		if err := geocoder.Warm(); err != nil {
-			logger.PrintError(fmt.Errorf("error loading reverse-geocoding dataset: %w", err), map[string]string{
-				"config": "geo",
-				"error":  err.Error(),
-			})
-		} else {
-			logger.PrintInfo("Reverse-geocoding dataset loaded", nil)
-		}
-	}()
+	// Reverse geocoder used to resolve coordinates to a state code
+	// (e.g. US-TX, NG-LA) for the local/national/international feeds. It calls a
+	// lightweight HTTP API instead of loading a boundary dataset into memory,
+	// so it stays well within small-instance memory limits, and caches results
+	// in Redis keyed by rounded coordinates.
+	var geoRedis *redis.Client
+	if redisClient != nil {
+		geoRedis = redisClient.Client
+	}
+	geocoder := geo.NewHTTPGeocoder(config.GeocoderBaseURL, geoRedis)
 
 	server := &deps.Dependencies{
 		Store:           store,

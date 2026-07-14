@@ -201,6 +201,8 @@ type Querier interface {
 	RemoveTrustedContact(ctx context.Context, arg RemoveTrustedContactParams) error
 	SearchFilesByName(ctx context.Context, arg SearchFilesByNameParams) ([]SearchFilesByNameRow, error)
 	SearchMessagesByContent(ctx context.Context, arg SearchMessagesByContentParams) ([]SearchMessagesByContentRow, error)
+	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
+	SearchUsersCount(ctx context.Context, arg SearchUsersCountParams) (int64, error)
 	ToggleUserLocationEnabled(ctx context.Context, id string) error
 	UnfollowUser(ctx context.Context, arg UnfollowUserParams) error
 	UnlikeComment(ctx context.Context, arg UnlikeCommentParams) error

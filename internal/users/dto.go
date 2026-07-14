@@ -194,22 +194,22 @@ func ToLoggedInUserResponse(u db.GetUserByIdOrEmailorFullPhoneNumberRow) UserRes
 // ToLoggedInUserWithMedicalResponse converts a GetLoggedInUserWithMedicalInfoRow to UserResponseWithLocation
 func ToLoggedInUserWithMedicalResponse(u db.GetLoggedInUserWithMedicalInfoRow) UserResponseWithLocation {
 	resp := UserResponseWithLocation{
-		ID:                u.ID,
-		Name:              helpers.PGTextToStringOrNil(u.Name),
-		PhoneNumber:       u.PhoneNumber,
-		CountryDialCode:   u.CountryDialCode,
-		Country:           u.Country,
-		IsAccountVerified: u.IsAccountVerified,
-		IsSuspended:       u.IsSuspended,
-		ImageUrl:          helpers.PGTextToStringOrNil(u.ImageUrl),
-		FullPhoneNumber:   u.FullPhoneNumber,
-		Email:             helpers.PGTextToStringOrNil(u.Email),
-		FirstName:         helpers.PGTextToStringOrNil(u.FirstName),
-		LastName:          helpers.PGTextToStringOrNil(u.LastName),
-		ProfileType:       u.ProfileType,
-		Username:          helpers.PGTextToStringOrNil(u.Username),
-		CreatedAt:         u.CreatedAt,
-		UpdatedAt:         u.UpdatedAt,
+		ID:                  u.ID,
+		Name:                helpers.PGTextToStringOrNil(u.Name),
+		PhoneNumber:         u.PhoneNumber,
+		CountryDialCode:     u.CountryDialCode,
+		Country:             u.Country,
+		IsAccountVerified:   u.IsAccountVerified,
+		IsSuspended:         u.IsSuspended,
+		ImageUrl:            helpers.PGTextToStringOrNil(u.ImageUrl),
+		FullPhoneNumber:     u.FullPhoneNumber,
+		Email:               helpers.PGTextToStringOrNil(u.Email),
+		FirstName:           helpers.PGTextToStringOrNil(u.FirstName),
+		LastName:            helpers.PGTextToStringOrNil(u.LastName),
+		ProfileType:         u.ProfileType,
+		Username:            helpers.PGTextToStringOrNil(u.Username),
+		CreatedAt:           u.CreatedAt,
+		UpdatedAt:           u.UpdatedAt,
 		LocationEnabled:     u.LocationEnabled,
 		Latitude:            u.Latitude,
 		Longitude:           u.Longitude,
@@ -312,6 +312,43 @@ func ToNearbyUserResponse(u db.GetNearbyUsersRow, isLive bool, streamID string) 
 		StreamID:    streamIDPtr,
 		Latitude:    u.Latitude,
 		Longitude:   u.Longitude,
+	}
+}
+
+// SearchUserResponse is a single result of the user-search endpoint.
+type SearchUserResponse struct {
+	ID          string             `json:"id"`
+	Name        *string            `json:"name"`
+	FirstName   *string            `json:"firstName"`
+	LastName    *string            `json:"lastName"`
+	Username    *string            `json:"username"`
+	ProfileType db.UserProfileType `json:"profileType"`
+	ImageUrl    *string            `json:"imageUrl"`
+	Country     string             `json:"country"`
+	IsFollowing bool               `json:"isFollowing"`
+	IsLive      bool               `json:"isLive"`
+	StreamID    *string            `json:"streamId,omitempty"`
+}
+
+// ToSearchUserResponse converts a SearchUsersRow (+ live status) to the DTO.
+func ToSearchUserResponse(u db.SearchUsersRow, isLive bool, streamID string) SearchUserResponse {
+	var streamIDPtr *string
+	if isLive && streamID != "" {
+		streamIDPtr = &streamID
+	}
+
+	return SearchUserResponse{
+		ID:          u.ID,
+		Name:        helpers.PGTextToStringOrNil(u.Name),
+		FirstName:   helpers.PGTextToStringOrNil(u.FirstName),
+		LastName:    helpers.PGTextToStringOrNil(u.LastName),
+		Username:    helpers.PGTextToStringOrNil(u.Username),
+		ProfileType: u.ProfileType,
+		ImageUrl:    helpers.PGTextToStringOrNil(u.ImageUrl),
+		Country:     u.Country,
+		IsFollowing: u.IsFollowing,
+		IsLive:      isLive,
+		StreamID:    streamIDPtr,
 	}
 }
 
