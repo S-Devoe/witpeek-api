@@ -37,18 +37,24 @@ func (h *Handler) RefreshTokenHandler(ctx *fiber.Ctx) error {
 	if !v.Valid() {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
-	payload, err := h.Deps.TokenMaker.GetAccessTokenPayload(req.AccessToken)
+	// The access token is only used to recover the user id here, so an expired
+	// one is fine — VerifyTokenIgnoringExpiry verifies the signature but ignores
+	// expiry. The refresh token is the credential that authorizes new tokens.
+	payload, err := h.Deps.TokenMaker.VerifyTokenIgnoringExpiry(req.AccessToken)
 	if err != nil {
 		return responses.InvalidToken(ctx)
 	}
 
+	// Look up and validate the refresh token (must exist, belong to this user,
+	// and not be revoked/expired).
 	refreshToken, err := tokens.GetRefreshTokenByID(h.Deps.RedisClient, req.RefreshToken, payload.Sub)
 	if err != nil {
 		return responses.InvalidToken(ctx)
 	}
 
-	err = tokens.DeleteRefreshTokenByTokenID(h.Deps.RedisClient, refreshToken.Token)
-	if err != nil {
+	// Rotate: the refresh token is single-use, so delete it before issuing a new
+	// pair. A replay of the same refresh token will now fail the lookup above.
+	if err := tokens.DeleteRefreshTokenByTokenID(h.Deps.RedisClient, refreshToken.Token); err != nil {
 		return responses.ServerError(ctx, err)
 	}
 
@@ -56,7 +62,11 @@ func (h *Handler) RefreshTokenHandler(ctx *fiber.Ctx) error {
 	if err != nil {
 		return responses.ServerError(ctx, err)
 	}
+
 	newAccessToken, _, err := h.Deps.TokenMaker.CreateToken(payload.Sub, h.Deps.Config.AccessTokenTTL)
+	if err != nil {
+		return responses.ServerError(ctx, err)
+	}
 
 	return responses.OKResponse(ctx, RefreshTokenResponse{
 		AccessToken:  newAccessToken,

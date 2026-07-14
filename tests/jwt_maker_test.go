@@ -179,6 +179,68 @@ func TestPayloadValid(t *testing.T) {
 	})
 }
 
+func TestVerifyTokenIgnoringExpiry(t *testing.T) {
+	const secret = "12345678901234567890123456789012"
+
+	t.Run("returns payload for an expired token (used by refresh flow)", func(t *testing.T) {
+		maker, err := tokenizer.NewJWTMaker(secret)
+		require.NoError(t, err)
+
+		userID := RandomULID()
+
+		// Expired access token, exactly the case the refresh endpoint must handle.
+		token, _, err := maker.CreateToken(userID, -time.Hour)
+		require.NoError(t, err)
+
+		// VerifyToken (strict) must still reject it...
+		_, err = maker.VerifyToken(token)
+		require.ErrorIs(t, err, tokenizer.ErrExpiredToken)
+
+		// ...but the refresh path recovers the user id anyway.
+		payload, err := maker.VerifyTokenIgnoringExpiry(token)
+		require.NoError(t, err)
+		require.NotNil(t, payload)
+		require.Equal(t, userID, payload.Sub)
+	})
+
+	t.Run("also works for a still-valid token", func(t *testing.T) {
+		maker, err := tokenizer.NewJWTMaker(secret)
+		require.NoError(t, err)
+
+		userID := RandomULID()
+		token, _, err := maker.CreateToken(userID, time.Hour)
+		require.NoError(t, err)
+
+		payload, err := maker.VerifyTokenIgnoringExpiry(token)
+		require.NoError(t, err)
+		require.Equal(t, userID, payload.Sub)
+	})
+
+	t.Run("rejects a token signed with a different secret", func(t *testing.T) {
+		maker1, err := tokenizer.NewJWTMaker(secret)
+		require.NoError(t, err)
+		maker2, err := tokenizer.NewJWTMaker("abcdefghijklmnopqrstuvwxyz123456")
+		require.NoError(t, err)
+
+		token, _, err := maker1.CreateToken(RandomULID(), -time.Hour)
+		require.NoError(t, err)
+
+		// Signature is still enforced even though expiry is ignored.
+		payload, err := maker2.VerifyTokenIgnoringExpiry(token)
+		require.Error(t, err)
+		require.Nil(t, payload)
+	})
+
+	t.Run("rejects a malformed token", func(t *testing.T) {
+		maker, err := tokenizer.NewJWTMaker(secret)
+		require.NoError(t, err)
+
+		payload, err := maker.VerifyTokenIgnoringExpiry("not.a.jwt")
+		require.Error(t, err)
+		require.Nil(t, payload)
+	})
+}
+
 func TestTokenRoundTrip(t *testing.T) {
 	t.Run("success - token round trip", func(t *testing.T) {
 		secret := "12345678901234567890123456789012"
