@@ -315,3 +315,47 @@ FROM (
 ) sub
 WHERE u.id = sub.author_id
   AND u.likes_count != sub.total_likes;
+
+-- name: SearchUsers :many
+SELECT
+    u.id,
+    u.name,
+    u.first_name,
+    u.last_name,
+    u.username,
+    u.profile_type,
+    u.image_url,
+    u.country,
+    EXISTS (
+        SELECT 1
+        FROM follows f
+        WHERE f.follower_id = sqlc.arg(current_user_id)
+          AND f.followed_id = u.id
+    ) AS is_following
+FROM users u
+WHERE u.id != sqlc.arg(current_user_id)
+  AND u.is_suspended = false
+  AND (
+      u.username ILIKE sqlc.arg(query) || '%'
+      OR u.name ILIKE '%' || sqlc.arg(query) || '%'
+      OR u.first_name ILIKE sqlc.arg(query) || '%'
+      OR u.last_name ILIKE sqlc.arg(query) || '%'
+  )
+ORDER BY
+    -- Exact/prefix username matches first, then everyone else, then alphabetical.
+    (u.username ILIKE sqlc.arg(query) || '%') DESC,
+    u.username ASC NULLS LAST,
+    u.id ASC
+LIMIT $1 OFFSET $2;
+
+-- name: SearchUsersCount :one
+SELECT COUNT(*)
+FROM users u
+WHERE u.id != sqlc.arg(current_user_id)
+  AND u.is_suspended = false
+  AND (
+      u.username ILIKE sqlc.arg(query) || '%'
+      OR u.name ILIKE '%' || sqlc.arg(query) || '%'
+      OR u.first_name ILIKE sqlc.arg(query) || '%'
+      OR u.last_name ILIKE sqlc.arg(query) || '%'
+  );

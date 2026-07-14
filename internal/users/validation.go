@@ -2,6 +2,7 @@ package users
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/oklog/ulid"
@@ -176,6 +177,29 @@ func validateGetUsersByLocationQuery(v *validator.Validator, query *GetNearbyUse
 		v.Check(false, "page cannot exceed 100")
 	}
 
+}
+
+type SearchUsersQuery struct {
+	Query string `query:"q"`
+	Limit int32  `query:"limit"`
+	Page  int32  `query:"page"`
+}
+
+func validateSearchUsersQuery(v *validator.Validator, query *SearchUsersQuery) {
+	q := strings.TrimSpace(query.Query)
+	v.Check(q != "", "q (search term) must be provided")
+	v.Check(len(q) <= 50, "q must not exceed 50 characters")
+	// Limit and page are optional; the pagination helper applies defaults.
+	// Only reject explicit out-of-range values.
+	if query.Limit < 0 {
+		v.Check(false, "limit must be a positive integer")
+	}
+	if query.Limit > 100 {
+		v.Check(false, "limit cannot exceed 100")
+	}
+	if query.Page < 0 {
+		v.Check(false, "page must be a positive integer")
+	}
 }
 
 func validateUserIDParam(v *validator.Validator, c *fiber.Ctx) {

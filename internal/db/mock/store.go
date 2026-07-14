@@ -2503,6 +2503,36 @@ func (mr *MockStoreMockRecorder) SearchMessagesByContent(ctx, arg any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchMessagesByContent", reflect.TypeOf((*MockStore)(nil).SearchMessagesByContent), ctx, arg)
 }
 
+// SearchUsers mocks base method.
+func (m *MockStore) SearchUsers(ctx context.Context, arg db.SearchUsersParams) ([]db.SearchUsersRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SearchUsers", ctx, arg)
+	ret0, _ := ret[0].([]db.SearchUsersRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SearchUsers indicates an expected call of SearchUsers.
+func (mr *MockStoreMockRecorder) SearchUsers(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchUsers", reflect.TypeOf((*MockStore)(nil).SearchUsers), ctx, arg)
+}
+
+// SearchUsersCount mocks base method.
+func (m *MockStore) SearchUsersCount(ctx context.Context, arg db.SearchUsersCountParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SearchUsersCount", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SearchUsersCount indicates an expected call of SearchUsersCount.
+func (mr *MockStoreMockRecorder) SearchUsersCount(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchUsersCount", reflect.TypeOf((*MockStore)(nil).SearchUsersCount), ctx, arg)
+}
+
 // ToggleUserLocationEnabled mocks base method.
 func (m *MockStore) ToggleUserLocationEnabled(ctx context.Context, id string) error {
 	m.ctrl.T.Helper()
