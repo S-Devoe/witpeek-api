@@ -756,6 +756,8 @@ type Post struct {
 	EditedAt      pgtype.Timestamptz `json:"editedAt"`
 	CreatedAt     time.Time          `json:"createdAt"`
 	DeletedAt     pgtype.Timestamptz `json:"deletedAt"`
+	CountryCode   string             `json:"countryCode"`
+	StateCode     string             `json:"stateCode"`
 }
 
 type PostLike struct {
@@ -811,6 +813,8 @@ type User struct {
 	LocationEnabled     bool                 `json:"locationEnabled"`
 	PostCount           int32                `json:"postCount"`
 	LikesCount          int32                `json:"likesCount"`
+	CountryCode         string               `json:"countryCode"`
+	StateCode           string               `json:"stateCode"`
 }
 
 type UserDevice struct {

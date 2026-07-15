@@ -1578,7 +1578,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves posts with pagination support using cursor-based pagination and geo-based filtering.\nThe user's state and country are derived server-side from latitude/longitude.\npostType=local returns posts in the user's state (e.g. Texas, Lagos).\npostType=national returns posts in the same country but in other states.\npostType=international returns posts from other countries.",
+                "description": "Retrieves posts with cursor-based pagination and geo-based filtering.\nThe viewer's country/state are derived server-side and stored on the user\n(updated whenever the app reports their location), so only the feed tag is sent.\npostType=local returns posts in the user's state (e.g. Texas, Lagos).\npostType=national returns posts in the same country but in other states.\npostType=international returns posts from other countries.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1594,29 +1594,6 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by post type (local, national, international)",
                         "name": "postType",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "number",
-                        "format": "float64",
-                        "description": "User's current latitude",
-                        "name": "latitude",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "number",
-                        "format": "float64",
-                        "description": "User's current longitude",
-                        "name": "longitude",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "User's current country code (e.g. NG, US)",
-                        "name": "countryCode",
                         "in": "query",
                         "required": true
                     },
@@ -1721,6 +1698,34 @@ const docTemplate = `{
                             "items": {
                                 "$ref": "#/definitions/posts.PostResponse"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/posts/map": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns every non-deleted post created in the last 24 hours (up to\n500, newest first) for the map view. No geo bucketing and no\npagination — each post carries its coordinates so the client can\npin it. The payload is the same for all viewers and is cached\nglobally in Redis for a short window, so is_liked is always false.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "posts"
+                ],
+                "summary": "Get posts for the map",
+                "responses": {
+                    "200": {
+                        "description": "Map posts retrieved successfully",
+                        "schema": {
+                            "$ref": "#/definitions/posts.GetPostsForMapResponse"
                         }
                     }
                 }
@@ -2242,6 +2247,48 @@ const docTemplate = `{
                         "format": "float64",
                         "description": "Longitude of the current user",
                         "name": "longitude",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of users to retrieve (default: 10, max: 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number for pagination (default: 1)",
+                        "name": "page",
+                        "in": "query"
+                    }
+                ],
+                "responses": {}
+            }
+        },
+        "/users/search": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Searches users by name or username. Returns each user's id, name,\nusername, image, country, profile type, whether the current user\nfollows them, and their live status.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Search users",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Search term (matched against name and username)",
+                        "name": "q",
                         "in": "query",
                         "required": true
                     },
@@ -3489,6 +3536,17 @@ const docTemplate = `{
                 }
             }
         },
+        "posts.GetPostsForMapResponse": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/posts.PostResponse"
+                    }
+                }
+            }
+        },
         "posts.LikedPostResponse": {
             "type": "object",
             "properties": {
@@ -3548,6 +3606,9 @@ const docTemplate = `{
                 "content": {
                     "type": "string"
                 },
+                "countryCode": {
+                    "type": "string"
+                },
                 "createdAt": {
                     "type": "string"
                 },
@@ -3583,6 +3644,9 @@ const docTemplate = `{
                 },
                 "mediaData": {
                     "$ref": "#/definitions/posts.MediaDataParams"
+                },
+                "stateCode": {
+                    "type": "string"
                 },
                 "viewsCount": {
                     "type": "integer"

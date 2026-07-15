@@ -136,6 +136,9 @@ func TestPostCountsConsistency(t *testing.T) {
 	// =====================================================================
 	t.Run("GetLocalPosts returns accurate counts", func(t *testing.T) {
 		ts.MockStore.EXPECT().
+			GetUserFeedLocation(gomock.Any(), gomock.Any()).
+			Return(db.GetUserFeedLocationRow{CountryCode: "US", StateCode: "US-NY", HasLocation: true}, nil)
+		ts.MockStore.EXPECT().
 			GetLocalPosts(gomock.Any(), gomock.Any()).
 			Return([]db.GetLocalPostsRow{localPostsRow}, nil)
 
@@ -272,6 +275,9 @@ func TestPostCountsConsistency(t *testing.T) {
 			IsLiked:       true,
 		}
 		ts.MockStore.EXPECT().
+			GetUserFeedLocation(gomock.Any(), gomock.Any()).
+			Return(db.GetUserFeedLocationRow{CountryCode: "US", StateCode: "US-NY", HasLocation: true}, nil)
+		ts.MockStore.EXPECT().
 			GetLocalPosts(gomock.Any(), gomock.Any()).
 			Return([]db.GetLocalPostsRow{consistentLocalPostsRow}, nil)
 
@@ -359,6 +365,9 @@ func TestPostCountsConsistency(t *testing.T) {
 			AuthorName:    pgtype.Text{String: "Author", Valid: true},
 		}
 		ts.MockStore.EXPECT().
+			GetUserFeedLocation(gomock.Any(), gomock.Any()).
+			Return(db.GetUserFeedLocationRow{CountryCode: "US", StateCode: "US-NY", HasLocation: true}, nil)
+		ts.MockStore.EXPECT().
 			GetLocalPosts(gomock.Any(), gomock.Any()).
 			Return([]db.GetLocalPostsRow{zeroLocalPostsRow}, nil)
 
@@ -434,6 +443,9 @@ func TestPostCountsConsistency(t *testing.T) {
 			},
 		}
 
+		ts.MockStore.EXPECT().
+			GetUserFeedLocation(gomock.Any(), gomock.Any()).
+			Return(db.GetUserFeedLocationRow{CountryCode: "US", StateCode: "US-NY", HasLocation: true}, nil)
 		ts.MockStore.EXPECT().
 			GetLocalPosts(gomock.Any(), gomock.Any()).
 			Return(rows, nil)

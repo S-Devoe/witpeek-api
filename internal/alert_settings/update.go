@@ -83,12 +83,15 @@ func (h *Handler) UpdateAlertSettingsHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	// If location was updated, sync with user's location
+	// If location was updated, sync with user's location (and derived codes).
 	if req.Latitude != nil && req.Longitude != nil {
+		countryCode, stateCode := h.geocodeCodes(*req.Latitude, *req.Longitude)
 		err = h.Deps.Store.UpdateUserLocation(goCtx, db.UpdateUserLocationParams{
-			ID:        userID,
-			Latitude:  *req.Latitude,
-			Longitude: *req.Longitude,
+			ID:          userID,
+			Latitude:    *req.Latitude,
+			Longitude:   *req.Longitude,
+			CountryCode: countryCode,
+			StateCode:   stateCode,
 		})
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{

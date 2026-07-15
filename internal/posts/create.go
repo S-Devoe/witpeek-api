@@ -42,15 +42,25 @@ func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	// Derive the state-level location code (e.g. US-TX, NG-LA) from the
-	// post's coordinates so feed bucketing doesn't depend on the value the
-	// client sends. The client-supplied code is kept as a fallback when the
-	// coordinates can't be resolved.
+	// Derive structured country/state codes (e.g. US, US-TX) from the post's
+	// coordinates so feed bucketing doesn't depend on the value the client
+	// sends. When geocoding is unavailable, fall back to parsing the
+	// client-supplied location code so the post is still bucketable.
 	locationCode := req.LocationCode
+	var countryCode, stateCode string
 	if h.Deps.Geocoder != nil {
-		if loc, geoErr := h.Deps.Geocoder.ReverseGeocode(req.Latitude, req.Longitude); geoErr == nil && loc.StateCode != "" {
-			locationCode = loc.StateCode
+		if loc, geoErr := h.Deps.Geocoder.ReverseGeocode(req.Latitude, req.Longitude); geoErr == nil {
+			countryCode = loc.CountryCode
+			stateCode = loc.StateCode
+			if loc.StateCode != "" {
+				locationCode = loc.StateCode
+			} else if loc.CountryCode != "" {
+				locationCode = loc.CountryCode
+			}
 		}
+	}
+	if countryCode == "" {
+		countryCode, stateCode = splitLocationCode(locationCode)
 	}
 
 	arg := db.CreatePostParams{
@@ -60,6 +70,8 @@ func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
 		Longitude:    req.Longitude,
 		Latitude:     req.Latitude,
 		LocationCode: locationCode,
+		CountryCode:  countryCode,
+		StateCode:    stateCode,
 	}
 
 	if mediaJSON, err := MarshalMediaData(req.MediaData); err == nil {

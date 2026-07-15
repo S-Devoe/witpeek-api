@@ -139,6 +139,10 @@ type Querier interface {
 	GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPostByIDRow, error)
 	GetPostCounts(ctx context.Context, arg GetPostCountsParams) (GetPostCountsRow, error)
 	GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorIDParams) ([]GetPostsByAuthorIDRow, error)
+	// All non-deleted posts created in the last 24 hours, newest first, for the
+	// map view. No geo bucketing and no per-viewer fields (is_liked) so the result
+	// is identical for everyone and can be cached under a single global key.
+	GetPostsForMap(ctx context.Context) ([]GetPostsForMapRow, error)
 	GetRecentChatsForUser(ctx context.Context, arg GetRecentChatsForUserParams) ([]GetRecentChatsForUserRow, error)
 	GetStreamViewers(ctx context.Context, arg GetStreamViewersParams) ([]GetStreamViewersRow, error)
 	GetStreamViewersCount(ctx context.Context, streamID string) (int64, error)
@@ -159,6 +163,7 @@ type Querier interface {
 	GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg GetUserByIdOrEmailorFullPhoneNumberParams) (GetUserByIdOrEmailorFullPhoneNumberRow, error)
 	GetUserChatHistory(ctx context.Context, arg GetUserChatHistoryParams) ([]GetUserChatHistoryRow, error)
 	GetUserChatsWithLastMessage(ctx context.Context, userID string) ([]GetUserChatsWithLastMessageRow, error)
+	GetUserFeedLocation(ctx context.Context, id string) (GetUserFeedLocationRow, error)
 	GetUserFollowersDetailsByUserID(ctx context.Context, arg GetUserFollowersDetailsByUserIDParams) ([]GetUserFollowersDetailsByUserIDRow, error)
 	GetUserFollowingDetailsByUserID(ctx context.Context, arg GetUserFollowingDetailsByUserIDParams) ([]GetUserFollowingDetailsByUserIDRow, error)
 	GetUserIncidentResponses(ctx context.Context, arg GetUserIncidentResponsesParams) ([]GetUserIncidentResponsesRow, error)
@@ -217,6 +222,7 @@ type Querier interface {
 	UpdateMessage(ctx context.Context, arg UpdateMessageParams) (Message, error)
 	UpdateParticipantRole(ctx context.Context, arg UpdateParticipantRoleParams) (ChatParticipant, error)
 	UpdateResponderStatus(ctx context.Context, arg UpdateResponderStatusParams) (IncidentResponder, error)
+	UpdateUserGeoCodes(ctx context.Context, arg UpdateUserGeoCodesParams) error
 	UpdateUserLocation(ctx context.Context, arg UpdateUserLocationParams) error
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error)
 	UpdateViewerEngagement(ctx context.Context, arg UpdateViewerEngagementParams) error

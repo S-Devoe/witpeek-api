@@ -49,7 +49,7 @@ func validateCreatePostRequest(v *validator.Validator, post *CreatePostRequest) 
 	}
 }
 
-func validateGetPaginatedPostsParams(v *validator.Validator, postType string, cursor *string, latitude, longitude float64, countryCode string) {
+func validateGetPaginatedPostsParams(v *validator.Validator, postType string, cursor *string) {
 	validPostTypes := map[string]bool{
 		"local":         true,
 		"national":      true,
@@ -58,10 +58,6 @@ func validateGetPaginatedPostsParams(v *validator.Validator, postType string, cu
 	if _, ok := validPostTypes[postType]; !ok {
 		v.Check(false, "postType must be one of 'local', 'national', or 'international'")
 	}
-
-	v.Check(latitude >= -90 && latitude <= 90, "latitude must be between -90 and 90")
-	v.Check(longitude >= -180 && longitude <= 180, "longitude must be between -180 and 180")
-	v.Check(countryCode != "", "countryCode is required")
 
 	if cursor != nil && strings.TrimSpace(*cursor) != "" {
 		_, err := ulid.Parse(*cursor)

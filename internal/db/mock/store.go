@@ -1682,6 +1682,21 @@ func (mr *MockStoreMockRecorder) GetPostsByAuthorID(ctx, arg any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPostsByAuthorID", reflect.TypeOf((*MockStore)(nil).GetPostsByAuthorID), ctx, arg)
 }
 
+// GetPostsForMap mocks base method.
+func (m *MockStore) GetPostsForMap(ctx context.Context) ([]db.GetPostsForMapRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetPostsForMap", ctx)
+	ret0, _ := ret[0].([]db.GetPostsForMapRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetPostsForMap indicates an expected call of GetPostsForMap.
+func (mr *MockStoreMockRecorder) GetPostsForMap(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPostsForMap", reflect.TypeOf((*MockStore)(nil).GetPostsForMap), ctx)
+}
+
 // GetRecentChatsForUser mocks base method.
 func (m *MockStore) GetRecentChatsForUser(ctx context.Context, arg db.GetRecentChatsForUserParams) ([]db.GetRecentChatsForUserRow, error) {
 	m.ctrl.T.Helper()
@@ -1935,6 +1950,21 @@ func (m *MockStore) GetUserChatsWithLastMessage(ctx context.Context, userID stri
 func (mr *MockStoreMockRecorder) GetUserChatsWithLastMessage(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserChatsWithLastMessage", reflect.TypeOf((*MockStore)(nil).GetUserChatsWithLastMessage), ctx, userID)
+}
+
+// GetUserFeedLocation mocks base method.
+func (m *MockStore) GetUserFeedLocation(ctx context.Context, id string) (db.GetUserFeedLocationRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserFeedLocation", ctx, id)
+	ret0, _ := ret[0].(db.GetUserFeedLocationRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserFeedLocation indicates an expected call of GetUserFeedLocation.
+func (mr *MockStoreMockRecorder) GetUserFeedLocation(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserFeedLocation", reflect.TypeOf((*MockStore)(nil).GetUserFeedLocation), ctx, id)
 }
 
 // GetUserFollowersDetailsByUserID mocks base method.
@@ -2733,6 +2763,20 @@ func (m *MockStore) UpdateResponderStatus(ctx context.Context, arg db.UpdateResp
 func (mr *MockStoreMockRecorder) UpdateResponderStatus(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateResponderStatus", reflect.TypeOf((*MockStore)(nil).UpdateResponderStatus), ctx, arg)
+}
+
+// UpdateUserGeoCodes mocks base method.
+func (m *MockStore) UpdateUserGeoCodes(ctx context.Context, arg db.UpdateUserGeoCodesParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserGeoCodes", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateUserGeoCodes indicates an expected call of UpdateUserGeoCodes.
+func (mr *MockStoreMockRecorder) UpdateUserGeoCodes(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserGeoCodes", reflect.TypeOf((*MockStore)(nil).UpdateUserGeoCodes), ctx, arg)
 }
 
 // UpdateUserLocation mocks base method.

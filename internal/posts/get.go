@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -25,8 +24,9 @@ type GetAllPostsResponse struct {
 }
 
 // @Summary Get paginated posts
-// @Description Retrieves posts with pagination support using cursor-based pagination and geo-based filtering.
-// @Description The user's state and country are derived server-side from latitude/longitude.
+// @Description Retrieves posts with cursor-based pagination and geo-based filtering.
+// @Description The viewer's country/state are derived server-side and stored on the user
+// @Description (updated whenever the app reports their location), so only the feed tag is sent.
 // @Description postType=local returns posts in the user's state (e.g. Texas, Lagos).
 // @Description postType=national returns posts in the same country but in other states.
 // @Description postType=international returns posts from other countries.
@@ -34,9 +34,6 @@ type GetAllPostsResponse struct {
 // @Accept json
 // @Produce json
 // @Param postType query string true "Filter by post type (local, national, international)"
-// @Param latitude query float64 true "User's current latitude"
-// @Param longitude query float64 true "User's current longitude"
-// @Param countryCode query string true "User's current country code (e.g. NG, US)"
 // @Param cursor query string false "Cursor for pagination (ULID of last post)"
 // @Success 200 {object} GetAllPostsResponse "Posts retrieved successfully"
 // @Security BearerAuth
@@ -47,17 +44,10 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 
 	cursor := c.Query("cursor", "")
 	postType := strings.TrimSpace(c.Query("postType", "local"))
-	countryCode := strings.TrimSpace(c.Query("countryCode", ""))
 	limit := 10
 
-	// Parse latitude and longitude from query params
-	latStr := c.Query("latitude", "0")
-	lngStr := c.Query("longitude", "0")
-	latitude, _ := strconv.ParseFloat(latStr, 64)
-	longitude, _ := strconv.ParseFloat(lngStr, 64)
-
 	v := validator.New()
-	validateGetPaginatedPostsParams(v, postType, &cursor, latitude, longitude, countryCode)
+	validateGetPaginatedPostsParams(v, postType, &cursor)
 	if !v.Valid() {
 		return responses.ValidationFailed(c, v.Errors)
 	}
@@ -65,127 +55,52 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	// Derive the viewer's state (e.g. US-TX, NG-LA) and country from their
-	// coordinates. Posts store the same state-level location_code, so local =
-	// same state, national = same country but another state. The radius is
-	// only used as a fallback when the state can't be resolved.
-	stateCode, resolvedCountryCode := h.ResolveViewerLocation(latitude, longitude, countryCode)
-	radius := LocalRadius(resolvedCountryCode)
+	// The viewer's country/state (e.g. US, US-TX) are derived server-side and
+	// stored on the user, so the client only sends the feed tag. local = same
+	// state, national = same country but another state, international = other
+	// countries.
+	countryCode, stateCode, hasLocation := h.resolveViewerFeedLocation(goCtx, loggedInUserId)
 
 	var postResponses []PostResponse = []PostResponse{}
 	var fetchErr error
 
-	switch postType {
-	case "local":
-		posts, err := h.Deps.Store.GetLocalPosts(goCtx, db.GetLocalPostsParams{
-			CurrentUserID: helpers.StringToPGText(loggedInUserId),
-			StateCode:     stateCode,
-			Longitude:     longitude,
-			Latitude:      latitude,
-			Radius:        radius,
-			Cursor:        cursor,
-			Limit:         int32(limit) + 1,
-		})
-		fetchErr = err
-		if err == nil {
+	// Without a resolvable location there is nothing to bucket against, so the
+	// feed is empty until the app reports the user's location.
+	if hasLocation {
+		switch postType {
+		case "local":
+			posts, err := h.Deps.Store.GetLocalPosts(goCtx, db.GetLocalPostsParams{
+				CurrentUserID: helpers.StringToPGText(loggedInUserId),
+				StateCode:     stateCode,
+				Cursor:        cursor,
+				Limit:         int32(limit) + 1,
+			})
+			fetchErr = err
 			for _, post := range posts {
-				mediaData, _ := UnmarshalMediaData(post.MediaData)
-				postResponses = append(postResponses, PostResponse{
-					ID:                post.ID,
-					AuthorID:          post.AuthorID,
-					Content:           helpers.PGTextToStringOrNil(post.Content),
-					MediaData:         mediaData,
-					LocationCode:      post.LocationCode,
-					Latitude:          post.Latitude,
-					Longitude:         post.Longitude,
-					LikesCount:        post.LikesCount,
-					CommentsCount:     post.CommentsCount,
-					ViewsCount:        post.ViewsCount,
-					IsPinned:          post.IsPinned,
-					IsEdited:          post.IsEdited,
-					EditedAt:          helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
-					CreatedAt:         post.CreatedAt,
-					DeletedAt:         helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
-					IsLiked:           post.IsLiked,
-					AuthorName:        helpers.PGTextToStringOrNil(post.AuthorName),
-					AuthorUsername:    helpers.PGTextToStringOrNil(post.AuthorUsername),
-					AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
-					AuthorProfileType: post.AuthorProfileType,
-				})
+				postResponses = append(postResponses, ToLocalPostResponse(post))
 			}
-		}
-	case "national":
-		posts, err := h.Deps.Store.GetNationalPosts(goCtx, db.GetNationalPostsParams{
-			CurrentUserID: helpers.StringToPGText(loggedInUserId),
-			CountryCode:   resolvedCountryCode,
-			StateCode:     stateCode,
-			Longitude:     longitude,
-			Latitude:      latitude,
-			Radius:        radius,
-			Cursor:        cursor,
-			Limit:         int32(limit) + 1,
-		})
-		fetchErr = err
-		if err == nil {
+		case "national":
+			posts, err := h.Deps.Store.GetNationalPosts(goCtx, db.GetNationalPostsParams{
+				CurrentUserID: helpers.StringToPGText(loggedInUserId),
+				CountryCode:   countryCode,
+				StateCode:     stateCode,
+				Cursor:        cursor,
+				Limit:         int32(limit) + 1,
+			})
+			fetchErr = err
 			for _, post := range posts {
-				mediaData, _ := UnmarshalMediaData(post.MediaData)
-				postResponses = append(postResponses, PostResponse{
-					ID:                post.ID,
-					AuthorID:          post.AuthorID,
-					Content:           helpers.PGTextToStringOrNil(post.Content),
-					MediaData:         mediaData,
-					LocationCode:      post.LocationCode,
-					Latitude:          post.Latitude,
-					Longitude:         post.Longitude,
-					LikesCount:        post.LikesCount,
-					CommentsCount:     post.CommentsCount,
-					ViewsCount:        post.ViewsCount,
-					IsPinned:          post.IsPinned,
-					IsEdited:          post.IsEdited,
-					EditedAt:          helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
-					CreatedAt:         post.CreatedAt,
-					DeletedAt:         helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
-					IsLiked:           post.IsLiked,
-					AuthorName:        helpers.PGTextToStringOrNil(post.AuthorName),
-					AuthorUsername:    helpers.PGTextToStringOrNil(post.AuthorUsername),
-					AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
-					AuthorProfileType: post.AuthorProfileType,
-				})
+				postResponses = append(postResponses, ToNationalPostResponse(post))
 			}
-		}
-	case "international":
-		posts, err := h.Deps.Store.GetInternationalPosts(goCtx, db.GetInternationalPostsParams{
-			CurrentUserID: helpers.StringToPGText(loggedInUserId),
-			CountryCode:   resolvedCountryCode,
-			Cursor:        cursor,
-			Limit:         int32(limit) + 1,
-		})
-		fetchErr = err
-		if err == nil {
+		case "international":
+			posts, err := h.Deps.Store.GetInternationalPosts(goCtx, db.GetInternationalPostsParams{
+				CurrentUserID: helpers.StringToPGText(loggedInUserId),
+				CountryCode:   countryCode,
+				Cursor:        cursor,
+				Limit:         int32(limit) + 1,
+			})
+			fetchErr = err
 			for _, post := range posts {
-				mediaData, _ := UnmarshalMediaData(post.MediaData)
-				postResponses = append(postResponses, PostResponse{
-					ID:                post.ID,
-					AuthorID:          post.AuthorID,
-					Content:           helpers.PGTextToStringOrNil(post.Content),
-					MediaData:         mediaData,
-					LocationCode:      post.LocationCode,
-					Latitude:          post.Latitude,
-					Longitude:         post.Longitude,
-					LikesCount:        post.LikesCount,
-					CommentsCount:     post.CommentsCount,
-					ViewsCount:        post.ViewsCount,
-					IsPinned:          post.IsPinned,
-					IsEdited:          post.IsEdited,
-					EditedAt:          helpers.PGTimestamptzToTimeOrNil(post.EditedAt),
-					CreatedAt:         post.CreatedAt,
-					DeletedAt:         helpers.PGTimestamptzToTimeOrNil(post.DeletedAt),
-					IsLiked:           post.IsLiked,
-					AuthorName:        helpers.PGTextToStringOrNil(post.AuthorName),
-					AuthorUsername:    helpers.PGTextToStringOrNil(post.AuthorUsername),
-					AuthorImageUrl:    helpers.PGTextToStringOrNil(post.AuthorImageUrl),
-					AuthorProfileType: post.AuthorProfileType,
-				})
+				postResponses = append(postResponses, ToInternationalPostResponse(post))
 			}
 		}
 	}
