@@ -18,9 +18,13 @@ const (
 	// Cache key prefix for single post
 	SinglePostCachePrefix = "posts:single:"
 
+	// Global cache key for the 24h map feed (same payload for every viewer).
+	MapPostsCacheKey = "posts:map:v1"
+
 	// Cache TTL
 	AuthorPostsCacheTTL = 10 * time.Minute // Cache author posts for 10 minutes
 	SinglePostCacheTTL  = 30 * time.Minute // Cache single post for 30 minutes
+	MapPostsCacheTTL    = 60 * time.Second // Cache the global map feed for 60 seconds
 )
 
 // PostCacheInvalidator provides methods to invalidate post-related caches

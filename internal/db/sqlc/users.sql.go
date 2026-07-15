@@ -46,7 +46,7 @@ func (q *Queries) CountNearbyUsersForNotification(ctx context.Context, arg Count
 const createUserPartial = `-- name: CreateUserPartial :one
 INSERT INTO users (id, phone_number, country_dial_code, country, email)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled, post_count, likes_count
+RETURNING id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled, post_count, likes_count, country_code, state_code
 `
 
 type CreateUserPartialParams struct {
@@ -89,6 +89,8 @@ func (q *Queries) CreateUserPartial(ctx context.Context, arg CreateUserPartialPa
 		&i.LocationEnabled,
 		&i.PostCount,
 		&i.LikesCount,
+		&i.CountryCode,
+		&i.StateCode,
 	)
 	return i, err
 }
@@ -573,7 +575,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUse
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled, post_count, likes_count FROM users
+SELECT id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled, post_count, likes_count, country_code, state_code FROM users
 WHERE id = $1
 LIMIT 1
 `
@@ -604,6 +606,8 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.LocationEnabled,
 		&i.PostCount,
 		&i.LikesCount,
+		&i.CountryCode,
+		&i.StateCode,
 	)
 	return i, err
 }
@@ -696,6 +700,38 @@ func (q *Queries) GetUserByIdOrEmailorFullPhoneNumber(ctx context.Context, arg G
 		&i.LikesCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getUserFeedLocation = `-- name: GetUserFeedLocation :one
+SELECT
+  country_code,
+  state_code,
+  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
+  (location IS NOT NULL)::boolean AS has_location
+FROM users
+WHERE id = $1
+`
+
+type GetUserFeedLocationRow struct {
+	CountryCode string  `json:"countryCode"`
+	StateCode   string  `json:"stateCode"`
+	Latitude    float64 `json:"latitude"`
+	Longitude   float64 `json:"longitude"`
+	HasLocation bool    `json:"hasLocation"`
+}
+
+func (q *Queries) GetUserFeedLocation(ctx context.Context, id string) (GetUserFeedLocationRow, error) {
+	row := q.db.QueryRow(ctx, getUserFeedLocation, id)
+	var i GetUserFeedLocationRow
+	err := row.Scan(
+		&i.CountryCode,
+		&i.StateCode,
+		&i.Latitude,
+		&i.Longitude,
+		&i.HasLocation,
 	)
 	return i, err
 }
@@ -892,20 +928,50 @@ func (q *Queries) ToggleUserLocationEnabled(ctx context.Context, id string) erro
 	return err
 }
 
-const updateUserLocation = `-- name: UpdateUserLocation :exec
+const updateUserGeoCodes = `-- name: UpdateUserGeoCodes :exec
 UPDATE users
-SET location = ST_MakePoint($1::float8, $2::float8)::geography
+SET country_code = $1,
+    state_code = $2,
+    updated_at = now()
 WHERE id = $3
 `
 
+type UpdateUserGeoCodesParams struct {
+	CountryCode string `json:"countryCode"`
+	StateCode   string `json:"stateCode"`
+	ID          string `json:"id"`
+}
+
+func (q *Queries) UpdateUserGeoCodes(ctx context.Context, arg UpdateUserGeoCodesParams) error {
+	_, err := q.db.Exec(ctx, updateUserGeoCodes, arg.CountryCode, arg.StateCode, arg.ID)
+	return err
+}
+
+const updateUserLocation = `-- name: UpdateUserLocation :exec
+UPDATE users
+SET location = ST_MakePoint($1::float8, $2::float8)::geography,
+    country_code = $3,
+    state_code = $4,
+    updated_at = now()
+WHERE id = $5
+`
+
 type UpdateUserLocationParams struct {
-	Longitude float64 `json:"longitude"`
-	Latitude  float64 `json:"latitude"`
-	ID        string  `json:"id"`
+	Longitude   float64 `json:"longitude"`
+	Latitude    float64 `json:"latitude"`
+	CountryCode string  `json:"countryCode"`
+	StateCode   string  `json:"stateCode"`
+	ID          string  `json:"id"`
 }
 
 func (q *Queries) UpdateUserLocation(ctx context.Context, arg UpdateUserLocationParams) error {
-	_, err := q.db.Exec(ctx, updateUserLocation, arg.Longitude, arg.Latitude, arg.ID)
+	_, err := q.db.Exec(ctx, updateUserLocation,
+		arg.Longitude,
+		arg.Latitude,
+		arg.CountryCode,
+		arg.StateCode,
+		arg.ID,
+	)
 	return err
 }
 

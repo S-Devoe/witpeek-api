@@ -160,8 +160,28 @@ LIMIT 1;
 
 -- name: UpdateUserLocation :exec
 UPDATE users
-SET location = ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8)::geography
+SET location = ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8)::geography,
+    country_code = sqlc.arg(country_code),
+    state_code = sqlc.arg(state_code),
+    updated_at = now()
 WHERE id = sqlc.arg(id);
+
+-- name: UpdateUserGeoCodes :exec
+UPDATE users
+SET country_code = sqlc.arg(country_code),
+    state_code = sqlc.arg(state_code),
+    updated_at = now()
+WHERE id = sqlc.arg(id);
+
+-- name: GetUserFeedLocation :one
+SELECT
+  country_code,
+  state_code,
+  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
+  (location IS NOT NULL)::boolean AS has_location
+FROM users
+WHERE id = $1;
 
 -- name: ToggleUserLocationEnabled :exec
 UPDATE users

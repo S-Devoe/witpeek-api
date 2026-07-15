@@ -30,6 +30,8 @@ func createNewPost(t *testing.T) Post {
 		AuthorID:     user.ID,
 		Content:      helpers.StringToPGText("Hello, world! This is my first post."),
 		LocationCode: "NG-LA", // Example location code, Lagos, Nigeria used
+		CountryCode:  "NG",
+		StateCode:    "NG-LA",
 		Latitude:     6.95432,
 		Longitude:    3.34321,
 		MediaData:    mediaDataJSON,
@@ -135,6 +137,8 @@ func createNewPostWithAuthor(t *testing.T, authorID string) Post {
 		AuthorID:     authorID,
 		Content:      helpers.StringToPGText("Hello, world! This is my post."),
 		LocationCode: "NG-LA",
+		CountryCode:  "NG",
+		StateCode:    "NG-LA",
 		Latitude:     6.95432,
 		Longitude:    3.34321,
 		MediaData:    mediaDataJSON,
@@ -211,9 +215,7 @@ func TestGetLocalPosts(t *testing.T) {
 
 	posts, err := testStore.GetLocalPosts(context.Background(), GetLocalPostsParams{
 		Limit:     10,
-		Latitude:  6.95432,
-		Longitude: 3.34321,
-		Radius:    100000, // 100km
+		StateCode: "NG-LA",
 		Cursor:    "",
 	})
 

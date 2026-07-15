@@ -6,6 +6,8 @@ func (h *PostHandler) RegisterRoutes(router fiber.Router) {
 	postRouter := router.Group("/posts")
 	postRouter.Post("", h.CreatePostHandler)
 	postRouter.Get("", h.GetAllPostsHandler)
+	// Static route before the /:postId param route so "map" isn't read as an id.
+	postRouter.Get("/map", h.GetPostsForMapHandler)
 	postRouter.Get("/:postId", h.GetPostByIdHandler)
 	postRouter.Post("/:postId/like", h.LikePostHandler)
 	postRouter.Delete("/:postId/like", h.UnlikePostHandler)

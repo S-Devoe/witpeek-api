@@ -158,12 +158,17 @@ func TestGetAllPostsHandler(t *testing.T) {
 				return ts.CreateToken(user.ID)
 			},
 			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserFeedLocation(gomock.Any(), gomock.Any()).
+					Return(db.GetUserFeedLocationRow{CountryCode: "US", StateCode: "US-NY", HasLocation: true}, nil)
 				mockPosts := []db.GetLocalPostsRow{
 					{
 						ID:            RandomULID(),
 						AuthorID:      RandomULID(),
 						Content:       pgtype.Text{String: "Test post 1", Valid: true},
 						LocationCode:  "US-NY",
+						CountryCode:   "US",
+						StateCode:     "US-NY",
 						LikesCount:    5,
 						CommentsCount: 3,
 						ViewsCount:    100,
@@ -187,6 +192,9 @@ func TestGetAllPostsHandler(t *testing.T) {
 				return ts.CreateToken(user.ID)
 			},
 			buildStubs: func(ts *TestSuite) {
+				ts.MockStore.EXPECT().
+					GetUserFeedLocation(gomock.Any(), gomock.Any()).
+					Return(db.GetUserFeedLocationRow{CountryCode: "US", StateCode: "US-NY", HasLocation: true}, nil)
 				ts.MockStore.EXPECT().
 					GetLocalPosts(gomock.Any(), gomock.Any()).
 					Return([]db.GetLocalPostsRow{}, nil)

@@ -74,11 +74,15 @@ func (h *Handler) CreateAlertSettingsHandler(c *fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	// Also update the user's location to match
+	// Also update the user's location to match, keeping the derived country/
+	// state codes (used by the posts feed) consistent with the point.
+	alertCountryCode, alertStateCode := h.geocodeCodes(req.Latitude, req.Longitude)
 	err = h.Deps.Store.UpdateUserLocation(goCtx, db.UpdateUserLocationParams{
-		ID:        userID,
-		Latitude:  req.Latitude,
-		Longitude: req.Longitude,
+		ID:          userID,
+		Latitude:    req.Latitude,
+		Longitude:   req.Longitude,
+		CountryCode: alertCountryCode,
+		StateCode:   alertStateCode,
 	})
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{

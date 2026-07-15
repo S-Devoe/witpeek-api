@@ -5,14 +5,18 @@ INSERT INTO posts (
   content,
   media_data,
   location,
-  location_code
+  location_code,
+  country_code,
+  state_code
 ) VALUES (
   sqlc.arg(id),
   sqlc.arg(author_id),
   sqlc.arg(content),
   sqlc.arg(media_data),
   ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography,
-  sqlc.arg(location_code)
+  sqlc.arg(location_code),
+  sqlc.arg(country_code),
+  sqlc.arg(state_code)
 )
 RETURNING
   id,
@@ -20,6 +24,8 @@ RETURNING
   content,
   media_data,
   location_code,
+  country_code,
+  state_code,
   created_at;
 
 -- name: CreatePostMetrics :one
@@ -38,6 +44,8 @@ SELECT
   p.content,
   p.media_data,
   p.location_code,
+  p.country_code,
+  p.state_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
   p.likes_count,
@@ -74,6 +82,8 @@ SELECT
   p.content,
   p.media_data,
   p.location_code,
+  p.country_code,
+  p.state_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
   p.likes_count,
@@ -116,6 +126,8 @@ SELECT
   p.content,
   p.media_data,
   p.location_code,
+  p.country_code,
+  p.state_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
   p.likes_count,
@@ -138,23 +150,9 @@ FROM posts p
 JOIN users u ON p.author_id = u.id
 WHERE
   p.deleted_at IS NULL
-  AND (
-    -- Same state as the viewer (location_code is an ISO 3166-2 state code, e.g. US-TX)
-    (
-      sqlc.arg(state_code)::text <> ''
-      AND p.location_code = sqlc.arg(state_code)::text
-    )
-    -- Fallback when the viewer's state could not be resolved: radius search
-    OR (
-      sqlc.arg(state_code)::text = ''
-      AND p.location IS NOT NULL
-      AND ST_DWithin(
-          p.location,
-          ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography,
-          sqlc.arg(radius)::float8
-      )
-    )
-  )
+  -- Same state as the viewer (exact ISO 3166-2 match, e.g. US-TX).
+  AND p.state_code <> ''
+  AND p.state_code = sqlc.arg(state_code)::text
   AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR p.id < sqlc.arg(cursor))
 ORDER BY p.id DESC
 LIMIT $1;
@@ -170,6 +168,8 @@ SELECT
   p.content,
   p.media_data,
   p.location_code,
+  p.country_code,
+  p.state_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
   p.likes_count,
@@ -192,27 +192,10 @@ FROM posts p
 JOIN users u ON p.author_id = u.id
 WHERE
   p.deleted_at IS NULL
-  -- Same country: location_code starts with the country code
-  AND p.location_code LIKE sqlc.arg(country_code)::text || '%'
-  -- But not in the viewer's state
-  AND (
-    (
-      sqlc.arg(state_code)::text <> ''
-      AND p.location_code <> sqlc.arg(state_code)::text
-    )
-    -- Fallback when the viewer's state could not be resolved: outside the local radius
-    OR (
-      sqlc.arg(state_code)::text = ''
-      AND (
-        p.location IS NULL
-        OR NOT ST_DWithin(
-            p.location,
-            ST_SetSRID(ST_MakePoint(sqlc.arg(longitude)::float8, sqlc.arg(latitude)::float8), 4326)::geography,
-            sqlc.arg(radius)::float8
-        )
-      )
-    )
-  )
+  -- Same country as the viewer, but a different state.
+  AND p.country_code <> ''
+  AND p.country_code = sqlc.arg(country_code)::text
+  AND p.state_code <> sqlc.arg(state_code)::text
   AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR p.id < sqlc.arg(cursor))
 ORDER BY p.id DESC
 LIMIT $1;
@@ -228,6 +211,8 @@ SELECT
   p.content,
   p.media_data,
   p.location_code,
+  p.country_code,
+  p.state_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
   p.likes_count,
@@ -250,11 +235,45 @@ FROM posts p
 JOIN users u ON p.author_id = u.id
 WHERE
   p.deleted_at IS NULL
-  -- Different country: location_code does NOT start with the user's country code
-  AND p.location_code NOT LIKE sqlc.arg(country_code)::text || '%'
+  -- Different country from the viewer.
+  AND p.country_code <> ''
+  AND p.country_code <> sqlc.arg(country_code)::text
   AND (sqlc.arg(cursor)::text IS NULL OR sqlc.arg(cursor)::text = '' OR p.id < sqlc.arg(cursor))
 ORDER BY p.id DESC
 LIMIT $1;
+
+-- name: GetPostsForMap :many
+-- All non-deleted posts created in the last 24 hours, newest first, for the
+-- map view. No geo bucketing and no per-viewer fields (is_liked) so the result
+-- is identical for everyone and can be cached under a single global key.
+SELECT
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.media_data,
+  p.location_code,
+  p.country_code,
+  p.state_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at
+FROM posts p
+JOIN users u ON p.author_id = u.id
+WHERE p.deleted_at IS NULL
+  AND p.created_at > now() - interval '24 hours'
+ORDER BY p.created_at DESC
+LIMIT 500;
 
 -- name: CreateComment :one
 INSERT INTO comments (

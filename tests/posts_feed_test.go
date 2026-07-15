@@ -2,6 +2,7 @@ package tests
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 )
 
 // stubGeocoder is a deterministic geo.ReverseGeocoder for handler tests so
-// they don't need to load the real boundary dataset.
+// they don't need to reach the real geocoding API.
 type stubGeocoder struct {
 	loc geo.Location
 	err error
@@ -25,22 +26,29 @@ func (s stubGeocoder) ReverseGeocode(latitude, longitude float64) (geo.Location,
 	return s.loc, s.err
 }
 
-// Houston, Texas — the viewer location used across these tests.
-const (
-	houstonLat = "29.7604"
-	houstonLng = "-95.3698"
-)
-
 var texasViewer = stubGeocoder{loc: geo.Location{CountryCode: "US", StateCode: "US-TX", StateName: "Texas"}}
 
-// TestFeedStateBasedFiltering verifies that the feed endpoint derives the
-// viewer's state/country from coordinates and passes them to the queries:
+// texasFeedLocation is the viewer's stored feed location used across these tests.
+func texasFeedLocation() db.GetUserFeedLocationRow {
+	return db.GetUserFeedLocationRow{
+		CountryCode: "US",
+		StateCode:   "US-TX",
+		HasLocation: true,
+	}
+}
+
+// TestFeedStateBasedFiltering verifies that the feed endpoint reads the viewer's
+// stored country/state (no client coordinates) and passes them to the queries:
 // local = viewer's state, national = viewer's country + not their state,
 // international = outside the viewer's country.
 func TestFeedStateBasedFiltering(t *testing.T) {
-	t.Run("local feed queries by the viewer's state", func(t *testing.T) {
+	t.Run("local feed queries by the viewer's stored state", func(t *testing.T) {
 		ts := NewTestSuite(t)
 		defer ts.Cleanup()
+
+		ts.MockStore.EXPECT().
+			GetUserFeedLocation(gomock.Any(), gomock.Any()).
+			Return(texasFeedLocation(), nil)
 
 		var captured db.GetLocalPostsParams
 		ts.MockStore.EXPECT().
@@ -50,21 +58,23 @@ func TestFeedStateBasedFiltering(t *testing.T) {
 				return []db.GetLocalPostsRow{}, nil
 			})
 
-		deps := ts.GetDeps()
-		deps.Geocoder = texasViewer
-		handler := posts.NewHandler(deps)
+		handler := posts.NewHandler(ts.GetDeps())
 		ts.App.Get("/posts", ts.AuthMiddlewareForTest(), handler.GetAllPostsHandler)
 
 		token := ts.CreateToken(RandomVerifiedUser().ID)
-		resp := ts.MakeAuthenticatedRequest("GET", "/posts?postType=local&latitude="+houstonLat+"&longitude="+houstonLng+"&countryCode=US", nil, token)
+		resp := ts.MakeAuthenticatedRequest("GET", "/posts?postType=local", nil, token)
 
 		require.Equal(t, http.StatusOK, resp.Code)
-		require.Equal(t, "US-TX", captured.StateCode, "local feed must filter by the viewer's derived state")
+		require.Equal(t, "US-TX", captured.StateCode, "local feed must filter by the viewer's stored state")
 	})
 
 	t.Run("national feed queries same country excluding the viewer's state", func(t *testing.T) {
 		ts := NewTestSuite(t)
 		defer ts.Cleanup()
+
+		ts.MockStore.EXPECT().
+			GetUserFeedLocation(gomock.Any(), gomock.Any()).
+			Return(texasFeedLocation(), nil)
 
 		var captured db.GetNationalPostsParams
 		ts.MockStore.EXPECT().
@@ -74,22 +84,24 @@ func TestFeedStateBasedFiltering(t *testing.T) {
 				return []db.GetNationalPostsRow{}, nil
 			})
 
-		deps := ts.GetDeps()
-		deps.Geocoder = texasViewer
-		handler := posts.NewHandler(deps)
+		handler := posts.NewHandler(ts.GetDeps())
 		ts.App.Get("/posts", ts.AuthMiddlewareForTest(), handler.GetAllPostsHandler)
 
 		token := ts.CreateToken(RandomVerifiedUser().ID)
-		resp := ts.MakeAuthenticatedRequest("GET", "/posts?postType=national&latitude="+houstonLat+"&longitude="+houstonLng+"&countryCode=US", nil, token)
+		resp := ts.MakeAuthenticatedRequest("GET", "/posts?postType=national", nil, token)
 
 		require.Equal(t, http.StatusOK, resp.Code)
 		require.Equal(t, "US", captured.CountryCode)
 		require.Equal(t, "US-TX", captured.StateCode, "national feed must exclude the viewer's state")
 	})
 
-	t.Run("international feed uses the derived country over the client-sent one", func(t *testing.T) {
+	t.Run("international feed uses the viewer's stored country", func(t *testing.T) {
 		ts := NewTestSuite(t)
 		defer ts.Cleanup()
+
+		ts.MockStore.EXPECT().
+			GetUserFeedLocation(gomock.Any(), gomock.Any()).
+			Return(texasFeedLocation(), nil)
 
 		var captured db.GetInternationalPostsParams
 		ts.MockStore.EXPECT().
@@ -99,72 +111,93 @@ func TestFeedStateBasedFiltering(t *testing.T) {
 				return []db.GetInternationalPostsRow{}, nil
 			})
 
+		handler := posts.NewHandler(ts.GetDeps())
+		ts.App.Get("/posts", ts.AuthMiddlewareForTest(), handler.GetAllPostsHandler)
+
+		token := ts.CreateToken(RandomVerifiedUser().ID)
+		resp := ts.MakeAuthenticatedRequest("GET", "/posts?postType=international", nil, token)
+
+		require.Equal(t, http.StatusOK, resp.Code)
+		require.Equal(t, "US", captured.CountryCode)
+	})
+
+	t.Run("lazy-backfills codes from the stored point when none are saved yet", func(t *testing.T) {
+		ts := NewTestSuite(t)
+		defer ts.Cleanup()
+
+		// The user has a location point but no derived codes yet.
+		ts.MockStore.EXPECT().
+			GetUserFeedLocation(gomock.Any(), gomock.Any()).
+			Return(db.GetUserFeedLocationRow{
+				CountryCode: "",
+				StateCode:   "",
+				Latitude:    29.7604,
+				Longitude:   -95.3698,
+				HasLocation: true,
+			}, nil)
+
+		// The geocoded codes must be persisted for next time.
+		var persisted db.UpdateUserGeoCodesParams
+		ts.MockStore.EXPECT().
+			UpdateUserGeoCodes(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, params db.UpdateUserGeoCodesParams) error {
+				persisted = params
+				return nil
+			})
+
+		var captured db.GetLocalPostsParams
+		ts.MockStore.EXPECT().
+			GetLocalPosts(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, params db.GetLocalPostsParams) ([]db.GetLocalPostsRow, error) {
+				captured = params
+				return []db.GetLocalPostsRow{}, nil
+			})
+
 		deps := ts.GetDeps()
 		deps.Geocoder = texasViewer
 		handler := posts.NewHandler(deps)
 		ts.App.Get("/posts", ts.AuthMiddlewareForTest(), handler.GetAllPostsHandler)
 
 		token := ts.CreateToken(RandomVerifiedUser().ID)
-		// Client claims NG, but the coordinates are in the US — the derived
-		// country must win so the sections stay consistent with each other.
-		resp := ts.MakeAuthenticatedRequest("GET", "/posts?postType=international&latitude="+houstonLat+"&longitude="+houstonLng+"&countryCode=NG", nil, token)
+		resp := ts.MakeAuthenticatedRequest("GET", "/posts?postType=local", nil, token)
 
 		require.Equal(t, http.StatusOK, resp.Code)
-		require.Equal(t, "US", captured.CountryCode)
+		require.Equal(t, "US", persisted.CountryCode)
+		require.Equal(t, "US-TX", persisted.StateCode)
+		require.Equal(t, "US-TX", captured.StateCode)
 	})
 
-	t.Run("falls back to radius search when the state cannot be resolved", func(t *testing.T) {
+	t.Run("returns an empty feed when the viewer has no location", func(t *testing.T) {
 		ts := NewTestSuite(t)
 		defer ts.Cleanup()
 
-		var captured db.GetLocalPostsParams
 		ts.MockStore.EXPECT().
-			GetLocalPosts(gomock.Any(), gomock.Any()).
-			DoAndReturn(func(_ context.Context, params db.GetLocalPostsParams) ([]db.GetLocalPostsRow, error) {
-				captured = params
-				return []db.GetLocalPostsRow{}, nil
-			})
+			GetUserFeedLocation(gomock.Any(), gomock.Any()).
+			Return(db.GetUserFeedLocationRow{HasLocation: false}, nil)
 
-		deps := ts.GetDeps()
-		deps.Geocoder = stubGeocoder{err: geo.ErrLocationNotFound}
-		handler := posts.NewHandler(deps)
+		// No feed query should be issued when there is nothing to bucket against.
+		handler := posts.NewHandler(ts.GetDeps())
 		ts.App.Get("/posts", ts.AuthMiddlewareForTest(), handler.GetAllPostsHandler)
 
 		token := ts.CreateToken(RandomVerifiedUser().ID)
-		resp := ts.MakeAuthenticatedRequest("GET", "/posts?postType=local&latitude=0&longitude=-30&countryCode=US", nil, token)
+		resp := ts.MakeAuthenticatedRequest("GET", "/posts?postType=local", nil, token)
 
 		require.Equal(t, http.StatusOK, resp.Code)
-		require.Empty(t, captured.StateCode, "unresolvable coordinates must trigger the radius fallback")
-		require.Equal(t, posts.LocalRadius("US"), captured.Radius)
-	})
 
-	t.Run("nil geocoder keeps the endpoint working via radius fallback", func(t *testing.T) {
-		ts := NewTestSuite(t)
-		defer ts.Cleanup()
-
-		var captured db.GetLocalPostsParams
-		ts.MockStore.EXPECT().
-			GetLocalPosts(gomock.Any(), gomock.Any()).
-			DoAndReturn(func(_ context.Context, params db.GetLocalPostsParams) ([]db.GetLocalPostsRow, error) {
-				captured = params
-				return []db.GetLocalPostsRow{}, nil
-			})
-
-		handler := posts.NewHandler(ts.GetDeps()) // Geocoder is nil here
-		ts.App.Get("/posts", ts.AuthMiddlewareForTest(), handler.GetAllPostsHandler)
-
-		token := ts.CreateToken(RandomVerifiedUser().ID)
-		resp := ts.MakeAuthenticatedRequest("GET", "/posts?postType=local&latitude="+houstonLat+"&longitude="+houstonLng+"&countryCode=US", nil, token)
-
-		require.Equal(t, http.StatusOK, resp.Code)
-		require.Empty(t, captured.StateCode)
+		var body struct {
+			Data struct {
+				Results []posts.PostResponse `json:"results"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		require.Empty(t, body.Data.Results)
 	})
 }
 
-// TestCreatePostDerivesLocationCode verifies that a new post is bucketed by
-// the state its coordinates fall in, not by whatever the client sends.
+// TestCreatePostDerivesLocationCode verifies that a new post is bucketed by the
+// state its coordinates fall in, not by whatever the client sends.
 func TestCreatePostDerivesLocationCode(t *testing.T) {
-	t.Run("location code comes from the post coordinates", func(t *testing.T) {
+	t.Run("country/state codes come from the post coordinates", func(t *testing.T) {
 		ts := NewTestSuite(t)
 		defer ts.Cleanup()
 
@@ -181,6 +214,8 @@ func TestCreatePostDerivesLocationCode(t *testing.T) {
 					AuthorID:     userID,
 					Content:      pgtype.Text{String: "Howdy from Houston", Valid: true},
 					LocationCode: params.LocationCode,
+					CountryCode:  params.CountryCode,
+					StateCode:    params.StateCode,
 					CreatedAt:    time.Now(),
 				}, nil
 			})
@@ -213,9 +248,11 @@ func TestCreatePostDerivesLocationCode(t *testing.T) {
 
 		require.Equal(t, http.StatusCreated, resp.Code)
 		require.Equal(t, "US-TX", captured.LocationCode, "post must be bucketed by the state its coordinates fall in")
+		require.Equal(t, "US", captured.CountryCode)
+		require.Equal(t, "US-TX", captured.StateCode)
 	})
 
-	t.Run("keeps the client location code when coordinates cannot be resolved", func(t *testing.T) {
+	t.Run("falls back to the client code when coordinates cannot be resolved", func(t *testing.T) {
 		ts := NewTestSuite(t)
 		defer ts.Cleanup()
 
@@ -232,6 +269,8 @@ func TestCreatePostDerivesLocationCode(t *testing.T) {
 					AuthorID:     userID,
 					Content:      pgtype.Text{String: "Post from a boat", Valid: true},
 					LocationCode: params.LocationCode,
+					CountryCode:  params.CountryCode,
+					StateCode:    params.StateCode,
 					CreatedAt:    time.Now(),
 				}, nil
 			})
@@ -262,6 +301,9 @@ func TestCreatePostDerivesLocationCode(t *testing.T) {
 		resp := ts.MakeAuthenticatedRequest("POST", "/posts", body, token)
 
 		require.Equal(t, http.StatusCreated, resp.Code)
+		// Codes are derived from the client-supplied location code as a fallback.
 		require.Equal(t, "US-NY", captured.LocationCode)
+		require.Equal(t, "US", captured.CountryCode)
+		require.Equal(t, "US-NY", captured.StateCode)
 	})
 }

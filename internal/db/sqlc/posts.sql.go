@@ -79,14 +79,18 @@ INSERT INTO posts (
   content,
   media_data,
   location,
-  location_code
+  location_code,
+  country_code,
+  state_code
 ) VALUES (
   $1,
   $2,
   $3,
   $4,
   ST_SetSRID(ST_MakePoint($5::float8, $6::float8), 4326)::geography,
-  $7
+  $7,
+  $8,
+  $9
 )
 RETURNING
   id,
@@ -94,6 +98,8 @@ RETURNING
   content,
   media_data,
   location_code,
+  country_code,
+  state_code,
   created_at
 `
 
@@ -105,6 +111,8 @@ type CreatePostParams struct {
 	Longitude    float64     `json:"longitude"`
 	Latitude     float64     `json:"latitude"`
 	LocationCode string      `json:"locationCode"`
+	CountryCode  string      `json:"countryCode"`
+	StateCode    string      `json:"stateCode"`
 }
 
 type CreatePostRow struct {
@@ -113,6 +121,8 @@ type CreatePostRow struct {
 	Content      pgtype.Text `json:"content"`
 	MediaData    []byte      `json:"mediaData"`
 	LocationCode string      `json:"locationCode"`
+	CountryCode  string      `json:"countryCode"`
+	StateCode    string      `json:"stateCode"`
 	CreatedAt    time.Time   `json:"createdAt"`
 }
 
@@ -125,6 +135,8 @@ func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (CreateP
 		arg.Longitude,
 		arg.Latitude,
 		arg.LocationCode,
+		arg.CountryCode,
+		arg.StateCode,
 	)
 	var i CreatePostRow
 	err := row.Scan(
@@ -133,6 +145,8 @@ func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (CreateP
 		&i.Content,
 		&i.MediaData,
 		&i.LocationCode,
+		&i.CountryCode,
+		&i.StateCode,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -326,6 +340,8 @@ SELECT
   p.content,
   p.media_data,
   p.location_code,
+  p.country_code,
+  p.state_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
   p.likes_count,
@@ -348,8 +364,9 @@ FROM posts p
 JOIN users u ON p.author_id = u.id
 WHERE
   p.deleted_at IS NULL
-  -- Different country: location_code does NOT start with the user's country code
-  AND p.location_code NOT LIKE $3::text || '%'
+  -- Different country from the viewer.
+  AND p.country_code <> ''
+  AND p.country_code <> $3::text
   AND ($4::text IS NULL OR $4::text = '' OR p.id < $4)
 ORDER BY p.id DESC
 LIMIT $1
@@ -372,6 +389,8 @@ type GetInternationalPostsRow struct {
 	Content           pgtype.Text        `json:"content"`
 	MediaData         []byte             `json:"mediaData"`
 	LocationCode      string             `json:"locationCode"`
+	CountryCode       string             `json:"countryCode"`
+	StateCode         string             `json:"stateCode"`
 	Latitude          float64            `json:"latitude"`
 	Longitude         float64            `json:"longitude"`
 	LikesCount        int32              `json:"likesCount"`
@@ -409,6 +428,8 @@ func (q *Queries) GetInternationalPosts(ctx context.Context, arg GetInternationa
 			&i.Content,
 			&i.MediaData,
 			&i.LocationCode,
+			&i.CountryCode,
+			&i.StateCode,
 			&i.Latitude,
 			&i.Longitude,
 			&i.LikesCount,
@@ -442,6 +463,8 @@ SELECT
   p.content,
   p.media_data,
   p.location_code,
+  p.country_code,
+  p.state_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
   p.likes_count,
@@ -464,24 +487,10 @@ FROM posts p
 JOIN users u ON p.author_id = u.id
 WHERE
   p.deleted_at IS NULL
-  AND (
-    -- Same state as the viewer (location_code is an ISO 3166-2 state code, e.g. US-TX)
-    (
-      $3::text <> ''
-      AND p.location_code = $3::text
-    )
-    -- Fallback when the viewer's state could not be resolved: radius search
-    OR (
-      $3::text = ''
-      AND p.location IS NOT NULL
-      AND ST_DWithin(
-          p.location,
-          ST_SetSRID(ST_MakePoint($4::float8, $5::float8), 4326)::geography,
-          $6::float8
-      )
-    )
-  )
-  AND ($7::text IS NULL OR $7::text = '' OR p.id < $7)
+  -- Same state as the viewer (exact ISO 3166-2 match, e.g. US-TX).
+  AND p.state_code <> ''
+  AND p.state_code = $3::text
+  AND ($4::text IS NULL OR $4::text = '' OR p.id < $4)
 ORDER BY p.id DESC
 LIMIT $1
 `
@@ -490,9 +499,6 @@ type GetLocalPostsParams struct {
 	Limit         int32       `json:"limit"`
 	CurrentUserID pgtype.Text `json:"currentUserId"`
 	StateCode     string      `json:"stateCode"`
-	Longitude     float64     `json:"longitude"`
-	Latitude      float64     `json:"latitude"`
-	Radius        float64     `json:"radius"`
 	Cursor        string      `json:"cursor"`
 }
 
@@ -506,6 +512,8 @@ type GetLocalPostsRow struct {
 	Content           pgtype.Text        `json:"content"`
 	MediaData         []byte             `json:"mediaData"`
 	LocationCode      string             `json:"locationCode"`
+	CountryCode       string             `json:"countryCode"`
+	StateCode         string             `json:"stateCode"`
 	Latitude          float64            `json:"latitude"`
 	Longitude         float64            `json:"longitude"`
 	LikesCount        int32              `json:"likesCount"`
@@ -524,9 +532,6 @@ func (q *Queries) GetLocalPosts(ctx context.Context, arg GetLocalPostsParams) ([
 		arg.Limit,
 		arg.CurrentUserID,
 		arg.StateCode,
-		arg.Longitude,
-		arg.Latitude,
-		arg.Radius,
 		arg.Cursor,
 	)
 	if err != nil {
@@ -546,6 +551,8 @@ func (q *Queries) GetLocalPosts(ctx context.Context, arg GetLocalPostsParams) ([
 			&i.Content,
 			&i.MediaData,
 			&i.LocationCode,
+			&i.CountryCode,
+			&i.StateCode,
 			&i.Latitude,
 			&i.Longitude,
 			&i.LikesCount,
@@ -579,6 +586,8 @@ SELECT
   p.content,
   p.media_data,
   p.location_code,
+  p.country_code,
+  p.state_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
   p.likes_count,
@@ -601,28 +610,11 @@ FROM posts p
 JOIN users u ON p.author_id = u.id
 WHERE
   p.deleted_at IS NULL
-  -- Same country: location_code starts with the country code
-  AND p.location_code LIKE $3::text || '%'
-  -- But not in the viewer's state
-  AND (
-    (
-      $4::text <> ''
-      AND p.location_code <> $4::text
-    )
-    -- Fallback when the viewer's state could not be resolved: outside the local radius
-    OR (
-      $4::text = ''
-      AND (
-        p.location IS NULL
-        OR NOT ST_DWithin(
-            p.location,
-            ST_SetSRID(ST_MakePoint($5::float8, $6::float8), 4326)::geography,
-            $7::float8
-        )
-      )
-    )
-  )
-  AND ($8::text IS NULL OR $8::text = '' OR p.id < $8)
+  -- Same country as the viewer, but a different state.
+  AND p.country_code <> ''
+  AND p.country_code = $3::text
+  AND p.state_code <> $4::text
+  AND ($5::text IS NULL OR $5::text = '' OR p.id < $5)
 ORDER BY p.id DESC
 LIMIT $1
 `
@@ -632,9 +624,6 @@ type GetNationalPostsParams struct {
 	CurrentUserID pgtype.Text `json:"currentUserId"`
 	CountryCode   string      `json:"countryCode"`
 	StateCode     string      `json:"stateCode"`
-	Longitude     float64     `json:"longitude"`
-	Latitude      float64     `json:"latitude"`
-	Radius        float64     `json:"radius"`
 	Cursor        string      `json:"cursor"`
 }
 
@@ -648,6 +637,8 @@ type GetNationalPostsRow struct {
 	Content           pgtype.Text        `json:"content"`
 	MediaData         []byte             `json:"mediaData"`
 	LocationCode      string             `json:"locationCode"`
+	CountryCode       string             `json:"countryCode"`
+	StateCode         string             `json:"stateCode"`
 	Latitude          float64            `json:"latitude"`
 	Longitude         float64            `json:"longitude"`
 	LikesCount        int32              `json:"likesCount"`
@@ -667,9 +658,6 @@ func (q *Queries) GetNationalPosts(ctx context.Context, arg GetNationalPostsPara
 		arg.CurrentUserID,
 		arg.CountryCode,
 		arg.StateCode,
-		arg.Longitude,
-		arg.Latitude,
-		arg.Radius,
 		arg.Cursor,
 	)
 	if err != nil {
@@ -689,6 +677,8 @@ func (q *Queries) GetNationalPosts(ctx context.Context, arg GetNationalPostsPara
 			&i.Content,
 			&i.MediaData,
 			&i.LocationCode,
+			&i.CountryCode,
+			&i.StateCode,
 			&i.Latitude,
 			&i.Longitude,
 			&i.LikesCount,
@@ -722,6 +712,8 @@ SELECT
   p.content,
   p.media_data,
   p.location_code,
+  p.country_code,
+  p.state_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
   p.likes_count,
@@ -762,6 +754,8 @@ type GetPostByIDRow struct {
 	Content           pgtype.Text        `json:"content"`
 	MediaData         []byte             `json:"mediaData"`
 	LocationCode      string             `json:"locationCode"`
+	CountryCode       string             `json:"countryCode"`
+	StateCode         string             `json:"stateCode"`
 	Latitude          float64            `json:"latitude"`
 	Longitude         float64            `json:"longitude"`
 	LikesCount        int32              `json:"likesCount"`
@@ -788,6 +782,8 @@ func (q *Queries) GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPo
 		&i.Content,
 		&i.MediaData,
 		&i.LocationCode,
+		&i.CountryCode,
+		&i.StateCode,
 		&i.Latitude,
 		&i.Longitude,
 		&i.LikesCount,
@@ -857,6 +853,8 @@ SELECT
   p.content,
   p.media_data,
   p.location_code,
+  p.country_code,
+  p.state_code,
   COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
   COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
   p.likes_count,
@@ -899,6 +897,8 @@ type GetPostsByAuthorIDRow struct {
 	Content           pgtype.Text        `json:"content"`
 	MediaData         []byte             `json:"mediaData"`
 	LocationCode      string             `json:"locationCode"`
+	CountryCode       string             `json:"countryCode"`
+	StateCode         string             `json:"stateCode"`
 	Latitude          float64            `json:"latitude"`
 	Longitude         float64            `json:"longitude"`
 	LikesCount        int32              `json:"likesCount"`
@@ -936,6 +936,8 @@ func (q *Queries) GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorID
 			&i.Content,
 			&i.MediaData,
 			&i.LocationCode,
+			&i.CountryCode,
+			&i.StateCode,
 			&i.Latitude,
 			&i.Longitude,
 			&i.LikesCount,
@@ -947,6 +949,106 @@ func (q *Queries) GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorID
 			&i.CreatedAt,
 			&i.DeletedAt,
 			&i.IsLiked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getPostsForMap = `-- name: GetPostsForMap :many
+SELECT
+  p.id,
+  p.author_id,
+  u.name AS author_name,
+  u.username AS author_username,
+  u.image_url AS author_image_url,
+  u.profile_type AS author_profile_type,
+  p.content,
+  p.media_data,
+  p.location_code,
+  p.country_code,
+  p.state_code,
+  COALESCE(ST_Y(p.location::geometry), 0)::float8 AS latitude,
+  COALESCE(ST_X(p.location::geometry), 0)::float8 AS longitude,
+  p.likes_count,
+  p.comments_count,
+  p.views_count,
+  p.is_pinned,
+  p.is_edited,
+  p.edited_at,
+  p.created_at,
+  p.deleted_at
+FROM posts p
+JOIN users u ON p.author_id = u.id
+WHERE p.deleted_at IS NULL
+  AND p.created_at > now() - interval '24 hours'
+ORDER BY p.created_at DESC
+LIMIT 500
+`
+
+type GetPostsForMapRow struct {
+	ID                string             `json:"id"`
+	AuthorID          string             `json:"authorId"`
+	AuthorName        pgtype.Text        `json:"authorName"`
+	AuthorUsername    pgtype.Text        `json:"authorUsername"`
+	AuthorImageUrl    pgtype.Text        `json:"authorImageUrl"`
+	AuthorProfileType UserProfileType    `json:"authorProfileType"`
+	Content           pgtype.Text        `json:"content"`
+	MediaData         []byte             `json:"mediaData"`
+	LocationCode      string             `json:"locationCode"`
+	CountryCode       string             `json:"countryCode"`
+	StateCode         string             `json:"stateCode"`
+	Latitude          float64            `json:"latitude"`
+	Longitude         float64            `json:"longitude"`
+	LikesCount        int32              `json:"likesCount"`
+	CommentsCount     int32              `json:"commentsCount"`
+	ViewsCount        int32              `json:"viewsCount"`
+	IsPinned          bool               `json:"isPinned"`
+	IsEdited          bool               `json:"isEdited"`
+	EditedAt          pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	DeletedAt         pgtype.Timestamptz `json:"deletedAt"`
+}
+
+// All non-deleted posts created in the last 24 hours, newest first, for the
+// map view. No geo bucketing and no per-viewer fields (is_liked) so the result
+// is identical for everyone and can be cached under a single global key.
+func (q *Queries) GetPostsForMap(ctx context.Context) ([]GetPostsForMapRow, error) {
+	rows, err := q.db.Query(ctx, getPostsForMap)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetPostsForMapRow{}
+	for rows.Next() {
+		var i GetPostsForMapRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorUsername,
+			&i.AuthorImageUrl,
+			&i.AuthorProfileType,
+			&i.Content,
+			&i.MediaData,
+			&i.LocationCode,
+			&i.CountryCode,
+			&i.StateCode,
+			&i.Latitude,
+			&i.Longitude,
+			&i.LikesCount,
+			&i.CommentsCount,
+			&i.ViewsCount,
+			&i.IsPinned,
+			&i.IsEdited,
+			&i.EditedAt,
+			&i.CreatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}

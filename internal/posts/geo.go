@@ -1,101 +1,65 @@
 package posts
 
 import (
-	"errors"
-	"strconv"
+	"context"
+	"strings"
 
-	"github.com/witpeek/internal/geo"
+	db "github.com/witpeek/internal/db/sqlc"
 )
 
-// ResolveViewerLocation derives the viewer's state code (ISO 3166-2, e.g.
-// US-TX, NG-LA) and country code from their coordinates using the offline
-// reverse geocoder. When the coordinates can't be resolved (no geocoder
-// configured, point in the ocean, ...), it returns an empty state code —
-// which makes the feed queries fall back to radius-based matching — and the
-// client-supplied country code.
-func (h *PostHandler) ResolveViewerLocation(latitude, longitude float64, fallbackCountryCode string) (stateCode, countryCode string) {
-	countryCode = fallbackCountryCode
-
-	if h.Deps.Geocoder == nil {
-		return "", countryCode
-	}
-
-	loc, err := h.Deps.Geocoder.ReverseGeocode(latitude, longitude)
+// resolveViewerFeedLocation returns the country/state codes used to bucket the
+// feed for a viewer. The codes are derived server-side and stored on the user
+// (populated whenever the app reports the user's location), so the client only
+// needs to send the feed tag — no coordinates.
+//
+// For users who have a stored location point but no codes yet (e.g. accounts
+// from before this feature shipped), it geocodes the point once and persists
+// the result so later requests are a plain read. Returns ok=false when the
+// viewer has no usable location at all.
+func (h *PostHandler) resolveViewerFeedLocation(ctx context.Context, userID string) (countryCode, stateCode string, ok bool) {
+	row, err := h.Deps.Store.GetUserFeedLocation(ctx, userID)
 	if err != nil {
-		if !errors.Is(err, geo.ErrLocationNotFound) {
-			h.Deps.Logger.PrintError(err, map[string]string{
-				"action":    "reverse_geocode_viewer_location",
-				"latitude":  strconv.FormatFloat(latitude, 'f', -1, 64),
-				"longitude": strconv.FormatFloat(longitude, 'f', -1, 64),
-			})
-		}
-		return "", countryCode
+		return "", "", false
 	}
 
-	if loc.CountryCode != "" {
-		countryCode = loc.CountryCode
+	if row.CountryCode != "" {
+		return row.CountryCode, row.StateCode, true
 	}
-	return loc.StateCode, countryCode
+
+	// Lazy backfill: the user has coordinates but no derived codes yet.
+	if row.HasLocation && h.Deps.Geocoder != nil {
+		loc, geoErr := h.Deps.Geocoder.ReverseGeocode(row.Latitude, row.Longitude)
+		if geoErr == nil && loc.CountryCode != "" {
+			if err := h.Deps.Store.UpdateUserGeoCodes(ctx, db.UpdateUserGeoCodesParams{
+				ID:          userID,
+				CountryCode: loc.CountryCode,
+				StateCode:   loc.StateCode,
+			}); err != nil {
+				h.Deps.Logger.PrintError(err, map[string]string{
+					"action":  "persist_viewer_geo_codes",
+					"user_id": userID,
+				})
+			}
+			return loc.CountryCode, loc.StateCode, true
+		}
+	}
+
+	return "", "", false
 }
 
-// LocalRadius returns the "local area" radius in meters for a given country code.
-// The algorithm uses tiered sizing based on country land area/density:
-//   - Very small countries (city-states, islands): 25 km
-//   - Small countries: 50 km
-//   - Medium countries: 100 km
-//   - Large countries: 150 km
-//   - Default: 75 km
-func LocalRadius(countryCode string) float64 {
-	// Very small countries / city-states / islands
-	verySmall := map[string]bool{
-		"SG": true, "MC": true, "VA": true, "MT": true, "BH": true,
-		"LU": true, "BN": true, "QA": true, "HK": true, "MO": true,
-		"TT": true, "MU": true, "JM": true, "CY": true, "LB": true,
+// splitLocationCode derives country/state codes from an ISO code string. It is a
+// fallback for when geocoding is unavailable at write time:
+//
+//	"US-TX" -> ("US", "US-TX")
+//	"US"    -> ("US", "")
+//	""      -> ("", "")
+func splitLocationCode(code string) (countryCode, stateCode string) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return "", ""
 	}
-	if verySmall[countryCode] {
-		return 25000 // 25 km
+	if i := strings.Index(code, "-"); i > 0 {
+		return code[:i], code
 	}
-
-	// Small countries
-	small := map[string]bool{
-		"NL": true, "BE": true, "CH": true, "DK": true, "IL": true,
-		"SI": true, "SK": true, "HR": true, "BA": true, "IE": true,
-		"AT": true, "CZ": true, "PT": true, "HU": true, "RS": true,
-		"RW": true, "BJ": true, "TG": true, "SL": true, "GH": true,
-		"SN": true, "GN": true, "BW": true, "LS": true, "SZ": true,
-		"GM": true, "GW": true,
-	}
-	if small[countryCode] {
-		return 50000 // 50 km
-	}
-
-	// Large countries
-	large := map[string]bool{
-		"US": true, "CA": true, "RU": true, "CN": true, "BR": true,
-		"AU": true, "IN": true, "AR": true, "KZ": true, "DZ": true,
-		"CD": true, "SA": true, "MX": true, "ID": true, "SD": true,
-		"LY": true, "IR": true, "MN": true, "PE": true, "TD": true,
-		"NE": true, "AO": true, "ML": true, "ZA": true, "CO": true,
-		"NG": true, "EG": true, "ET": true, "TZ": true, "KE": true,
-	}
-	if large[countryCode] {
-		return 150000 // 150 km
-	}
-
-	// Medium countries (default for known countries in Europe, Asia, Africa)
-	medium := map[string]bool{
-		"DE": true, "FR": true, "ES": true, "IT": true, "GB": true,
-		"PL": true, "SE": true, "NO": true, "FI": true, "RO": true,
-		"UA": true, "BY": true, "GR": true, "BG": true, "TR": true,
-		"JP": true, "KR": true, "TH": true, "VN": true, "MY": true,
-		"PH": true, "PK": true, "BD": true, "MM": true, "NP": true,
-		"UG": true, "MZ": true, "MG": true, "CM": true, "CI": true,
-		"ZW": true, "ZM": true, "MW": true, "SO": true, "CG": true,
-	}
-	if medium[countryCode] {
-		return 100000 // 100 km
-	}
-
-	// Default fallback
-	return 75000 // 75 km
+	return code, ""
 }

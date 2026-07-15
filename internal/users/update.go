@@ -219,10 +219,23 @@ func (h *Handler) UpdateUserLocationHandler(ctx *fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
+	// Derive the viewer's country/state (e.g. US, US-TX) from the coordinates
+	// and store them alongside the point. The posts feed reads these codes so
+	// the client only needs to send a feed tag (no coordinates) when fetching.
+	var countryCode, stateCode string
+	if h.Deps.Geocoder != nil {
+		if loc, geoErr := h.Deps.Geocoder.ReverseGeocode(req.Latitude, req.Longitude); geoErr == nil {
+			countryCode = loc.CountryCode
+			stateCode = loc.StateCode
+		}
+	}
+
 	arg := db.UpdateUserLocationParams{
-		ID:        accessTokenPayload.Sub,
-		Latitude:  req.Latitude,
-		Longitude: req.Longitude,
+		ID:          accessTokenPayload.Sub,
+		Latitude:    req.Latitude,
+		Longitude:   req.Longitude,
+		CountryCode: countryCode,
+		StateCode:   stateCode,
 	}
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
