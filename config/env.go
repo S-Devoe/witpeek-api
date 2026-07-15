@@ -46,8 +46,11 @@ type Config struct {
 	NewsApiKey string `env:"NEWS_API_KEY"`
 
 	// Reverse geocoding (coordinates -> country/state). Defaults to
-	// BigDataCloud's free, key-less endpoint when unset.
+	// BigDataCloud's free, key-less endpoint when unset. For production set
+	// GeocoderBaseURL to the keyed server endpoint and GeocoderAPIKey to a free
+	// BigDataCloud key (the key-less endpoint is blocked from cloud IPs).
 	GeocoderBaseURL string `env:"GEOCODER_BASE_URL"`
+	GeocoderAPIKey  string `env:"GEOCODER_API_KEY"`
 
 	// Firebase Cloud Messaging (FCM)
 	FCMProjectID             string `env:"FCM_PROJECT_ID"`
@@ -120,6 +123,7 @@ func LoadConfig() Config {
 		NewsApiKey: getEnv("NEWS_API_KEY", ""),
 		// Reverse geocoding config
 		GeocoderBaseURL: getEnv("GEOCODER_BASE_URL", ""),
+		GeocoderAPIKey:  getEnv("GEOCODER_API_KEY", ""),
 		// FCM configs
 		FCMProjectID:             getEnv("FCM_PROJECT_ID", ""),
 		FCMPrivateKeyID:          getEnv("FCM_PRIVATE_KEY_ID", ""),

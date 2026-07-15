@@ -128,7 +128,7 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 	if redisClient != nil {
 		geoRedis = redisClient.Client
 	}
-	geocoder := geo.NewHTTPGeocoder(config.GeocoderBaseURL, geoRedis)
+	geocoder := geo.NewHTTPGeocoder(config.GeocoderBaseURL, config.GeocoderAPIKey, geoRedis)
 
 	server := &deps.Dependencies{
 		Store:           store,
