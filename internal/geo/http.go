@@ -13,8 +13,14 @@ import (
 )
 
 // DefaultGeocoderBaseURL is BigDataCloud's free, key-less reverse-geocoding
-// endpoint. It returns the ISO 3166-1 country code and ISO 3166-2 subdivision
-// code (e.g. "US-TX") that the current feed bucketing relies on.
+// endpoint. It works from browsers and dev machines but is unreliable from
+// cloud/datacenter IPs (e.g. Render), so production should point
+// GEOCODER_BASE_URL at the keyed server endpoint below and set GEOCODER_API_KEY:
+//
+//	GEOCODER_BASE_URL=https://api.bigdatacloud.net/data/reverse-geocode
+//	GEOCODER_API_KEY=<free BigDataCloud key>
+//
+// Both endpoints return the same countryCode / principalSubdivisionCode fields.
 const DefaultGeocoderBaseURL = "https://api.bigdatacloud.net/data/reverse-geocode-client"
 
 // coordCachePrecision controls how coordinates are rounded before being used
@@ -26,9 +32,14 @@ const coordCachePrecision = "%.2f"
 // a country (e.g. the ocean) so repeated lookups don't keep hitting the API.
 const notFoundSentinel = "__NF__"
 
-// geoCacheTTL is how long a resolved coordinate stays cached. State boundaries
-// never move, so this can be long.
-const geoCacheTTL = 30 * 24 * time.Hour
+const (
+	// geoCacheTTL is how long a resolved coordinate stays cached. State
+	// boundaries never move, so this can be long.
+	geoCacheTTL = 30 * 24 * time.Hour
+	// negativeCacheTTL is how long an unresolved ("not found") coordinate stays
+	// cached. Kept short so a transient provider hiccup can't poison a location.
+	negativeCacheTTL = 1 * time.Hour
+)
 
 // HTTPGeocoder is a ReverseGeocoder that resolves coordinates via an HTTP
 // reverse-geocoding API instead of an in-memory boundary dataset. This keeps
@@ -37,20 +48,23 @@ const geoCacheTTL = 30 * 24 * time.Hour
 // by rounded coordinates when a client is provided.
 type HTTPGeocoder struct {
 	baseURL string
+	apiKey  string
 	client  *http.Client
 	redis   *redis.Client // optional; nil disables caching
 }
 
 // NewHTTPGeocoder builds a geocoder against baseURL (falls back to
-// DefaultGeocoderBaseURL when empty). Pass a Redis client to enable caching, or
-// nil to call the API on every request.
-func NewHTTPGeocoder(baseURL string, redisClient *redis.Client) *HTTPGeocoder {
+// DefaultGeocoderBaseURL when empty). apiKey is appended as the `key` query
+// param when non-empty (required by BigDataCloud's server endpoint). Pass a
+// Redis client to enable caching, or nil to call the API on every request.
+func NewHTTPGeocoder(baseURL, apiKey string, redisClient *redis.Client) *HTTPGeocoder {
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = DefaultGeocoderBaseURL
 	}
 	return &HTTPGeocoder{
 		baseURL: baseURL,
-		client:  &http.Client{Timeout: 5 * time.Second},
+		apiKey:  strings.TrimSpace(apiKey),
+		client:  &http.Client{Timeout: 8 * time.Second},
 		redis:   redisClient,
 	}
 }
@@ -62,12 +76,14 @@ type bigDataCloudResponse struct {
 	PrincipalSubdivisionCode string `json:"principalSubdivisionCode"`
 }
 
+// geoCacheKey is versioned so switching providers (e.g. to the keyed server
+// endpoint) starts from a clean cache instead of reusing stale/poisoned entries.
 func geoCacheKey(latitude, longitude float64) string {
-	return fmt.Sprintf("geo:rev:"+coordCachePrecision+":"+coordCachePrecision, latitude, longitude)
+	return fmt.Sprintf("geo:rev:v2:"+coordCachePrecision+":"+coordCachePrecision, latitude, longitude)
 }
 
 func (g *HTTPGeocoder) ReverseGeocode(latitude, longitude float64) (Location, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	key := geoCacheKey(latitude, longitude)
@@ -82,7 +98,7 @@ func (g *HTTPGeocoder) ReverseGeocode(latitude, longitude float64) (Location, er
 	loc, err := g.fetch(ctx, latitude, longitude)
 	if err != nil {
 		if err == ErrLocationNotFound {
-			g.writeCache(ctx, key, notFoundSentinel)
+			g.writeCache(ctx, key, notFoundSentinel, negativeCacheTTL)
 			return Location{}, ErrLocationNotFound
 		}
 		// Network / provider failure: don't cache, let the caller fall back.
@@ -90,7 +106,7 @@ func (g *HTTPGeocoder) ReverseGeocode(latitude, longitude float64) (Location, er
 	}
 
 	if payload, mErr := json.Marshal(loc); mErr == nil {
-		g.writeCache(ctx, key, string(payload))
+		g.writeCache(ctx, key, string(payload), geoCacheTTL)
 	}
 	return loc, nil
 }
@@ -102,6 +118,10 @@ func (g *HTTPGeocoder) fetch(ctx context.Context, latitude, longitude float64) (
 		latitude,
 		longitude,
 	)
+	// BigDataCloud's server endpoint requires the key as a query param.
+	if g.apiKey != "" {
+		endpoint += "&key=" + url.QueryEscape(g.apiKey)
+	}
 	if _, err := url.Parse(endpoint); err != nil {
 		return Location{}, fmt.Errorf("geo: invalid endpoint: %w", err)
 	}
@@ -165,9 +185,9 @@ func (g *HTTPGeocoder) readCache(ctx context.Context, key string) (Location, boo
 	return loc, true, false
 }
 
-func (g *HTTPGeocoder) writeCache(ctx context.Context, key, value string) {
+func (g *HTTPGeocoder) writeCache(ctx context.Context, key, value string, ttl time.Duration) {
 	if g.redis == nil {
 		return
 	}
-	g.redis.Set(ctx, key, value, geoCacheTTL)
+	g.redis.Set(ctx, key, value, ttl)
 }

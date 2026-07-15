@@ -70,7 +70,7 @@ func TestHTTPGeocoder_ReverseGeocode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, _ := newStubProvider(t, tt.body, tt.status)
-			g := NewHTTPGeocoder(srv.URL, nil)
+			g := NewHTTPGeocoder(srv.URL, "", nil)
 
 			loc, err := g.ReverseGeocode(29.7604, -95.3698)
 
@@ -100,7 +100,7 @@ func TestHTTPGeocoder_ReverseGeocode(t *testing.T) {
 }
 
 func TestHTTPGeocoder_DefaultsBaseURL(t *testing.T) {
-	g := NewHTTPGeocoder("", nil)
+	g := NewHTTPGeocoder("", "", nil)
 	if g.baseURL != DefaultGeocoderBaseURL {
 		t.Errorf("expected default base URL %q, got %q", DefaultGeocoderBaseURL, g.baseURL)
 	}
