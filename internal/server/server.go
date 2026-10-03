@@ -93,7 +93,7 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 	}
 
 	// Initialize Termii client
-	termiiClient := termiisender.NewClient(config.TermiiApiKey, config.TermiiBaseUrl)
+	termiiClient := termiisender.NewClient(config.TermiiApiKey, config.TermiiBaseUrl, config.TermiiSenderID)
 
 	// Initialize Mailer
 	mailer, err := initMailer(config, logger)

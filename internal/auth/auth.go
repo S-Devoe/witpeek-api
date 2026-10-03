@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers"
@@ -13,7 +12,6 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
-	"github.com/witpeek/infra/mailer"
 
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/tokens"
@@ -173,20 +171,13 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 			return responses.RateLimitExceeded(ctx, err.Error())
 		}
 
-		data := map[string]string{
-			"Email": req.Email,
-			"OTP":   token.Plaintext,
-			"Year":  fmt.Sprintf("%d", time.Now().Year()),
-		}
-
-		plainText := fmt.Sprintf("Hi %s,\n\nYour OTP for activating your NexPeek account is: %s\n\nThis OTP is valid for %d minutes.\n\nThank you,\nNexPeek Team", req.Email, token.Plaintext, int(helpers.DefaultTokenTTL.Minutes()))
-
-		err = h.Deps.Mailer.SendEmail(req.Email, "Activate Your NexPeek Account", mailer.TemplateActivateAccountMail, data, plainText)
+		err = h.Deps.Termii.SendSmsOTP(existingUser.FullPhoneNumber, token.Plaintext, helpers.DefaultTokenTTL)
 
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),
-				"message": "error sending activation email",
+				"phone":   existingUser.FullPhoneNumber,
+				"message": "error sending activation OTP sms",
 			})
 		}
 
@@ -202,25 +193,18 @@ func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
 		return responses.RateLimitExceeded(ctx, err.Error())
 	}
 
-	emailPlainText := fmt.Sprintf("Hi %s,\n\nYour OTP for logging into your NexPeek account is: %s\n\nThis OTP is valid for %d minutes.\n\nThank you,\nNexPeek Team", req.Email, token.Plaintext, int(helpers.DefaultTokenTTL.Minutes()))
-
-	emailData := map[string]string{
-		"Email": req.Email,
-		"OTP":   token.Plaintext,
-		"Year":  fmt.Sprintf("%d", time.Now().Year()),
-	}
-
-	err = h.Deps.Mailer.SendEmail(req.Email, "Your NexPeek Login OTP", mailer.TemplateLoginOtpMail, emailData, emailPlainText)
+	err = h.Deps.Termii.SendSmsOTP(existingUser.FullPhoneNumber, token.Plaintext, helpers.DefaultTokenTTL)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":   err.Error(),
-			"message": "error sending login OTP email",
+			"phone":   existingUser.FullPhoneNumber,
+			"message": "error sending login OTP sms",
 		})
-		return responses.ServerError(ctx, fmt.Errorf("failed to send login OTP to %s", req.Email))
+		return responses.ServerError(ctx, fmt.Errorf("failed to send login OTP to %s", existingUser.FullPhoneNumber))
 	}
 	return responses.OKResponse(ctx,
 		&RequestLoginOtpResponse{
-			Message: fmt.Sprintf("Login OTP sent successfully to %s", req.Email),
+			Message: fmt.Sprintf("Login OTP sent successfully to %s", maskPhone(existingUser.FullPhoneNumber)),
 		})
 }
 
