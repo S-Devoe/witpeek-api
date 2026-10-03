@@ -2,14 +2,12 @@ package auth
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
-	"github.com/witpeek/infra/mailer"
 	"github.com/witpeek/internal/tokens"
 	"github.com/witpeek/internal/users"
 )
@@ -55,29 +53,22 @@ func (h *Handler) ResendActivationTokenHandler(ctx *fiber.Ctx) error {
 	}
 
 	h.Deps.BackgroundRoutine(func() {
-		data := map[string]string{
-			"Email": req.Email,
-			"OTP":   token.Plaintext,
-			"Year":  fmt.Sprintf("%d", time.Now().Year()),
-		}
-
-		plainText := fmt.Sprintf("Hi %s,\n\nYour OTP for activating your NexPeek account is: %s\n\nThis OTP is valid for %d minutes.\n\nThank you,\nNexPeek Team", req.Email, token.Plaintext, int(helpers.DefaultTokenTTL.Minutes()))
-		err = h.Deps.Mailer.SendEmail(req.Email, "Activate Your NexPeek Account", mailer.TemplateActivateAccountMail, data, plainText)
-
-		h.Deps.Logger.PrintInfo("Activation email sent", map[string]string{
-			"email": req.Email,
-		})
-
+		err := h.Deps.Termii.SendSmsOTP(user.FullPhoneNumber, token.Plaintext, helpers.DefaultTokenTTL)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),
-				"message": "error sending activation email",
+				"phone":   user.FullPhoneNumber,
+				"message": "error sending activation OTP sms",
 			})
-
+			return
 		}
+
+		h.Deps.Logger.PrintInfo("Activation OTP sms sent", map[string]string{
+			"phone": user.FullPhoneNumber,
+		})
 	})
 
 	return responses.OKResponse(ctx, &ResendActivationResponse{
-		Message: fmt.Sprintf("Activation token resent to %s", req.Email),
+		Message: fmt.Sprintf("Activation token resent to %s", maskPhone(user.FullPhoneNumber)),
 	})
 }

@@ -67,8 +67,9 @@ type Config struct {
 	GetStreamAPISecret string `env:"GET_STREAM_API_SECRET"`
 
 	// Termii
-	TermiiApiKey  string `env:"TERMII_API_KEY"`
-	TermiiBaseUrl string `env:"TERMII_BASE_URL"`
+	TermiiApiKey   string `env:"TERMII_API_KEY"`
+	TermiiBaseUrl  string `env:"TERMII_BASE_URL"`
+	TermiiSenderID string `env:"TERMII_SENDER_ID"`
 
 	// RabbitMQ
 	RabbitMQURL      string `env:"RABBITMQ_URL"`
@@ -137,8 +138,9 @@ func LoadConfig() Config {
 		GetStreamAPIKey:    getEnv("GET_STREAM_API_KEY", ""),
 		GetStreamAPISecret: getEnv("GET_STREAM_API_SECRET", ""),
 		// Termii configs
-		TermiiApiKey:  getEnv("TERMII_API_KEY", ""),
-		TermiiBaseUrl: getEnv("TERMII_BASE_URL", ""),
+		TermiiApiKey:   getEnv("TERMII_API_KEY", ""),
+		TermiiBaseUrl:  getEnv("TERMII_BASE_URL", ""),
+		TermiiSenderID: getEnv("TERMII_SENDER_ID", "Witpeek"),
 		// RabbitMQ configs
 		RabbitMQURL:      getEnv("RABBITMQ_URL", ""),
 		RabbitMQUser:     getEnv("RABBITMQ_USERNAME", ""),
