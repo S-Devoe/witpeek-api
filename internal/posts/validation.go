@@ -3,7 +3,7 @@ package posts
 import (
 	"strings"
 
-	"github.com/oklog/ulid"
+	"github.com/oklog/ulid/v2"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/validator"
 )
@@ -114,15 +114,4 @@ const DefaultAuthorPostsLimit int32 = 10
 type GetPostsByAuthorIdQuery struct {
 	Limit int32 `query:"limit"`
 	Page  int32 `query:"page"`
-}
-
-func validateGetPostsByAuthorIdQuery(v *validator.Validator, query *GetPostsByAuthorIdQuery) {
-	v.Check(query.Limit > 0, "limit must be a positive integer")
-	v.Check(query.Page > 0, "page must be a positive integer")
-	if query.Limit > 100 {
-		v.Check(false, "limit cannot exceed 100")
-	}
-	if query.Page > 100 {
-		v.Check(false, "page cannot exceed 100")
-	}
 }

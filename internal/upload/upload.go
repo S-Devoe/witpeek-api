@@ -1,7 +1,7 @@
 package upload
 
 import (
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
@@ -16,7 +16,7 @@ import (
 // @Param body body UploadRequesParams true "File name and type for upload"
 // @Security BearerAuth
 // @Router /upload [post]
-func (h *Handler) UploadFile(ctx *fiber.Ctx) error {
+func (h *Handler) UploadFile(ctx fiber.Ctx) error {
 
 	var req UploadRequesParams
 

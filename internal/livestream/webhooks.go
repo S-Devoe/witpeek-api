@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
@@ -69,7 +69,7 @@ type WebhookMember struct {
 // @Param body body GetStreamWebhookPayload true "Webhook payload"
 // @Success 200 {object} map[string]string
 // @Router /livestreams/webhooks/stream-started [post]
-func (h *Handler) HandleStreamStartedWebhook(ctx *fiber.Ctx) error {
+func (h *Handler) HandleStreamStartedWebhook(ctx fiber.Ctx) error {
 	// Verify webhook signature
 	if !h.verifyGetStreamSignature(ctx) {
 		h.Deps.Logger.PrintWarn("Invalid GetStream webhook signature", map[string]string{
@@ -79,7 +79,7 @@ func (h *Handler) HandleStreamStartedWebhook(ctx *fiber.Ctx) error {
 	}
 
 	var payload GetStreamWebhookPayload
-	if err := ctx.BodyParser(&payload); err != nil {
+	if err := ctx.Bind().Body(&payload); err != nil {
 		return responses.BadRequest(ctx, err)
 	}
 
@@ -140,7 +140,7 @@ func (h *Handler) HandleStreamStartedWebhook(ctx *fiber.Ctx) error {
 // @Param body body GetStreamWebhookPayload true "Webhook payload"
 // @Success 200 {object} map[string]string
 // @Router /livestreams/webhooks/stream-ended [post]
-func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
+func (h *Handler) HandleStreamEndedWebhook(ctx fiber.Ctx) error {
 
 	if !h.verifyGetStreamSignature(ctx) {
 		h.Deps.Logger.PrintWarn("Invalid GetStream webhook signature", map[string]string{
@@ -150,7 +150,7 @@ func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
 	}
 
 	var payload GetStreamCallSessionEndedWebhookPayload
-	if err := ctx.BodyParser(&payload); err != nil {
+	if err := ctx.Bind().Body(&payload); err != nil {
 		return responses.BadRequest(ctx, err)
 	}
 
@@ -244,7 +244,7 @@ func (h *Handler) HandleStreamEndedWebhook(ctx *fiber.Ctx) error {
 // @Param body body GetStreamWebhookPayload true "Webhook payload"
 // @Success 200 {object} map[string]string
 // @Router /livestreams/webhooks/viewer-joined [post]
-func (h *Handler) HandleViewerJoinedWebhook(ctx *fiber.Ctx) error {
+func (h *Handler) HandleViewerJoinedWebhook(ctx fiber.Ctx) error {
 	// Verify webhook signature
 	if !h.verifyGetStreamSignature(ctx) {
 		h.Deps.Logger.PrintWarn("Invalid GetStream webhook signature", map[string]string{
@@ -254,7 +254,7 @@ func (h *Handler) HandleViewerJoinedWebhook(ctx *fiber.Ctx) error {
 	}
 
 	var payload GetStreamViewerWebhookPayload
-	if err := ctx.BodyParser(&payload); err != nil {
+	if err := ctx.Bind().Body(&payload); err != nil {
 		return responses.BadRequest(ctx, err)
 	}
 
@@ -280,7 +280,7 @@ func (h *Handler) HandleViewerJoinedWebhook(ctx *fiber.Ctx) error {
 // @Param body body GetStreamWebhookPayload true "Webhook payload"
 // @Success 200 {object} map[string]string
 // @Router /livestreams/webhooks/viewer-left [post]
-func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
+func (h *Handler) HandleViewerLeftWebhook(ctx fiber.Ctx) error {
 	// Verify webhook signature
 	if !h.verifyGetStreamSignature(ctx) {
 		h.Deps.Logger.PrintWarn("Invalid GetStream webhook signature", map[string]string{
@@ -290,7 +290,7 @@ func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
 	}
 
 	var payload GetStreamViewerWebhookPayload
-	if err := ctx.BodyParser(&payload); err != nil {
+	if err := ctx.Bind().Body(&payload); err != nil {
 		return responses.BadRequest(ctx, err)
 	}
 
@@ -356,7 +356,7 @@ func (h *Handler) HandleViewerLeftWebhook(ctx *fiber.Ctx) error {
 }
 
 // verifyGetStreamSignature verifies the webhook signature from GetStream
-func (h *Handler) verifyGetStreamSignature(ctx *fiber.Ctx) bool {
+func (h *Handler) verifyGetStreamSignature(ctx fiber.Ctx) bool {
 	signature := ctx.Get("X-Signature")
 	if signature == "" {
 		// Also check for lowercase header

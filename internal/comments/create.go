@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -27,7 +27,7 @@ import (
 // @Param body body CreateCommentRequest true "Comment creation request"
 // @Security BearerAuth
 // @Router /comments [post]
-func (h *CommentHandler) CreateCommentHandler(ctx *fiber.Ctx) error {
+func (h *CommentHandler) CreateCommentHandler(ctx fiber.Ctx) error {
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 	var req CreateCommentRequest

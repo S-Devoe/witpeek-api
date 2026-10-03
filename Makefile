@@ -94,14 +94,15 @@ docker/compose/restart:
 	@echo 'Restarting Docker Compose...'
 	docker compose restart
 
+## swagger: regenerate the swagger docs
 swagger:
 	@echo 'Generating Swagger documentation...'
 	@swag init -g cmd/main.go --output ./docs
 
 
-## run: run the api server
-run:
-	go run cmd/main.go
+## run: build (incrementally) and run the api server
+run: build
+	./bin/api
 
 #================================================================#
 #QUALITY CONTROL
@@ -123,10 +124,10 @@ audit:
 #BUILD
 #==============================================================#
 
-## build: build the cmd/api application
+## build: build the api server into ./bin/api
 build:
 	@echo 'Building the api server...'
-	go build -ldflags="-s" -o ./bin/api ./cmd/api
+	go build -o ./bin/api ./cmd
 
 
 .PHONY: help confirm postgres start-docker-container stop-docker-container createdb dropdb new/migration migrate/up migrate/down migrate/up1 migrate/down1 sqlc test swagger run audit build

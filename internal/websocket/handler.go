@@ -3,14 +3,15 @@ package ws
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
-	"sync"
+	"slices"
 	"time"
 
-	"github.com/gofiber/contrib/websocket"
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/contrib/v3/websocket"
+	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/oklog/ulid"
+	"github.com/oklog/ulid/v2"
 	"github.com/witpeek/helpers"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
@@ -18,11 +19,10 @@ import (
 )
 
 type WSServer struct {
-	Deps                      *deps.Dependencies
-	Hub                       HubInterface // Changed from *Hub to HubInterface
-	BatchReadReceiptProcessor *BatchedReadReceiptProcessor
-	ServerID                  string // Unique server ID to prevent Redis echo
-	NotificationEnqueuer      *notifications.NotificationEnqueuer
+	Deps                 *deps.Dependencies
+	Hub                  HubInterface
+	ServerID             string // Unique server ID to prevent RabbitMQ echo
+	NotificationEnqueuer *notifications.NotificationEnqueuer
 }
 
 func NewWSServer(h HubInterface, deps *deps.Dependencies) *WSServer {
@@ -30,11 +30,10 @@ func NewWSServer(h HubInterface, deps *deps.Dependencies) *WSServer {
 	serverID, _ := helpers.GenerateULID()
 
 	server := &WSServer{
-		Hub:                       h,
-		Deps:                      deps,
-		BatchReadReceiptProcessor: NewBatchedReadReceiptProcessor(deps),
-		ServerID:                  serverID.String(),
-		NotificationEnqueuer:      notifications.NewNotificationEnqueuer(deps),
+		Hub:                  h,
+		Deps:                 deps,
+		ServerID:             serverID.String(),
+		NotificationEnqueuer: notifications.NewNotificationEnqueuer(deps),
 	}
 	// Set the server reference in the hub for message handling
 	h.SetWSServer(server)
@@ -69,8 +68,10 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 		// Create new client
 		client := NewClient(userID, s.Hub, c)
 
-		// Register client with hub using interface method
-		s.Hub.RegisterClient(client)
+		if !s.Hub.RegisterClient(client) {
+			c.WriteMessage(websocket.TextMessage, []byte(`{"error":"Too many connections","code":"CONNECTION_LIMIT"}`))
+			return
+		}
 
 		// Notify that user is online
 		s.NotifyUserOnline(userID)
@@ -86,8 +87,6 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 		s.NotifyUserOffline(userID)
 	})
 }
-
-// Example usage functions
 
 // SendPersonalMessage sends a direct message between two users and saves to database
 func (s *WSServer) SendPersonalMessage(chatID, fromUserID, toUserID ulid.ULID, content string) error {
@@ -107,12 +106,9 @@ func (s *WSServer) SendPersonalMessageWithID(messageID ulid.ULID, chatID, fromUs
 		}
 	}
 
-	// Find or create personal chat between users
-	// chatID, err := s.findOrCreatePersonalChat(fromUserID, toUserID)
-	// if err != nil {
-	// 	log.Printf("Failed to find/create personal chat: %v", err)
-	// 	return err
-	// }
+	if err := s.authorizePersonalMessage(chatID, fromUserID, toUserID); err != nil {
+		return err
+	}
 
 	// Save message to database
 	dbMessage, err := s.saveMessageToDB(db.CreateMessageParams{
@@ -190,12 +186,9 @@ func (s *WSServer) SendPersonalFileMessageWithID(messageID ulid.ULID, chatID uli
 		}
 	}
 
-	// Find or create personal chat between users
-	// chatID, err := s.findOrCreatePersonalChat(fromUserID, toUserID)
-	// if err != nil {
-	// 	log.Printf("Failed to find/create personal chat: %v", err)
-	// 	return err
-	// }
+	if err := s.authorizePersonalMessage(chatID, fromUserID, toUserID); err != nil {
+		return err
+	}
 
 	// Create file data JSON
 	fileData := map[string]interface{}{
@@ -302,6 +295,11 @@ func (s *WSServer) SendGroupMessage(fromUserID, chatID ulid.ULID, content string
 		return err
 	}
 
+	participants, err := s.groupParticipantsForSender(chatID, fromUserID)
+	if err != nil {
+		return err
+	}
+
 	// Save message to database
 	dbMessage, err := s.saveMessageToDB(db.CreateMessageParams{
 		ID:          messageID.String(),
@@ -327,52 +325,10 @@ func (s *WSServer) SendGroupMessage(fromUserID, chatID ulid.ULID, content string
 		Timestamp: dbMessage.CreatedAt,
 	}
 
-	// Send to all other participants in the room (from DB participants) - not including sender
-	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
-	if err != nil {
-		log.Printf("Failed to get chat participants for room %s: %v", chatID.String(), err)
-		return err
-	}
+	// Look up the sender once rather than once per recipient.
+	s.enrichMessageWithSenderInfo(&message)
 
-	// Track users who need push notifications
-	usersNeedingPushNotification := make([]string, 0)
-
-	for _, p := range participants {
-		if p.UserID == fromUserID.String() {
-			continue // Skip sender
-		}
-		pid, err := ulid.Parse(p.UserID)
-		if err != nil {
-			continue
-		}
-
-		// Check if recipient is online
-		isRecipientOnline := s.Hub.IsUserOnline(pid)
-
-		if isRecipientOnline {
-			// User is online, send via WebSocket
-			s.SendToUserDistributed(pid, message)
-
-			// Check if user is actively viewing this chat
-			isActivelyViewing := s.Hub.IsUserActivelyViewingChat(pid, chatID.String())
-
-			if isActivelyViewing {
-				// Auto-mark as read since user is viewing the chat
-				s.markMessageAsRead(dbMessage.ID, p.UserID)
-			} else {
-				// Mark as delivered only and send push notification
-				s.markMessageAsDelivered(dbMessage.ID, p.UserID)
-				usersNeedingPushNotification = append(usersNeedingPushNotification, p.UserID)
-			}
-		} else {
-			// User is offline - mark as sent and send push notification
-			err := s.markMessageAsSent(dbMessage.ID, p.UserID)
-			if err != nil {
-				log.Printf("Failed to mark group message as sent for offline user %s: %v", p.UserID, err)
-			}
-			usersNeedingPushNotification = append(usersNeedingPushNotification, p.UserID)
-		}
-	}
+	usersNeedingPushNotification := s.fanOutGroupMessage(message, dbMessage.ID, fromUserID, chatID, participants)
 
 	// Send push notifications to users who are offline or not viewing the chat
 	if len(usersNeedingPushNotification) > 0 {
@@ -423,6 +379,11 @@ func (s *WSServer) SendGroupFileMessage(fromUserID, chatID ulid.ULID, file FileA
 		log.Printf("Warning: Empty or invalid MIME type '%s' for file, defaulting to 'file' type", file.MimeType)
 	}
 
+	participants, err := s.groupParticipantsForSender(chatID, fromUserID)
+	if err != nil {
+		return err
+	}
+
 	// Save message to database
 	dbMessage, err := s.saveMessageToDB(db.CreateMessageParams{
 		ID:          messageID.String(),
@@ -449,52 +410,10 @@ func (s *WSServer) SendGroupFileMessage(fromUserID, chatID ulid.ULID, file FileA
 		Timestamp: dbMessage.CreatedAt,
 	}
 
-	// Send to all other participants in the room (from DB participants) - not including sender
-	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
-	if err != nil {
-		log.Printf("Failed to get chat participants for room %s: %v", chatID.String(), err)
-		return err
-	}
+	// Look up the sender once rather than once per recipient.
+	s.enrichMessageWithSenderInfo(&message)
 
-	// Track users who need push notifications
-	usersNeedingPushNotification := make([]string, 0)
-
-	for _, p := range participants {
-		if p.UserID == fromUserID.String() {
-			continue // Skip sender
-		}
-		pid, err := ulid.Parse(p.UserID)
-		if err != nil {
-			continue
-		}
-
-		// Check if recipient is online
-		isRecipientOnline := s.Hub.IsUserOnline(pid)
-
-		if isRecipientOnline {
-			// User is online, send via WebSocket
-			s.SendToUserDistributed(pid, message)
-
-			// Check if user is actively viewing this chat
-			isActivelyViewing := s.Hub.IsUserActivelyViewingChat(pid, chatID.String())
-
-			if isActivelyViewing {
-				// Auto-mark as read since user is viewing the chat
-				s.markMessageAsRead(dbMessage.ID, p.UserID)
-			} else {
-				// Mark as delivered only and send push notification
-				s.markMessageAsDelivered(dbMessage.ID, p.UserID)
-				usersNeedingPushNotification = append(usersNeedingPushNotification, p.UserID)
-			}
-		} else {
-			// User is offline - mark as sent and send push notification
-			err := s.markMessageAsSent(dbMessage.ID, p.UserID)
-			if err != nil {
-				log.Printf("Failed to mark group file message as sent for offline user %s: %v", p.UserID, err)
-			}
-			usersNeedingPushNotification = append(usersNeedingPushNotification, p.UserID)
-		}
-	}
+	usersNeedingPushNotification := s.fanOutGroupMessage(message, dbMessage.ID, fromUserID, chatID, participants)
 
 	// Send push notifications to users who are offline or not viewing the chat
 	if len(usersNeedingPushNotification) > 0 {
@@ -515,7 +434,7 @@ func (s *WSServer) NotifyUserOnline(userID ulid.ULID) {
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	// Get all users who have active chats with this user
+	s.enrichMessageWithSenderInfo(&message)
 	relatedUsers := s.getUsersWithActiveChats(userID)
 
 	// Send status update only to users with existing relationships
@@ -534,7 +453,7 @@ func (s *WSServer) NotifyUserOffline(userID ulid.ULID) {
 	messageID, _ := ulid.New(ulid.Now(), nil)
 	message.ID = messageID
 
-	// Get all users who have active chats with this user
+	s.enrichMessageWithSenderInfo(&message)
 	relatedUsers := s.getUsersWithActiveChats(userID)
 
 	// Send status update only to users with existing relationships
@@ -670,31 +589,21 @@ func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
 
 		// Create WebSocket message
 		wsMessage := Message{
-			ID:        ulid.MustParse(dbMsg.ID),
+			ID:        parseULID(dbMsg.ID),
 			Type:      msgType,
 			ChatType:  ChatTypePersonal, // Assuming personal for now
 			Content:   dbMsg.Content.String,
 			From:      senderID,
 			To:        &userID,
 			Timestamp: dbMsg.CreatedAt,
-			ChatID:    ulid.MustParse(dbMsg.ChatID),
+			ChatID:    parseULID(dbMsg.ChatID),
 		}
 
 		// Handle file data if it exists
-		if dbMsg.FileData != nil {
-			var fileData map[string]interface{}
-			if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
-				wsMessage.File = &FileAttachment{
-					FileUrl:  fileData["fileUrl"].(string),
-					FileName: fileData["name"].(string),
-					FileSize: int64(fileData["size"].(float64)),
-					MimeType: fileData["mimeType"].(string),
-				}
-			}
-		}
+		wsMessage.File = parseFileData(dbMsg.FileData)
 
-		// Enrich message with sender information
-		s.enrichMessageWithSenderInfo(&wsMessage)
+		// Sender details come from the query's users join; no extra lookup.
+		wsMessage.SenderInfo = senderInfoFromRow(dbMsg.SenderID, dbMsg.SenderName, dbMsg.SenderImageUrl)
 
 		// Send the message to the user (they are now online)
 		s.SendToUserDistributed(userID, wsMessage)
@@ -707,34 +616,33 @@ func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
 	}
 }
 
-// HandleMarkMessagesAsReadUpTo marks messages as read up to a specific message ID
-// Now uses batch processing for better performance at scale
-func (s *WSServer) HandleMarkMessagesAsReadUpTo(userID ulid.ULID, chatID, lastReadMessageID string) error {
-	// Use the new batched processor instead of direct DB call
-	s.BatchReadReceiptProcessor.AddReadReceipt(userID, chatID, lastReadMessageID)
-
-	// Notify other participants that messages have been read
-	s.notifyMessageStatusUpdate(userID, chatID, "read")
-	return nil
-} // notifyMessageStatusUpdate notifies other chat participants about message status changes
+// notifyMessageStatusUpdate notifies other chat participants about message status changes
 func (s *WSServer) notifyMessageStatusUpdate(userID ulid.ULID, chatID, status string) {
-	// Get chat participants
+	// chatID comes straight from the client, so it must not be trusted.
+	chatULID, err := ulid.Parse(chatID)
+	if err != nil {
+		return
+	}
+
 	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID)
 	if err != nil {
 		log.Printf("Failed to get chat participants for status update: %v", err)
 		return
 	}
+	if !slices.ContainsFunc(participants, func(p db.GetChatParticipantsRow) bool { return p.UserID == userID.String() }) {
+		return
+	}
 
-	// Create status update message
 	statusMessage := Message{
 		Type:      MessageTypeStatusUpdate,
 		From:      userID,
 		Content:   status,
 		Timestamp: time.Now(),
-		ChatID:    ulid.MustParse(chatID),
+		ChatID:    chatULID,
 	}
 	statusMsgID, _ := ulid.New(ulid.Now(), nil)
 	statusMessage.ID = statusMsgID
+	s.enrichMessageWithSenderInfo(&statusMessage)
 
 	// Send to all other participants
 	for _, participant := range participants {
@@ -824,6 +732,7 @@ func (s *WSServer) sendTypingIndicatorToParticipants(fromUserID, chatID ulid.ULI
 	}
 	typingMsgID, _ := ulid.New(ulid.Now(), nil)
 	typingMessage.ID = typingMsgID
+	s.enrichMessageWithSenderInfo(&typingMessage)
 
 	// Send to all other participants
 	for _, participant := range participants {
@@ -1042,24 +951,14 @@ func (s *WSServer) convertGetChatMessagesRowToWS(dbMsg db.GetChatMessagesRow) Me
 		Content:   dbMsg.Content.String,
 		From:      senderID,
 		Timestamp: dbMsg.CreatedAt,
-		ChatID:    ulid.MustParse(dbMsg.ChatID),
+		ChatID:    parseULID(dbMsg.ChatID),
 	}
 
 	// Handle file data if it exists
-	if dbMsg.FileData != nil {
-		var fileData map[string]interface{}
-		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
-			wsMessage.File = &FileAttachment{
-				FileUrl:  fileData["fileUrl"].(string),
-				FileName: fileData["name"].(string),
-				FileSize: int64(fileData["size"].(float64)),
-				MimeType: fileData["mimeType"].(string),
-			}
-		}
-	}
+	wsMessage.File = parseFileData(dbMsg.FileData)
 
-	// Enrich message with sender information
-	s.enrichMessageWithSenderInfo(&wsMessage)
+	// Sender details come from the query's users join; no extra lookup.
+	wsMessage.SenderInfo = senderInfoFromRow(dbMsg.SenderID, dbMsg.SenderName, dbMsg.SenderImageUrl)
 
 	return wsMessage
 }
@@ -1076,24 +975,14 @@ func (s *WSServer) convertGetFileMessagesRowToWS(dbMsg db.GetFileMessagesRow) Me
 		Content:   dbMsg.Content.String,
 		From:      senderID,
 		Timestamp: dbMsg.CreatedAt,
-		ChatID:    ulid.MustParse(dbMsg.ChatID),
+		ChatID:    parseULID(dbMsg.ChatID),
 	}
 
 	// Handle file data
-	if dbMsg.FileData != nil {
-		var fileData map[string]interface{}
-		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
-			wsMessage.File = &FileAttachment{
-				FileUrl:  fileData["fileUrl"].(string),
-				FileName: fileData["name"].(string),
-				FileSize: int64(fileData["size"].(float64)),
-				MimeType: fileData["mimeType"].(string),
-			}
-		}
-	}
+	wsMessage.File = parseFileData(dbMsg.FileData)
 
-	// Enrich message with sender information
-	s.enrichMessageWithSenderInfo(&wsMessage)
+	// Sender details come from the query's users join; no extra lookup.
+	wsMessage.SenderInfo = senderInfoFromRow(dbMsg.SenderID, dbMsg.SenderName, dbMsg.SenderImageUrl)
 
 	return wsMessage
 }
@@ -1120,187 +1009,35 @@ func (s *WSServer) convertGetUndeliveredMessagesRowToWS(dbMsg db.GetUndeliveredM
 		Content:   dbMsg.Content.String,
 		From:      senderID,
 		Timestamp: dbMsg.CreatedAt,
-		ChatID:    ulid.MustParse(dbMsg.ChatID),
+		ChatID:    parseULID(dbMsg.ChatID),
 	}
 
 	// Handle file data if it exists
-	if dbMsg.FileData != nil {
-		var fileData map[string]interface{}
-		if err := json.Unmarshal(dbMsg.FileData, &fileData); err == nil {
-			wsMessage.File = &FileAttachment{
-				FileUrl:  fileData["fileUrl"].(string),
-				FileName: fileData["name"].(string),
-				FileSize: int64(fileData["size"].(float64)),
-				MimeType: fileData["mimeType"].(string),
-			}
-		}
-	}
+	wsMessage.File = parseFileData(dbMsg.FileData)
 
-	// Enrich message with sender information
-	s.enrichMessageWithSenderInfo(&wsMessage)
+	// Sender details come from the query's users join; no extra lookup.
+	wsMessage.SenderInfo = senderInfoFromRow(dbMsg.SenderID, dbMsg.SenderName, dbMsg.SenderImageUrl)
 
 	return wsMessage
 }
 
-// BatchedReadReceiptProcessor handles read receipts in batches for better performance
-type BatchedReadReceiptProcessor struct {
-	deps        *deps.Dependencies
-	batchBuffer []ReadReceiptBatch
-	ticker      *time.Ticker
-	mu          sync.Mutex
-}
-
-type ReadReceiptBatch struct {
-	UserID        string
-	ChatID        string
-	LastMessageID string
-	Timestamp     time.Time
-}
-
-// NewBatchedReadReceiptProcessor creates a new batched processor
-func NewBatchedReadReceiptProcessor(deps *deps.Dependencies) *BatchedReadReceiptProcessor {
-	processor := &BatchedReadReceiptProcessor{
-		deps:        deps,
-		batchBuffer: make([]ReadReceiptBatch, 0, 100),
-		ticker:      time.NewTicker(200 * time.Millisecond), // Process every 200ms
-	}
-
-	// Start background processing
-	deps.Wg.Add(1)
-	go func() {
-		defer deps.Wg.Done()
-		processor.processBatches(deps.Ctx)
-	}()
-
-	return processor
-}
-
-// AddReadReceipt adds a read receipt to the batch
-func (p *BatchedReadReceiptProcessor) AddReadReceipt(userID ulid.ULID, chatID, lastMessageID string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	p.batchBuffer = append(p.batchBuffer, ReadReceiptBatch{
-		UserID:        userID.String(),
-		ChatID:        chatID,
-		LastMessageID: lastMessageID,
-		Timestamp:     time.Now(),
-	})
-
-	// If batch is full, process immediately
-	if len(p.batchBuffer) >= 50 {
-		p.flushBatch()
-	}
-}
-
-// processBatches runs in background to process batches periodically
-func (p *BatchedReadReceiptProcessor) processBatches(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			// Context cancelled, stop processing
-			p.Stop()
-			return
-		case <-p.ticker.C:
-			p.mu.Lock()
-			if len(p.batchBuffer) > 0 {
-				p.flushBatch()
-			}
-			p.mu.Unlock()
-		}
-	}
-}
-
-// flushBatch processes the current batch using the scalable SQL function
-func (p *BatchedReadReceiptProcessor) flushBatch() {
-	if len(p.batchBuffer) == 0 {
-		return
-	}
-
-	// Prepare batch parameters for the scalable SQL function
-	userIDs := make([]string, len(p.batchBuffer))
-	chatIDs := make([]string, len(p.batchBuffer))
-	messageIDs := make([]string, len(p.batchBuffer))
-	timestamps := make([]time.Time, len(p.batchBuffer))
-
-	for i, batch := range p.batchBuffer {
-		userIDs[i] = batch.UserID
-		chatIDs[i] = batch.ChatID
-		messageIDs[i] = batch.LastMessageID
-		timestamps[i] = batch.Timestamp
-	}
-
-	// Use the new scalable BatchMarkMessagesAsRead function
-	err := p.deps.Store.BatchMarkMessagesAsRead(context.Background(), db.BatchMarkMessagesAsReadParams{
-		UserIds:          userIDs,    // user_ids
-		ChatIds:          chatIDs,    // chat_ids
-		LastMessageIds:   messageIDs, // last_message_ids
-		ReadAtTimestamps: timestamps, // read_at timestamps
-	})
-
-	if err != nil {
-		log.Printf("Failed to process read receipt batch of %d items: %v", len(p.batchBuffer), err)
-	}
-	//  else {
-	// 	log.Printf("Successfully processed read receipt batch of %d items", len(p.batchBuffer))
-	// }
-
-	// Clear the buffer
-	p.batchBuffer = p.batchBuffer[:0]
-}
-
-// Stop stops the batch processor
-func (p *BatchedReadReceiptProcessor) Stop() {
-	p.ticker.Stop()
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	// Process any remaining items
-	p.flushBatch()
-}
-
-// getUsersWithActiveChats returns all user IDs who have active chats with the given user
+// getUsersWithActiveChats returns all user IDs who share an active chat with the given user
 func (s *WSServer) getUsersWithActiveChats(userID ulid.ULID) []ulid.ULID {
-	// Get all active chats for this user
-	chats, err := s.Deps.Store.GetUserActiveChats(context.Background(), userID.String())
+	partnerIDs, err := s.Deps.Store.GetChatPartnerIDs(context.Background(), userID.String())
 	if err != nil {
-		log.Printf("Failed to get user active chats for %s: %v", userID, err)
-		return []ulid.ULID{}
+		log.Printf("Failed to get chat partners for %s: %v", userID, err)
+		return nil
 	}
 
-	var relatedUserIDs []ulid.ULID
-
-	// For each chat, get all participants (excluding the user themselves)
-	for _, chat := range chats {
-		participantIDs, err := s.Deps.Store.GetChatParticipantIDs(context.Background(), chat.ID)
+	relatedUserIDs := make([]ulid.ULID, 0, len(partnerIDs))
+	for _, id := range partnerIDs {
+		partnerID, err := ulid.Parse(id)
 		if err != nil {
-			log.Printf("Failed to get chat participants for chat %s: %v", chat.ID, err)
+			log.Printf("Failed to parse participant ID %s: %v", id, err)
 			continue
 		}
-
-		// Add all participants except the user themselves
-		for _, participantIDStr := range participantIDs {
-			participantID, err := ulid.Parse(participantIDStr)
-			if err != nil {
-				log.Printf("Failed to parse participant ID %s: %v", participantIDStr, err)
-				continue
-			}
-
-			if participantID != userID {
-				// Check if we already have this user to avoid duplicates
-				exists := false
-				for _, existingID := range relatedUserIDs {
-					if existingID == participantID {
-						exists = true
-						break
-					}
-				}
-				if !exists {
-					relatedUserIDs = append(relatedUserIDs, participantID)
-				}
-			}
-		}
+		relatedUserIDs = append(relatedUserIDs, partnerID)
 	}
-
 	return relatedUserIDs
 }
 
@@ -1439,4 +1176,116 @@ func (s *WSServer) sendGroupChatPushNotifications(senderID string, recipientIDs 
 
 		log.Printf("Group chat push notifications enqueued for %d users from %s", len(recipientIDs), senderName)
 	}()
+}
+
+var errNotChatParticipant = errors.New("you are not a participant in this chat")
+
+// authorizePersonalMessage checks that both the sender and the recipient
+// belong to the chat, so a client cannot post into (or deliver to) chats it is
+// not part of by supplying arbitrary IDs.
+func (s *WSServer) authorizePersonalMessage(chatID, fromUserID, toUserID ulid.ULID) error {
+	participantIDs, err := s.Deps.Store.GetChatParticipantIDs(context.Background(), chatID.String())
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(participantIDs, fromUserID.String()) || !slices.Contains(participantIDs, toUserID.String()) {
+		return errNotChatParticipant
+	}
+	return nil
+}
+
+// groupParticipantsForSender returns the group's participants, or an error if
+// the sender is not one of them.
+func (s *WSServer) groupParticipantsForSender(chatID, fromUserID ulid.ULID) ([]db.GetChatParticipantsRow, error) {
+	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
+	if err != nil {
+		log.Printf("Failed to get chat participants for room %s: %v", chatID.String(), err)
+		return nil, err
+	}
+	if !slices.ContainsFunc(participants, func(p db.GetChatParticipantsRow) bool { return p.UserID == fromUserID.String() }) {
+		return nil, errNotChatParticipant
+	}
+	return participants, nil
+}
+
+// parseFileData decodes a stored file attachment, tolerating missing fields.
+func parseFileData(raw []byte) *FileAttachment {
+	if raw == nil {
+		return nil
+	}
+	var fileData map[string]any
+	if err := json.Unmarshal(raw, &fileData); err != nil {
+		return nil
+	}
+	return &FileAttachment{
+		FileUrl:  getStringFromMap(fileData, "fileUrl"),
+		FileName: getStringFromMap(fileData, "name"),
+		FileSize: getInt64FromMap(fileData, "size"),
+		MimeType: getStringFromMap(fileData, "mimeType"),
+	}
+}
+
+// parseULID parses an ID read from the database, returning the zero ULID
+// instead of panicking on malformed data.
+func parseULID(id string) ulid.ULID {
+	parsed, err := ulid.Parse(id)
+	if err != nil {
+		log.Printf("Invalid ULID in database: %q", id)
+	}
+	return parsed
+}
+
+// fanOutGroupMessage delivers a group message to every other participant and
+// records each recipient's status (read / delivered / sent) in one bulk insert.
+// It returns the users who should also get a push notification.
+func (s *WSServer) fanOutGroupMessage(message Message, messageID string, fromUserID, chatID ulid.ULID, participants []db.GetChatParticipantsRow) []string {
+	var (
+		needPush []string
+		statuses = db.CreateMessageStatusesParams{MessageID: messageID}
+	)
+	addStatus := func(userID string, state db.MessageState) {
+		statuses.UserIds = append(statuses.UserIds, userID)
+		statuses.States = append(statuses.States, string(state))
+	}
+
+	for _, p := range participants {
+		if p.UserID == fromUserID.String() {
+			continue // Skip sender
+		}
+		pid, err := ulid.Parse(p.UserID)
+		if err != nil {
+			continue
+		}
+
+		if !s.Hub.IsUserOnline(pid) {
+			addStatus(p.UserID, db.MessageStateSent)
+			needPush = append(needPush, p.UserID)
+			continue
+		}
+
+		s.SendToUserDistributed(pid, message)
+		if s.Hub.IsUserActivelyViewingChat(pid, chatID.String()) {
+			// Auto-mark as read since user is viewing the chat
+			addStatus(p.UserID, db.MessageStateRead)
+		} else {
+			addStatus(p.UserID, db.MessageStateDelivered)
+			needPush = append(needPush, p.UserID)
+		}
+	}
+
+	if len(statuses.UserIds) > 0 {
+		if err := s.Deps.Store.CreateMessageStatuses(context.Background(), statuses); err != nil {
+			log.Printf("Failed to record group message status for chat %s: %v", chatID, err)
+		}
+	}
+	return needPush
+}
+
+// senderInfoFromRow builds SenderInfo from columns already joined from users.
+func senderInfoFromRow(senderID string, name, imageURL pgtype.Text) *SenderInfo {
+	return &SenderInfo{
+		ID:       senderID,
+		Name:     helpers.PGTextToStringOrNil(name),
+		ImageUrl: helpers.PGTextToStringOrNil(imageURL),
+	}
 }

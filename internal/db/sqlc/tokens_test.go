@@ -16,6 +16,7 @@ func createTokenForUser(t *testing.T) Token {
 	require.NoError(t, err)
 
 	token, err := helpers.GenerateToken(user.ID, helpers.DefaultTokenTTL, helpers.TokenScopeActivation)
+	require.NoError(t, err)
 
 	arg := CreateTokenParams{
 		ID:             tokenId.String(),

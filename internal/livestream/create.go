@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -24,7 +24,7 @@ import (
 // @Param body body CreateLiveStreamRequest true "Live stream details"
 // @Success 201 {object} LiveStreamResponse
 // @Router /livestreams [post]
-func (h *Handler) CreateLiveStreamHandler(ctx *fiber.Ctx) error {
+func (h *Handler) CreateLiveStreamHandler(ctx fiber.Ctx) error {
 	var req CreateLiveStreamRequest
 
 	if err := validations.ReadJSON(ctx, &req); err != nil {

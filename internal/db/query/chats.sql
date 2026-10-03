@@ -74,6 +74,14 @@ SELECT EXISTS(
     WHERE chat_id = $1 AND user_id = $2 AND is_active = TRUE
 );
 
+-- name: GetChatPartnerIDs :many
+-- Everyone who shares an active chat with the given user (excluding the user).
+SELECT DISTINCT other.user_id
+FROM chat_participants me
+JOIN chat_participants other
+  ON other.chat_id = me.chat_id AND other.is_active = TRUE AND other.user_id <> me.user_id
+WHERE me.user_id = $1 AND me.is_active = TRUE;
+
 -- name: GetUserActiveChats :many
 SELECT DISTINCT c.*
 FROM chats c

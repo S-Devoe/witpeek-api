@@ -3,16 +3,18 @@ package ws
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
+	"time"
 
-	"github.com/oklog/ulid"
+	"github.com/oklog/ulid/v2"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/witpeek/infra/rabbitmq"
 )
 
 const (
 	// RabbitMQ exchange and queue names for WebSocket broadcasts
-	WSExchangeName = "ws.broadcast"
+	WSExchangeName = rabbitmq.ExchangeWSBroadcast
 	WSQueuePrefix  = "ws.node."
 )
 
@@ -25,75 +27,52 @@ type WSBroadcast struct {
 	ServerID string  `json:"server_id"` // ID of the server that sent this broadcast
 }
 
-// StartRabbitMQSubscriber starts a RabbitMQ consumer for WebSocket broadcasts
+// StartRabbitMQSubscriber consumes WebSocket broadcasts from other instances
+// until ctx is cancelled, re-subscribing whenever the channel or connection drops.
 func StartRabbitMQSubscriber(ctx context.Context, hub HubInterface, rabbitMQ *rabbitmq.RabbitMQClient, serverID string) {
 	if rabbitMQ == nil {
 		log.Printf("RabbitMQ client not available, WebSocket broadcast disabled")
 		return
 	}
 
-	channel := rabbitMQ.GetChannel()
-	if channel == nil {
-		log.Printf("RabbitMQ channel not available")
-		return
-	}
+	for {
+		if err := consumeBroadcasts(ctx, hub, rabbitMQ, serverID); err != nil {
+			log.Printf("WebSocket broadcast subscriber: %v", err)
+		}
 
-	// Declare fanout exchange for WebSocket broadcasts
-	err := channel.ExchangeDeclare(
-		WSExchangeName, // name
-		"fanout",       // type - fanout sends to all bound queues
-		true,           // durable
-		false,          // auto-deleted
-		false,          // internal
-		false,          // no-wait
-		nil,            // arguments
-	)
-	if err != nil {
-		log.Printf("Failed to declare WebSocket exchange: %v", err)
-		return
+		select {
+		case <-ctx.Done():
+			log.Printf("RabbitMQ subscriber stopped (ServerID: %s)", serverID)
+			return
+		case <-time.After(2 * time.Second):
+		}
 	}
+}
 
-	// Declare a unique queue for this server instance
-	queueName := WSQueuePrefix + serverID
-	q, err := channel.QueueDeclare(
-		queueName, // name - unique per server
-		false,     // durable
-		true,      // delete when unused
-		true,      // exclusive - only this connection can use it
-		false,     // no-wait
-		nil,       // arguments
-	)
-	if err != nil {
-		log.Printf("Failed to declare WebSocket queue: %v", err)
-		return
+// consumeBroadcasts runs one subscription on a dedicated channel. It returns
+// when ctx is cancelled or the channel closes.
+func consumeBroadcasts(ctx context.Context, hub HubInterface, rabbitMQ *rabbitmq.RabbitMQClient, serverID string) error {
+	conn := rabbitMQ.GetConnection()
+	if conn == nil || conn.IsClosed() {
+		return fmt.Errorf("RabbitMQ connection not available")
 	}
-
-	// Bind queue to exchange
-	err = channel.QueueBind(
-		q.Name,         // queue name
-		"",             // routing key (ignored for fanout)
-		WSExchangeName, // exchange
-		false,          // no-wait
-		nil,            // arguments
-	)
+	channel, err := conn.Channel()
 	if err != nil {
-		log.Printf("Failed to bind WebSocket queue: %v", err)
-		return
+		return fmt.Errorf("failed to open channel: %w", err)
 	}
+	defer channel.Close()
 
-	// Start consuming
-	msgs, err := channel.Consume(
-		q.Name,                  // queue
-		"ws-consumer-"+serverID, // consumer tag
-		true,                    // auto-ack
-		false,                   // exclusive
-		false,                   // no-local
-		false,                   // no-wait
-		nil,                     // args
-	)
+	// Exclusive, auto-delete queue unique to this server instance.
+	q, err := channel.QueueDeclare(WSQueuePrefix+serverID, false, true, true, false, nil)
 	if err != nil {
-		log.Printf("Failed to start WebSocket consumer: %v", err)
-		return
+		return fmt.Errorf("failed to declare WebSocket queue: %w", err)
+	}
+	if err := channel.QueueBind(q.Name, "", WSExchangeName, false, nil); err != nil {
+		return fmt.Errorf("failed to bind WebSocket queue: %w", err)
+	}
+	msgs, err := channel.Consume(q.Name, "ws-consumer-"+serverID, true, false, false, false, nil)
+	if err != nil {
+		return fmt.Errorf("failed to start WebSocket consumer: %w", err)
 	}
 
 	log.Printf("RabbitMQ subscriber started for WebSocket broadcasts (ServerID: %s)", serverID)
@@ -101,12 +80,10 @@ func StartRabbitMQSubscriber(ctx context.Context, hub HubInterface, rabbitMQ *ra
 	for {
 		select {
 		case <-ctx.Done():
-			log.Printf("RabbitMQ subscriber stopped (ServerID: %s)", serverID)
-			return
+			return nil
 		case msg, ok := <-msgs:
 			if !ok {
-				log.Printf("RabbitMQ subscriber channel closed (ServerID: %s)", serverID)
-				return
+				return fmt.Errorf("channel closed")
 			}
 
 			var broadcast WSBroadcast
@@ -120,19 +97,14 @@ func StartRabbitMQSubscriber(ctx context.Context, hub HubInterface, rabbitMQ *ra
 				continue
 			}
 
-			log.Printf("DEBUG: Processing RabbitMQ message from server %s (current: %s)", broadcast.ServerID, serverID)
-
-			// Route the message based on type
 			switch broadcast.Type {
 			case "user":
-				if broadcast.UserID != "" {
-					userID, err := ulid.Parse(broadcast.UserID)
-					if err != nil {
-						log.Printf("Invalid user ID in RabbitMQ broadcast: %v", err)
-						continue
-					}
-					hub.SendToUser(userID, broadcast.Message)
+				userID, err := ulid.Parse(broadcast.UserID)
+				if err != nil {
+					log.Printf("Invalid user ID in RabbitMQ broadcast: %v", err)
+					continue
 				}
+				hub.SendToUser(userID, broadcast.Message)
 			case "room":
 				if broadcast.RoomID != "" {
 					hub.SendToRoom(broadcast.RoomID, broadcast.Message)
@@ -146,7 +118,7 @@ func StartRabbitMQSubscriber(ctx context.Context, hub HubInterface, rabbitMQ *ra
 	}
 }
 
-// PublishWS publishes a WebSocket broadcast message to RabbitMQ
+// PublishWSToRabbitMQ publishes a WebSocket broadcast message to RabbitMQ
 func PublishWSToRabbitMQ(ctx context.Context, rabbitMQ *rabbitmq.RabbitMQClient, wsb WSBroadcast) {
 	if rabbitMQ == nil {
 		return

@@ -1,7 +1,7 @@
 package notifications
 
 import (
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 )
 
 // SetupNotificationRoutes sets up notification routes

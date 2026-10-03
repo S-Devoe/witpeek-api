@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -32,7 +32,7 @@ type LoginResponse struct {
 // @Param body body VerifyLoginOtpRequest true "Phone number, country dial code, and OTP for login verification"
 // @Success 200 {object} LoginResponse "User verified successfully"
 // @Router /auth/verify-login-otp [post]
-func (h *Handler) ValidateLoginOtpHandler(ctx *fiber.Ctx) error {
+func (h *Handler) ValidateLoginOtpHandler(ctx fiber.Ctx) error {
 	var req = new(VerifyLoginOtpRequest)
 	if err := validations.ReadJSON(ctx, &req); err != nil {
 		return responses.BadRequest(ctx, err)
@@ -140,7 +140,7 @@ type RequestLoginOtpResponse struct {
 // @Success 200 {object} RequestLoginOtpResponse "Login OTP sent successfully"
 // @Param body body LoginOtpRequest true "Phone number and country dial code for login OTP"
 // @Router /auth/request-login-otp [post]
-func (h *Handler) RequestLoginOtpHandler(ctx *fiber.Ctx) error {
+func (h *Handler) RequestLoginOtpHandler(ctx fiber.Ctx) error {
 	var req = new(LoginOtpRequest)
 	if err := validations.ReadJSON(ctx, &req); err != nil {
 		return responses.BadRequest(ctx, err)
@@ -222,7 +222,7 @@ type VerifyUserEmailResponse struct {
 // @Param body body VerifyUserByEmailRequest true "Phone number, country dial code, and OTP for verification"
 // @Success 200 {object} LoginResponse "User verified successfully"
 // @Router /auth/verify [post]
-func (h *Handler) VerifyUserByEmailHandler(ctx *fiber.Ctx) error {
+func (h *Handler) VerifyUserByEmailHandler(ctx fiber.Ctx) error {
 	req := new(VerifyUserByEmailRequest)
 	if err := validations.ReadJSON(ctx, &req); err != nil {
 		return responses.BadRequest(ctx, err)

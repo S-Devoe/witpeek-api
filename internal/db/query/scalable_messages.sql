@@ -14,6 +14,8 @@ message_cutoffs AS (
     m.created_at as cutoff_time
   FROM read_updates ru
   JOIN messages m ON m.id = ru.last_message_id AND m.chat_id = ru.chat_id
+  -- Only participants can mark a chat's messages as read.
+  JOIN chat_participants cp ON cp.chat_id = ru.chat_id AND cp.user_id = ru.user_id AND cp.is_active = TRUE
 )
 INSERT INTO message_status (message_id, user_id, state, created_at)
 SELECT DISTINCT

@@ -1,7 +1,7 @@
 package auth
 
 import (
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
@@ -26,7 +26,7 @@ type RefreshTokenResponse struct {
 // @Param body body RefreshTokenRequest true "Refresh token and access token"
 // @Success 200 {object} RefreshTokenResponse "Tokens refreshed successfully"
 // @Router /auth/refresh-token [post]
-func (h *Handler) RefreshTokenHandler(ctx *fiber.Ctx) error {
+func (h *Handler) RefreshTokenHandler(ctx fiber.Ctx) error {
 	var req RefreshTokenRequest
 	if err := validations.ReadJSON(ctx, &req); err != nil {
 		return responses.BadRequest(ctx, err)

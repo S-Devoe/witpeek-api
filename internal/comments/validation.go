@@ -3,7 +3,7 @@ package comments
 import (
 	"strings"
 
-	"github.com/oklog/ulid"
+	"github.com/oklog/ulid/v2"
 	"github.com/witpeek/helpers/validator"
 )
 
@@ -49,17 +49,6 @@ func validateCreateCommentRequest(v *validator.Validator, comment *CreateComment
 	// 	hasContent := comment.Content != nil && helpers.StringToPGText(*comment.Content).Valid && strings.TrimSpace(*comment.Content) != ""
 	// 	v.Check(hasContent, "content must be provided when media is not present")
 	// }
-}
-
-func validateGetPaginatedCommentParams(v *validator.Validator, cursor *string) {
-
-	if cursor != nil && strings.TrimSpace(*cursor) != "" {
-		_, err := ulid.Parse(*cursor)
-		if err != nil {
-			v.Check(false, "cursor must be a valid ULID")
-		}
-	}
-
 }
 
 func validateGetPostCommentsParams(v *validator.Validator, postID string, cursor *string) {

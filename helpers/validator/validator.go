@@ -1,9 +1,6 @@
 package validator
 
-import (
-	"fmt"
-	"regexp"
-)
+import "regexp"
 
 var EmailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
 var UsernameRX = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
@@ -23,7 +20,7 @@ func (v *Validator) Valid() bool {
 
 // this stores the errors in a map (object with unique key in Javascript terminology) format
 func (v *Validator) AddError(message string) {
-	v.Errors = append(v.Errors, fmt.Sprintf("%s", message))
+	v.Errors = append(v.Errors, message)
 }
 
 func (v *Validator) Check(ok bool, message string) {

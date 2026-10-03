@@ -38,6 +38,9 @@ const (
 	ExchangeEvents = "events.direct"
 	ExchangeDLX    = "events.dlx"
 	ExchangeRetry  = "events.retry"
+
+	// ExchangeWSBroadcast fans WebSocket messages out to every API instance.
+	ExchangeWSBroadcast = "ws.broadcast"
 )
 
 // RabbitMQClient manages the RabbitMQ connection and channels
@@ -139,6 +142,12 @@ func (r *RabbitMQClient) setupExchanges() error {
 		if err != nil {
 			return fmt.Errorf("failed to declare exchange %s: %w", exchange, err)
 		}
+	}
+
+	// Declared here (not only by the subscriber) so publishing can never hit a
+	// missing exchange, which would close the shared channel.
+	if err := r.channel.ExchangeDeclare(ExchangeWSBroadcast, "fanout", true, false, false, false, nil); err != nil {
+		return fmt.Errorf("failed to declare exchange %s: %w", ExchangeWSBroadcast, err)
 	}
 
 	return nil
@@ -246,45 +255,39 @@ func (r *RabbitMQClient) setupQueues() error {
 	return nil
 }
 
-// handleReconnect handles reconnection when the connection is lost
+// handleReconnect re-establishes the connection whenever it drops, retrying
+// with a capped backoff until it succeeds or the client is closed.
 func (r *RabbitMQClient) handleReconnect() {
 	for {
+		r.mu.RLock()
+		conn := r.conn
+		r.mu.RUnlock()
+
 		select {
+		case err := <-conn.NotifyClose(make(chan *amqp.Error, 1)):
+			r.mu.RLock()
+			closing := r.isClosing
+			r.mu.RUnlock()
+			if closing {
+				return
+			}
+			log.Printf("RabbitMQ connection lost: %v, attempting to reconnect...", err)
 		case <-r.reconnectC:
 			return
-		default:
-			r.mu.RLock()
-			if r.isClosing {
-				r.mu.RUnlock()
-				return
-			}
-			conn := r.conn
-			r.mu.RUnlock()
+		}
 
-			if conn == nil {
-				time.Sleep(time.Second)
-				continue
-			}
-
-			notifyClose := conn.NotifyClose(make(chan *amqp.Error))
-
+		for attempt := 1; ; attempt++ {
 			select {
-			case err := <-notifyClose:
-				if err != nil {
-					log.Printf("RabbitMQ connection lost: %v, attempting to reconnect...", err)
-					for i := 0; i < 10; i++ {
-						time.Sleep(time.Duration(i+1) * time.Second)
-						if err := r.connect(); err != nil {
-							log.Printf("Failed to reconnect (attempt %d): %v", i+1, err)
-							continue
-						}
-						log.Println("RabbitMQ reconnected successfully")
-						break
-					}
-				}
 			case <-r.reconnectC:
 				return
+			case <-time.After(min(time.Duration(attempt), 30) * time.Second):
 			}
+			if err := r.connect(); err != nil {
+				log.Printf("Failed to reconnect to RabbitMQ (attempt %d): %v", attempt, err)
+				continue
+			}
+			log.Println("RabbitMQ reconnected successfully")
+			break
 		}
 	}
 }

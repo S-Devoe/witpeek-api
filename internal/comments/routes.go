@@ -1,6 +1,6 @@
 package comments
 
-import "github.com/gofiber/fiber/v2"
+import "github.com/gofiber/fiber/v3"
 
 func (h *CommentHandler) RegisterRoutes(router fiber.Router) {
 	commentRouter := router.Group("/comments")

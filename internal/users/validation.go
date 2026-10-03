@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
-	"github.com/oklog/ulid"
+	"github.com/gofiber/fiber/v3"
+	"github.com/oklog/ulid/v2"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
 	db "github.com/witpeek/internal/db/sqlc"
@@ -202,7 +202,7 @@ func validateSearchUsersQuery(v *validator.Validator, query *SearchUsersQuery) {
 	}
 }
 
-func validateUserIDParam(v *validator.Validator, c *fiber.Ctx) {
+func validateUserIDParam(v *validator.Validator, c fiber.Ctx) {
 	id := c.Params("id")
 	v.Check(id != "", "id must be provided")
 	_, err := ulid.Parse(id)

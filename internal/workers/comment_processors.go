@@ -163,12 +163,15 @@ func (p *CommentLikeProcessor) processLikeComment(ctx context.Context, commentID
 			return nil
 		}
 
-		err = q.LikeComment(ctx, db.LikeCommentParams{
+		rows, err := q.LikeComment(ctx, db.LikeCommentParams{
 			CommentID: commentID,
 			UserID:    userID,
 		})
 		if err != nil {
 			return fmt.Errorf("failed to create comment like: %w", err)
+		}
+		if rows == 0 {
+			return nil // already liked: don't count it twice
 		}
 
 		err = q.IncrementCommentLikeCount(ctx, commentID)
@@ -202,12 +205,15 @@ func (p *CommentLikeProcessor) processUnlikeComment(ctx context.Context, comment
 			return nil
 		}
 
-		err = q.UnlikeComment(ctx, db.UnlikeCommentParams{
+		rows, err := q.UnlikeComment(ctx, db.UnlikeCommentParams{
 			CommentID: commentID,
 			UserID:    userID,
 		})
 		if err != nil {
 			return fmt.Errorf("failed to delete comment like: %w", err)
+		}
+		if rows == 0 {
+			return nil // was not liked: nothing to uncount
 		}
 
 		err = q.DecrementCommentLikeCount(ctx, commentID)

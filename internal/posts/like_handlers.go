@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
@@ -22,7 +22,7 @@ import (
 // @Success 200 {object} LikedPostResponse{} "Post like request queued"
 // @Security BearerAuth
 // @Router /posts/{postId}/like [post]
-func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
+func (h *PostHandler) LikePostHandler(c fiber.Ctx) error {
 	postID := c.Params("postId")
 	if postID == "" {
 		return responses.BadRequest(c, fmt.Errorf("post ID is required"))
@@ -90,7 +90,7 @@ func (h *PostHandler) LikePostHandler(c *fiber.Ctx) error {
 // @Success 200 {object} LikedPostResponse{} "Post unlike request queued"
 // @Security BearerAuth
 // @Router /posts/{postId}/like [delete]
-func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
+func (h *PostHandler) UnlikePostHandler(c fiber.Ctx) error {
 	postID := c.Params("postId")
 	if postID == "" {
 		return responses.BadRequest(c, fmt.Errorf("post ID is required"))
@@ -158,7 +158,7 @@ func (h *PostHandler) UnlikePostHandler(c *fiber.Ctx) error {
 // @Success 200 {object} ViewedPostResponse{} "Post viewed successfully"
 // @Security BearerAuth
 // @Router /posts/{postId}/view [post]
-func (h *PostHandler) ViewPostHandler(c *fiber.Ctx) error {
+func (h *PostHandler) ViewPostHandler(c fiber.Ctx) error {
 	postID := c.Params("postId")
 	if postID == "" {
 		return responses.BadRequest(c, fmt.Errorf("post ID is required"))
@@ -254,7 +254,7 @@ func (h *PostHandler) ViewPostHandler(c *fiber.Ctx) error {
 }
 
 // GetPostMetricsHandler retrieves real-time metrics from Redis
-func (h *PostHandler) GetPostMetricsHandler(c *fiber.Ctx) error {
+func (h *PostHandler) GetPostMetricsHandler(c fiber.Ctx) error {
 	postID := c.Params("postId")
 	if postID == "" {
 		return responses.BadRequest(c, fmt.Errorf("post ID is required"))

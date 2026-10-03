@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -30,7 +30,7 @@ type FollowUserResponse struct {
 // @Success 200 {object} FollowUserResponse "User followed successfully"
 // @Security BearerAuth
 // @Router /follow/{id} [post]
-func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
+func (h *Handler) FollowUserHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	followerID := accessTokenPayload.Sub
 	// Logic to follow a user
@@ -117,7 +117,7 @@ func (h *Handler) FollowUserHandler(c *fiber.Ctx) error {
 // @Success 200 {object} FollowUserResponse "User unfollowed successfully"
 // @Security BearerAuth
 // @Router /follow/remove/{id} [delete]
-func (h *Handler) UnfollowUserHandler(c *fiber.Ctx) error {
+func (h *Handler) UnfollowUserHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	followedID := c.Params("id")
 

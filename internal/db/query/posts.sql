@@ -306,22 +306,22 @@ WHERE post_id = sqlc.arg(post_id) AND deleted_at IS NULL
 ORDER BY c.created_at ASC
 LIMIT $1;
 
--- name: LikePost :exec
+-- name: LikePost :execrows
 INSERT INTO post_likes (post_id, user_id)
 VALUES ($1, $2)
 ON CONFLICT DO NOTHING;
 
--- name: UnlikePost :exec
+-- name: UnlikePost :execrows
 DELETE FROM post_likes
 WHERE post_id = $1 AND user_id = $2;
 
 
--- name: LikeComment :exec
+-- name: LikeComment :execrows
 INSERT INTO comment_likes (comment_id, user_id)
 VALUES ($1, $2)
 ON CONFLICT DO NOTHING;
 
--- name: UnlikeComment :exec
+-- name: UnlikeComment :execrows
 DELETE FROM comment_likes
 WHERE comment_id = $1 AND user_id = $2;
 

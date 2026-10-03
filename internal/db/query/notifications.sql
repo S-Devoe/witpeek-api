@@ -143,3 +143,40 @@ WHERE id IN (
 SELECT COUNT(*) 
 FROM notification_delivery_log 
 WHERE notification_delivery_log.created_at < $1;
+
+-- Bulk variants used by SendNotification so a batch of N users costs a
+-- constant number of round trips instead of several per user/token.
+
+-- name: CreateNotificationsBulk :exec
+INSERT INTO notifications (id, user_id, title, body, data, notification_type, reference_id)
+SELECT
+  unnest(sqlc.arg(ids)::text[]),
+  unnest(sqlc.arg(user_ids)::text[]),
+  sqlc.arg(title)::text,
+  sqlc.arg(body)::text,
+  sqlc.narg(data)::jsonb,
+  sqlc.arg(notification_type)::notification_type,
+  sqlc.narg(reference_id)::text;
+
+-- name: MarkNotificationsSent :exec
+UPDATE notifications
+SET sent_at = now()
+WHERE id = ANY(sqlc.arg(ids)::text[]);
+
+-- name: CreateDeliveryLogsBulk :exec
+INSERT INTO notification_delivery_log (id, notification_id, device_token, fcm_message_id, status, error_message)
+SELECT id, notification_id, device_token, NULLIF(fcm_message_id, ''), status, NULLIF(error_message, '')
+FROM (
+  SELECT
+    unnest(sqlc.arg(ids)::text[]) AS id,
+    unnest(sqlc.arg(notification_ids)::text[]) AS notification_id,
+    unnest(sqlc.arg(device_tokens)::text[]) AS device_token,
+    unnest(sqlc.arg(fcm_message_ids)::text[]) AS fcm_message_id,
+    unnest(sqlc.arg(statuses)::text[])::notification_delivery_status AS status,
+    unnest(sqlc.arg(error_messages)::text[]) AS error_message
+) AS t;
+
+-- name: UpdateDevicesLastUsed :exec
+UPDATE user_devices
+SET last_used_at = now(), updated_at = now()
+WHERE device_token = ANY(sqlc.arg(device_tokens)::text[]);

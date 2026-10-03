@@ -39,6 +39,7 @@ type Querier interface {
 	CreateChat(ctx context.Context, arg CreateChatParams) (Chat, error)
 	CreateComment(ctx context.Context, arg CreateCommentParams) (Comment, error)
 	CreateDeliveryLog(ctx context.Context, arg CreateDeliveryLogParams) (NotificationDeliveryLog, error)
+	CreateDeliveryLogsBulk(ctx context.Context, arg CreateDeliveryLogsBulkParams) error
 	CreateIncidentResponder(ctx context.Context, arg CreateIncidentResponderParams) (IncidentResponder, error)
 	CreateIncidentResponseSettings(ctx context.Context, arg CreateIncidentResponseSettingsParams) (IncidentResponseSetting, error)
 	CreateLiveStream(ctx context.Context, arg CreateLiveStreamParams) (CreateLiveStreamRow, error)
@@ -46,7 +47,13 @@ type Querier interface {
 	CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error)
 	// Message Status Queries
 	CreateMessageStatus(ctx context.Context, arg CreateMessageStatusParams) (MessageStatus, error)
+	// Bulk form of CreateMessageStatus (same conflict behaviour) for fanning a
+	// message out to many recipients in one round trip.
+	CreateMessageStatuses(ctx context.Context, arg CreateMessageStatusesParams) error
 	CreateNotification(ctx context.Context, arg CreateNotificationParams) (Notification, error)
+	// Bulk variants used by SendNotification so a batch of N users costs a
+	// constant number of round trips instead of several per user/token.
+	CreateNotificationsBulk(ctx context.Context, arg CreateNotificationsBulkParams) error
 	// Create a personal chat (use with AddChatParticipant for both users)
 	CreatePersonalChat(ctx context.Context, arg CreatePersonalChatParams) (Chat, error)
 	CreatePost(ctx context.Context, arg CreatePostParams) (CreatePostRow, error)
@@ -88,6 +95,8 @@ type Querier interface {
 	GetChatParticipantIDs(ctx context.Context, chatID string) ([]string, error)
 	GetChatParticipants(ctx context.Context, chatID string) ([]GetChatParticipantsRow, error)
 	GetChatParticipantsByRole(ctx context.Context, arg GetChatParticipantsByRoleParams) ([]GetChatParticipantsByRoleRow, error)
+	// Everyone who shares an active chat with the given user (excluding the user).
+	GetChatPartnerIDs(ctx context.Context, userID string) ([]string, error)
 	GetChatWithParticipants(ctx context.Context, id string) (GetChatWithParticipantsRow, error)
 	GetChatsByType(ctx context.Context, type_ string) ([]Chat, error)
 	GetCommentsByPostID(ctx context.Context, arg GetCommentsByPostIDParams) ([]GetCommentsByPostIDRow, error)
@@ -184,8 +193,8 @@ type Querier interface {
 	IsIncidentResponseActive(ctx context.Context, arg IsIncidentResponseActiveParams) (bool, error)
 	IsTrustedContact(ctx context.Context, arg IsTrustedContactParams) (bool, error)
 	IsUserInChat(ctx context.Context, arg IsUserInChatParams) (bool, error)
-	LikeComment(ctx context.Context, arg LikeCommentParams) error
-	LikePost(ctx context.Context, arg LikePostParams) error
+	LikeComment(ctx context.Context, arg LikeCommentParams) (int64, error)
+	LikePost(ctx context.Context, arg LikePostParams) (int64, error)
 	// Mark messages as delivered for a specific user in a chat
 	MarkMessagesAsDelivered(ctx context.Context, arg MarkMessagesAsDeliveredParams) error
 	// Mark all undelivered messages as delivered when user comes online
@@ -195,6 +204,7 @@ type Querier interface {
 	MarkNotificationDelivered(ctx context.Context, id string) error
 	MarkNotificationRead(ctx context.Context, id string) error
 	MarkNotificationSent(ctx context.Context, id string) error
+	MarkNotificationsSent(ctx context.Context, ids []string) error
 	MarkSpecificMessageAsRead(ctx context.Context, arg MarkSpecificMessageAsReadParams) (MessageStatus, error)
 	PostExists(ctx context.Context, id string) (bool, error)
 	PostsByAuthorIDCount(ctx context.Context, authorID string) (int32, error)
@@ -210,12 +220,13 @@ type Querier interface {
 	SearchUsersCount(ctx context.Context, arg SearchUsersCountParams) (int64, error)
 	ToggleUserLocationEnabled(ctx context.Context, id string) error
 	UnfollowUser(ctx context.Context, arg UnfollowUserParams) error
-	UnlikeComment(ctx context.Context, arg UnlikeCommentParams) error
-	UnlikePost(ctx context.Context, arg UnlikePostParams) error
+	UnlikeComment(ctx context.Context, arg UnlikeCommentParams) (int64, error)
+	UnlikePost(ctx context.Context, arg UnlikePostParams) (int64, error)
 	UpdateAlertSettings(ctx context.Context, arg UpdateAlertSettingsParams) (UpdateAlertSettingsRow, error)
 	UpdateChat(ctx context.Context, arg UpdateChatParams) (Chat, error)
 	UpdateDeliveryStatus(ctx context.Context, arg UpdateDeliveryStatusParams) error
 	UpdateDeviceLastUsed(ctx context.Context, deviceToken string) error
+	UpdateDevicesLastUsed(ctx context.Context, deviceTokens []string) error
 	UpdateIncidentResponseActive(ctx context.Context, arg UpdateIncidentResponseActiveParams) (IncidentResponseSetting, error)
 	UpdateLiveStreamMetrics(ctx context.Context, arg UpdateLiveStreamMetricsParams) error
 	UpdateLiveStreamStatus(ctx context.Context, arg UpdateLiveStreamStatusParams) error

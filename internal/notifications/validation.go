@@ -1,7 +1,7 @@
 package notifications
 
 import (
-	"github.com/oklog/ulid"
+	"github.com/oklog/ulid/v2"
 	"github.com/witpeek/helpers/validator"
 	db "github.com/witpeek/internal/db/sqlc"
 )

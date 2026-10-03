@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 	db "github.com/witpeek/internal/db/sqlc"
@@ -22,7 +22,7 @@ import (
 // @Param streamId path string true "Stream ID"
 // @Success 200 {object} map[string]interface{}
 // @Router /livestreams/{streamId}/end [post]
-func (h *Handler) EndLiveStreamHandler(ctx *fiber.Ctx) error {
+func (h *Handler) EndLiveStreamHandler(ctx fiber.Ctx) error {
 	streamID := ctx.Params("streamId")
 	if streamID == "" {
 		return responses.BadRequest(ctx, fmt.Errorf("stream ID is required"))

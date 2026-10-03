@@ -3,7 +3,7 @@ package notifications
 import (
 	"context"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 )
@@ -17,7 +17,7 @@ import (
 // @Success 200 {object} DeleteDeviceTokenResponse "Device deactivated successfully"
 // @Security BearerAuth
 // @Router /notifications/deactivate-device/{deviceToken} [delete]
-func (h *NotificationHandler) DeactivateDeviceHandler(ctx *fiber.Ctx) error {
+func (h *NotificationHandler) DeactivateDeviceHandler(ctx fiber.Ctx) error {
 	deviceToken := ctx.Params("deviceToken")
 	if deviceToken == "" {
 		return responses.BadRequest(ctx, fiber.NewError(400, "deviceToken is required"))

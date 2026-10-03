@@ -17,12 +17,12 @@ var lastNames = []string{
 func GenerateRandomFirstName() string {
 	firstName := firstNames[rand.Intn(len(firstNames))]
 
-	return fmt.Sprintf("%s", firstName)
+	return firstName
 }
 func GenerateRandomLastName() string {
 	lastName := lastNames[rand.Intn(len(lastNames))]
 
-	return fmt.Sprintf("%s", lastName)
+	return lastName
 }
 
 // Function to generate random names

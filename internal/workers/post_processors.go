@@ -55,6 +55,9 @@ func (p *LikeProcessor) Process(ctx context.Context, job *Job) error {
 }
 
 func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) error {
+	// Only count a like that was actually inserted, so a duplicate job (double
+	// tap, or a RabbitMQ redelivery) cannot inflate the count.
+	var inserted bool
 	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
 		exists, err := q.PostExists(ctx, postID)
 		if err != nil {
@@ -69,12 +72,15 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 		}
 
 		// Insert into post_likes table (ON CONFLICT DO NOTHING ensures idempotency)
-		err = q.LikePost(ctx, db.LikePostParams{
+		rows, err := q.LikePost(ctx, db.LikePostParams{
 			PostID: postID,
 			UserID: userID,
 		})
 		if err != nil {
 			return fmt.Errorf("failed to create post like: %w", err)
+		}
+		if inserted = rows > 0; !inserted {
+			return nil
 		}
 
 		err = q.IncrementPostLikeCount(ctx, postID)
@@ -105,7 +111,9 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 		}
 
 		// Increment likes count in metrics hash
-		if err := p.deps.RedisClient.Client.HIncrBy(ctx, metricsKey, "likes", 1).Err(); err != nil {
+		if !inserted {
+			// Already liked: nothing to count.
+		} else if err := p.deps.RedisClient.Client.HIncrBy(ctx, metricsKey, "likes", 1).Err(); err != nil {
 			p.deps.Logger.PrintError(err, map[string]string{
 				"action":  "redis_hincrby_likes",
 				"post_id": postID,
@@ -130,6 +138,7 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 }
 
 func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string) error {
+	var removed bool
 	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
 		exists, err := q.PostExists(ctx, postID)
 		if err != nil {
@@ -143,12 +152,15 @@ func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string
 			return nil
 		}
 
-		err = q.UnlikePost(ctx, db.UnlikePostParams{
+		rows, err := q.UnlikePost(ctx, db.UnlikePostParams{
 			PostID: postID,
 			UserID: userID,
 		})
 		if err != nil {
 			return fmt.Errorf("failed to delete post like: %w", err)
+		}
+		if removed = rows > 0; !removed {
+			return nil
 		}
 
 		err = q.DecrementPostLikeCount(ctx, postID)
@@ -179,7 +191,9 @@ func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string
 		}
 
 		// Decrement likes count in metrics hash
-		if err := p.deps.RedisClient.Client.HIncrBy(ctx, metricsKey, "likes", -1).Err(); err != nil {
+		if !removed {
+			// Was not liked: nothing to uncount.
+		} else if err := p.deps.RedisClient.Client.HIncrBy(ctx, metricsKey, "likes", -1).Err(); err != nil {
 			p.deps.Logger.PrintError(err, map[string]string{
 				"action":  "redis_hincrby_unlike",
 				"post_id": postID,
@@ -319,7 +333,7 @@ func (p *BatchProcessor) processBatchLikes(ctx context.Context, operations []Bat
 			likesAdded := 0
 
 			for _, op := range ops {
-				err := q.LikePost(ctx, db.LikePostParams{
+				rows, err := q.LikePost(ctx, db.LikePostParams{
 					PostID: op.EntityID,
 					UserID: op.UserID,
 				})
@@ -330,6 +344,9 @@ func (p *BatchProcessor) processBatchLikes(ctx context.Context, operations []Bat
 						"action":    "batch_like",
 					})
 					continue
+				}
+				if rows == 0 {
+					continue // already liked
 				}
 				likesAdded++
 			}
@@ -386,7 +403,7 @@ func (p *BatchProcessor) processBatchUnlikes(ctx context.Context, operations []B
 			unlikesRemoved := 0
 
 			for _, op := range ops {
-				err := q.UnlikePost(ctx, db.UnlikePostParams{
+				rows, err := q.UnlikePost(ctx, db.UnlikePostParams{
 					PostID: op.EntityID,
 					UserID: op.UserID,
 				})
@@ -398,6 +415,9 @@ func (p *BatchProcessor) processBatchUnlikes(ctx context.Context, operations []B
 						"action":    "batch_unlike",
 					})
 					continue
+				}
+				if rows == 0 {
+					continue // was not liked
 				}
 				unlikesRemoved++
 			}

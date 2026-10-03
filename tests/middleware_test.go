@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/stretchr/testify/require"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	"github.com/witpeek/internal/middleware"
@@ -21,7 +21,7 @@ func setupMiddlewareTestApp(t *testing.T) (*fiber.App, tokenizer.Maker) {
 	app := fiber.New()
 
 	// Protected route
-	app.Get("/protected", middleware.AuthMiddleware(maker), func(c *fiber.Ctx) error {
+	app.Get("/protected", middleware.AuthMiddleware(maker), func(c fiber.Ctx) error {
 		payload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 		return c.JSON(fiber.Map{
 			"user_id": payload.Sub,
@@ -166,7 +166,7 @@ func TestAuthorizationPayloadKey(t *testing.T) {
 
 		var storedPayload *tokenizer.Payload
 
-		app.Get("/check-payload", middleware.AuthMiddleware(maker), func(c *fiber.Ctx) error {
+		app.Get("/check-payload", middleware.AuthMiddleware(maker), func(c fiber.Ctx) error {
 			payload, ok := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 			if !ok {
 				return c.SendStatus(http.StatusInternalServerError)

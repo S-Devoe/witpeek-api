@@ -3,7 +3,7 @@ package middleware
 import (
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validator"
 	tokenizer "github.com/witpeek/internal/auth_token"
@@ -16,7 +16,7 @@ const (
 )
 
 func AuthMiddleware(tokenMaker tokenizer.Maker) fiber.Handler {
-	return func(c *fiber.Ctx) error {
+	return func(c fiber.Ctx) error {
 		authHeader := c.Get("Authorization")
 		if authHeader == "" {
 			return responses.SendErrorResponse(c, fiber.StatusUnauthorized, "missing authorization header")

@@ -292,7 +292,7 @@ func TestLikePost(t *testing.T) {
 		UserID: user.ID,
 	}
 
-	err := testStore.LikePost(context.Background(), *arg)
+	_, err := testStore.LikePost(context.Background(), *arg)
 	require.NoError(t, err)
 
 	get_post_arg := &GetPostByIDParams{
@@ -313,14 +313,14 @@ func TestUnlikePost(t *testing.T) {
 		PostID: post.ID,
 		UserID: user.ID,
 	}
-	err := testStore.LikePost(context.Background(), *likeArg)
+	_, err := testStore.LikePost(context.Background(), *likeArg)
 	require.NoError(t, err)
 
 	unlikeArg := &UnlikePostParams{
 		PostID: post.ID,
 		UserID: user.ID,
 	}
-	err = testStore.UnlikePost(context.Background(), *unlikeArg)
+	_, err = testStore.UnlikePost(context.Background(), *unlikeArg)
 	require.NoError(t, err)
 
 	get_post_arg := &GetPostByIDParams{
@@ -409,7 +409,7 @@ func TestLikeComment(t *testing.T) {
 		UserID:    user.ID,
 	}
 
-	err := testStore.LikeComment(context.Background(), *arg)
+	_, err := testStore.LikeComment(context.Background(), *arg)
 	require.NoError(t, err)
 }
 
@@ -423,13 +423,13 @@ func TestUnlikeComment(t *testing.T) {
 		CommentID: new_comment.ID,
 		UserID:    user.ID,
 	}
-	err := testStore.LikeComment(context.Background(), *likeArg)
+	_, err := testStore.LikeComment(context.Background(), *likeArg)
 	require.NoError(t, err)
 
 	unlikeArg := &UnlikeCommentParams{
 		CommentID: new_comment.ID,
 		UserID:    user.ID,
 	}
-	err = testStore.UnlikeComment(context.Background(), *unlikeArg)
+	_, err = testStore.UnlikeComment(context.Background(), *unlikeArg)
 	require.NoError(t, err)
 }

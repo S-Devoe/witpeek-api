@@ -1,7 +1,7 @@
 package responses
 
 import (
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 )
 
 type ErrorResponse struct {
@@ -11,7 +11,7 @@ type ErrorResponse struct {
 	Data       interface{} `json:"data"`       // Always null
 }
 
-func SendErrorResponse(c *fiber.Ctx, statusCode int, message interface{}) error {
+func SendErrorResponse(c fiber.Ctx, statusCode int, message interface{}) error {
 	resp := ErrorResponse{
 		Data:       nil,
 		Message:    message,
@@ -38,7 +38,7 @@ func NewSuccessResponse[T any](data T, message string, statusCode int) SuccessRe
 	}
 }
 
-func SendSuccessResponse[T any](c *fiber.Ctx, data T, message string, statusCode int) error {
+func SendSuccessResponse[T any](c fiber.Ctx, data T, message string, statusCode int) error {
 	response := NewSuccessResponse(data, message, statusCode)
 	return c.Status(statusCode).JSON(response)
 }
@@ -72,7 +72,7 @@ func CreatePaginatedResponse[T any](statusCode int, results []T, page, limit int
 	}
 }
 
-func SendPaginatedResponse[T any](c *fiber.Ctx, statusCode int, results []T, page, limit int32, totalPages int32, message ...string) error {
+func SendPaginatedResponse[T any](c fiber.Ctx, statusCode int, results []T, page, limit int32, totalPages int32, message ...string) error {
 	finalMessage := "data fetched successfully"
 	if len(message) > 0 && message[0] != "" {
 		finalMessage = message[0]

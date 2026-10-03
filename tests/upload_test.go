@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,10 +17,10 @@ import (
 func TestUploadValidation(t *testing.T) {
 	t.Run("fail - missing fileName", func(t *testing.T) {
 		app := fiber.New()
-		app.Post("/upload", func(c *fiber.Ctx) error {
+		app.Post("/upload", func(c fiber.Ctx) error {
 			// Simulating the validation check from upload handler
 			var req map[string]interface{}
-			if err := c.BodyParser(&req); err != nil {
+			if err := c.Bind().Body(&req); err != nil {
 				return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "bad request"})
 			}
 
@@ -46,9 +46,9 @@ func TestUploadValidation(t *testing.T) {
 
 	t.Run("fail - missing fileType", func(t *testing.T) {
 		app := fiber.New()
-		app.Post("/upload", func(c *fiber.Ctx) error {
+		app.Post("/upload", func(c fiber.Ctx) error {
 			var req map[string]interface{}
-			if err := c.BodyParser(&req); err != nil {
+			if err := c.Bind().Body(&req); err != nil {
 				return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "bad request"})
 			}
 
@@ -80,9 +80,9 @@ func TestUploadValidation(t *testing.T) {
 		}
 
 		app := fiber.New()
-		app.Post("/upload", func(c *fiber.Ctx) error {
+		app.Post("/upload", func(c fiber.Ctx) error {
 			var req map[string]interface{}
-			if err := c.BodyParser(&req); err != nil {
+			if err := c.Bind().Body(&req); err != nil {
 				return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "bad request"})
 			}
 
@@ -116,9 +116,9 @@ func TestUploadValidation(t *testing.T) {
 		}
 
 		app := fiber.New()
-		app.Post("/upload", func(c *fiber.Ctx) error {
+		app.Post("/upload", func(c fiber.Ctx) error {
 			var req map[string]interface{}
-			if err := c.BodyParser(&req); err != nil {
+			if err := c.Bind().Body(&req); err != nil {
 				return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "bad request"})
 			}
 
@@ -158,9 +158,9 @@ func TestUploadValidation(t *testing.T) {
 		}
 
 		app := fiber.New()
-		app.Post("/upload", func(c *fiber.Ctx) error {
+		app.Post("/upload", func(c fiber.Ctx) error {
 			var req map[string]interface{}
-			if err := c.BodyParser(&req); err != nil {
+			if err := c.Bind().Body(&req); err != nil {
 				return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "bad request"})
 			}
 
@@ -200,9 +200,9 @@ func TestUploadValidation(t *testing.T) {
 		}
 
 		app := fiber.New()
-		app.Post("/upload", func(c *fiber.Ctx) error {
+		app.Post("/upload", func(c fiber.Ctx) error {
 			var req map[string]interface{}
-			if err := c.BodyParser(&req); err != nil {
+			if err := c.Bind().Body(&req); err != nil {
 				return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "bad request"})
 			}
 

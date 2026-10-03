@@ -285,6 +285,35 @@ func (q *Queries) GetChatParticipantsByRole(ctx context.Context, arg GetChatPart
 	return items, nil
 }
 
+const getChatPartnerIDs = `-- name: GetChatPartnerIDs :many
+SELECT DISTINCT other.user_id
+FROM chat_participants me
+JOIN chat_participants other
+  ON other.chat_id = me.chat_id AND other.is_active = TRUE AND other.user_id <> me.user_id
+WHERE me.user_id = $1 AND me.is_active = TRUE
+`
+
+// Everyone who shares an active chat with the given user (excluding the user).
+func (q *Queries) GetChatPartnerIDs(ctx context.Context, userID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, getChatPartnerIDs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getChatWithParticipants = `-- name: GetChatWithParticipants :one
 SELECT 
     c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.created_at, c.updated_at,

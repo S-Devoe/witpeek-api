@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 	redisx "github.com/witpeek/infra/redis"
@@ -21,7 +21,7 @@ import (
 // @Success 200 {object} AlertSettingsResponse
 // @Security BearerAuth
 // @Router /alert-settings [get]
-func (h *Handler) GetAlertSettingsHandler(c *fiber.Ctx) error {
+func (h *Handler) GetAlertSettingsHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 

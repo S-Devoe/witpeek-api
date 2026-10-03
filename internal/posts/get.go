@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -38,7 +38,7 @@ type GetAllPostsResponse struct {
 // @Success 200 {object} GetAllPostsResponse "Posts retrieved successfully"
 // @Security BearerAuth
 // @Router /posts [get]
-func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
+func (h *PostHandler) GetAllPostsHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	loggedInUserId := accessTokenPayload.Sub
 
@@ -145,7 +145,7 @@ func (h *PostHandler) GetAllPostsHandler(c *fiber.Ctx) error {
 // @Success 200 {object} PostResponse "Post retrieved successfully"
 // @Security BearerAuth
 // @Router /posts/{postId} [get]
-func (h *PostHandler) GetPostByIdHandler(c *fiber.Ctx) error {
+func (h *PostHandler) GetPostByIdHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	loggedInUserId := accessTokenPayload.Sub
 
@@ -263,7 +263,7 @@ func (h *PostHandler) GetPostByIdHandler(c *fiber.Ctx) error {
 // @Success 200 {array} PostResponse "Posts retrieved successfully"
 // @Security BearerAuth
 // @Router /posts/author/{authorId} [get]
-func (h *PostHandler) GetPostsByAuthorIdHandler(c *fiber.Ctx) error {
+func (h *PostHandler) GetPostsByAuthorIdHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	loggedInUserId := accessTokenPayload.Sub
 

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oklog/ulid"
+	"github.com/oklog/ulid/v2"
 	"github.com/redis/go-redis/v9"
 	db "github.com/witpeek/internal/db/sqlc"
 )
@@ -42,10 +42,6 @@ type ScalableHub struct {
 
 	// WebSocket server reference for offline message handling
 	wsServer *WSServer
-
-	// Register and unregister channels for compatibility
-	register   chan *Client
-	unregister chan *Client
 
 	// Connection and performance management
 	connectionManager *ConnectionManager
@@ -144,44 +140,12 @@ func (h *ScalableHub) Start() {
 	go h.dispatchMessages()
 }
 
-// Stop gracefully shuts down the hub
+// Stop gracefully shuts down the hub. Queues are left open: client read loops
+// may still be enqueueing, and sending on a closed channel would panic.
 func (h *ScalableHub) Stop() {
-	log.Printf("ScalableHub: Starting shutdown...")
-
-	// First, cancel the context to signal all goroutines to stop
 	h.cancel()
-	log.Printf("ScalableHub: Context cancelled")
+	h.connectionManager.Stop()
 
-	// Give goroutines a moment to see the cancellation and exit gracefully
-	time.Sleep(500 * time.Millisecond)
-
-	// Then close channels to unblock any remaining channel operations
-	// Close in specific order to avoid deadlocks
-	select {
-	case <-time.After(100 * time.Millisecond):
-		// Close main queues first
-		close(h.messageQueue)
-		close(h.readReceiptQueue)
-		log.Printf("ScalableHub: Main queues closed")
-	default:
-	}
-
-	// Close all worker job queues after a brief delay
-	time.Sleep(100 * time.Millisecond)
-	for i, worker := range h.messageWorkers {
-		if worker != nil {
-			close(worker.jobQueue)
-			log.Printf("ScalableHub: Worker %d job queue closed", i)
-		}
-	}
-
-	// Clean up connection manager
-	if h.connectionManager != nil {
-		h.connectionManager.Stop()
-		log.Printf("ScalableHub: Connection manager stopped")
-	}
-
-	// Wait for goroutines with a timeout
 	done := make(chan struct{})
 	go func() {
 		h.wg.Wait()
@@ -225,12 +189,20 @@ func (h *ScalableHub) SendToUserOptimized(userID ulid.ULID, message Message) {
 
 	// Send to all user's clients without holding lock
 	for _, client := range clientsCopy {
-		select {
-		case client.send <- message:
-		default:
-			// Client channel full, remove it asynchronously
-			h.removeClient(client)
-		}
+		h.deliver(client, message)
+	}
+}
+
+// deliver queues a message for a client. A client whose buffer is full is too
+// slow to keep up, so its connection is closed; the app reconnects and fetches
+// what it missed instead of staying connected but silently dropping messages.
+func (h *ScalableHub) deliver(client *Client, message Message) {
+	select {
+	case client.send <- message:
+	default:
+		log.Printf("ScalableHub: send buffer full for user %s, closing connection", client.UserID)
+		h.removeClient(client)
+		client.conn.Close()
 	}
 }
 
@@ -275,69 +247,10 @@ func (h *ScalableHub) SendToRoomOptimized(roomID string, message Message) {
 
 		// Send to all user's clients without holding lock
 		for _, client := range clientsCopy {
-			select {
-			case client.send <- message:
-			default:
-				// Client channel full, remove it asynchronously
-				h.removeClient(client)
-			}
+			h.deliver(client, message)
 		}
 	}
-
-	// TODO: Future Redis implementation for distributed messaging
-	// h.publishRoomMessage(roomID, message)
 }
-
-// TODO: Legacy room sending methods - commented out for future Redis implementation
-/*
-// sendToRoomLocal sends message to local clients in a specific room
-func (h *ScalableHub) sendToRoomLocal(roomID string, message Message) {
-	// Send to all shards in parallel, but only to clients in this room
-	var wg sync.WaitGroup
-	for _, shard := range h.clientShards {
-		wg.Add(1)
-		go func(s *ClientShard) {
-			defer wg.Done()
-			s.mu.RLock()
-			defer s.mu.RUnlock()
-
-			for client := range s.clients {
-				// Check if client is in this room (you'd need to maintain room membership)
-				if h.isClientInRoom(client, roomID) {
-					select {
-					case client.send <- message:
-					default:
-						// Client buffer full, skip this client
-					}
-				}
-			}
-		}(shard)
-	}
-	wg.Wait()
-}
-
-// publishRoomMessage publishes room message to Redis for distributed delivery
-func (h *ScalableHub) publishRoomMessage(roomID string, message Message) {
-	if h.redisClient == nil {
-		log.Printf("Redis client not available, skipping distributed room message")
-		return
-	}
-
-	// Create room message with metadata
-	roomMessage := map[string]interface{}{
-		"roomID":     roomID,
-		"message":    message,
-		"nodeID":     h.nodeID,
-		"timestamp":  time.Now(),
-	}
-
-	// Publish to Redis channel for this room
-	channel := "ws:room:" + roomID
-	if err := h.redisClient.Publish(h.ctx, channel, roomMessage).Err(); err != nil {
-		log.Printf("Failed to publish room message to Redis: %v", err)
-	}
-}
-*/
 
 // JoinRoom adds a user to a room
 func (h *ScalableHub) JoinRoom(roomID string, userID ulid.ULID) error {
@@ -548,17 +461,19 @@ func (h *ScalableHub) processBatch(batch []ReadReceiptJob) {
 
 // notifyBatchReadStatusUpdates notifies other chat participants about batch read status changes
 func (h *ScalableHub) notifyBatchReadStatusUpdates(batch []ReadReceiptJob) {
-	// Group notifications by chat to avoid spam
-	chatNotifications := make(map[string]ulid.ULID) // chatID -> userID who read
-
+	// Deduplicate so each reader triggers at most one notification per chat.
+	type chatReader struct {
+		chatID string
+		userID ulid.ULID
+	}
+	notifications := make(map[chatReader]struct{})
 	for _, job := range batch {
-		chatNotifications[job.ChatID] = job.UserID
+		notifications[chatReader{job.ChatID, job.UserID}] = struct{}{}
 	}
 
-	// Send notifications for each chat
-	for chatID, userID := range chatNotifications {
+	for n := range notifications {
 		if h.wsServer != nil {
-			go h.wsServer.notifyMessageStatusUpdate(userID, chatID, "read")
+			go h.wsServer.notifyMessageStatusUpdate(n.userID, n.chatID, "read")
 		}
 	}
 }
@@ -587,6 +502,9 @@ func (h *ScalableHub) removeClient(client *Client) {
 	shard.mu.Lock()
 	defer shard.mu.Unlock()
 
+	if _, registered := shard.clients[client]; !registered {
+		return
+	}
 	delete(shard.clients, client)
 
 	if clients, exists := shard.clientsByUser[client.UserID]; exists {
@@ -608,10 +526,6 @@ func (h *ScalableHub) removeClient(client *Client) {
 
 	// Remove the connection from manager
 	h.connectionManager.RemoveConnection(client.UserID)
-
-	// totalConnections, _ := h.connectionManager.GetConnectionStats()
-	// log.Printf("Client removed for user %s. Total connections: %d",
-	// 	client.UserID, totalConnections)
 }
 
 // MessageWorker processes messages asynchronously
@@ -679,19 +593,13 @@ func (h *ScalableHub) dispatchMessages() {
 			default:
 			}
 
-			// Use round-robin or hash-based distribution
-			workerIndex := int(job.UserID.String()[0]) % h.workerCount
-			worker := h.messageWorkers[workerIndex]
+			// Same sender -> same worker, so each user's messages stay in order.
+			worker := h.messageWorkers[h.GetUserShard(job.UserID)%h.workerCount]
 
 			select {
 			case worker.jobQueue <- job:
-				// Job sent successfully
 			case <-h.ctx.Done():
-				log.Printf("ScalableHub: Message dispatcher context cancelled while sending to worker, stopping")
 				return
-			default:
-				// Worker busy, could implement backpressure handling
-				log.Printf("ScalableHub: Worker %d busy, dropping job", workerIndex)
 			}
 		}
 	}
@@ -702,13 +610,12 @@ func (h *ScalableHub) SetWSServer(server *WSServer) {
 	h.wsServer = server
 }
 
-// RegisterClient adds a client to the appropriate shard
-func (h *ScalableHub) RegisterClient(client *Client) {
-	// Check connection limits
+// RegisterClient adds a client to the appropriate shard. It returns false if
+// the connection was rejected because of connection limits.
+func (h *ScalableHub) RegisterClient(client *Client) bool {
 	if !h.connectionManager.CanAcceptConnection(client.UserID) {
 		log.Printf("Connection rejected for user %s due to limits", client.UserID)
-		client.conn.Close()
-		return
+		return false
 	}
 
 	shardIndex := h.GetUserShard(client.UserID)
@@ -720,13 +627,11 @@ func (h *ScalableHub) RegisterClient(client *Client) {
 	shard.clients[client] = struct{}{}
 	shard.clientsByUser[client.UserID] = append(shard.clientsByUser[client.UserID], client)
 
-	// Record the connection
 	h.connectionManager.AddConnection(client.UserID)
+	return true
+}
 
-	// totalConnections, _ := h.connectionManager.GetConnectionStats()
-	// log.Printf("Client registered for user %s. Total connections: %d",
-	// 	client.UserID, totalConnections)
-} // UnregisterClient removes a client from its shard
+// UnregisterClient removes a client from its shard
 func (h *ScalableHub) UnregisterClient(client *Client) {
 	h.removeClient(client)
 }
@@ -763,10 +668,10 @@ func (h *ScalableHub) processMessage(message Message, sender *Client) {
 			log.Printf("ScalableHub: Invalid ChatID in ChatFocus message: %s", message.ChatID)
 			return
 		}
-		sender.activeChat = message.ChatID.String()
+		sender.setActiveChat(message.ChatID.String())
 
 	case MessageTypeChatBlur:
-		sender.activeChat = ""
+		sender.setActiveChat("")
 	case MessageTypeReadReceipt:
 		h.handleReadReceipt(message, sender)
 	case MessageTypeTypingStart, MessageTypeTypingStop:
@@ -1010,22 +915,10 @@ func (h *ScalableHub) IsUserActivelyViewingChat(userID ulid.ULID, chatID string)
 
 	if clients, exists := shard.clientsByUser[userID]; exists {
 		for _, client := range clients {
-			if client.activeChat == chatID {
+			if client.ActiveChat() == chatID {
 				return true
 			}
 		}
 	}
 	return false
-}
-
-// Run starts the main processing loop (compatibility with Hub interface)
-func (h *ScalableHub) Run() {
-	// ScalableHub uses Start() instead of Run(), but we need this for interface compatibility
-	h.Start()
-
-	// Keep running until context is cancelled
-	<-h.ctx.Done()
-
-	// Stop all workers and processes
-	h.Stop()
 }

@@ -123,6 +123,7 @@ func TestGetUserByEmail(t *testing.T) {
 	}
 
 	updatedUser, err := testStore.UpdateUserProfile(context.Background(), update_arg)
+	require.NoError(t, err)
 
 	arg := GetUserByIdOrEmailorFullPhoneNumberParams{
 		ID:              "",

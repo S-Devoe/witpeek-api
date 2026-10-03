@@ -3,7 +3,7 @@ package follow
 import (
 	"context"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -21,7 +21,7 @@ import (
 // @Success 200 {object} UserFollowsResponse "List of followers retrieved successfully"
 // @Security BearerAuth
 // @Router /followers/{userID} [get]
-func (h *Handler) GetUserFollowersHandler(c *fiber.Ctx) error {
+func (h *Handler) GetUserFollowersHandler(c fiber.Ctx) error {
 
 	v := validator.New()
 	validateGetUserFollowsParams(v, c)
@@ -87,7 +87,7 @@ func (h *Handler) GetUserFollowersHandler(c *fiber.Ctx) error {
 // @Success 200 {object} UserFollowsResponse "List of followed users retrieved successfully"
 // @Security BearerAuth
 // @Router /following/{userID} [get]
-func (h *Handler) GetUserFollowingHandler(c *fiber.Ctx) error {
+func (h *Handler) GetUserFollowingHandler(c fiber.Ctx) error {
 
 	v := validator.New()
 	validateGetUserFollowsParams(v, c)

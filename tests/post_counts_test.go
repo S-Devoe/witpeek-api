@@ -29,14 +29,6 @@ type postCountsListEnvelope struct {
 	NextCursor string               `json:"nextCursor,omitempty"`
 }
 
-// paginatedPostsEnvelope wraps the paginated response for GetPostsByAuthorID.
-type paginatedPostsEnvelope struct {
-	Results    []posts.PostResponse `json:"results"`
-	Page       int32                `json:"page"`
-	Limit      int32                `json:"limit"`
-	TotalPages int32                `json:"totalPages"`
-}
-
 // ---------- helpers ----------
 
 // addLikesToRedis simulates multiple users liking a post via Redis SADD.
@@ -98,32 +90,32 @@ func TestPostCountsConsistency(t *testing.T) {
 
 	// ---- Build mock row used by GetLocalPosts ----
 	localPostsRow := db.GetLocalPostsRow{
-		ID:            postID,
-		AuthorID:      author.ID,
-		Content:       pgtype.Text{String: "Hello world", Valid: true},
-		LocationCode:  "US-NY",
-		LikesCount:    dbLikes,
-		CommentsCount: dbComments,
-		ViewsCount:    dbViews,
-		CreatedAt:     time.Now(),
-		AuthorName:    pgtype.Text{String: "Author Name", Valid: true},
+		ID:             postID,
+		AuthorID:       author.ID,
+		Content:        pgtype.Text{String: "Hello world", Valid: true},
+		LocationCode:   "US-NY",
+		LikesCount:     dbLikes,
+		CommentsCount:  dbComments,
+		ViewsCount:     dbViews,
+		CreatedAt:      time.Now(),
+		AuthorName:     pgtype.Text{String: "Author Name", Valid: true},
 		AuthorUsername: pgtype.Text{String: "authoruser", Valid: true},
-		IsLiked:       true,
+		IsLiked:        true,
 	}
 
 	// ---- Build mock row used by GetPostByID ----
 	postByIDRow := db.GetPostByIDRow{
-		ID:            postID,
-		AuthorID:      author.ID,
-		Content:       pgtype.Text{String: "Hello world", Valid: true},
-		LocationCode:  "US-NY",
-		LikesCount:    dbLikes,
-		CommentsCount: dbComments,
-		ViewsCount:    dbViews,
-		CreatedAt:     time.Now(),
-		AuthorName:    pgtype.Text{String: "Author Name", Valid: true},
+		ID:             postID,
+		AuthorID:       author.ID,
+		Content:        pgtype.Text{String: "Hello world", Valid: true},
+		LocationCode:   "US-NY",
+		LikesCount:     dbLikes,
+		CommentsCount:  dbComments,
+		ViewsCount:     dbViews,
+		CreatedAt:      time.Now(),
+		AuthorName:     pgtype.Text{String: "Author Name", Valid: true},
 		AuthorUsername: pgtype.Text{String: "authoruser", Valid: true},
-		IsLiked:       true,
+		IsLiked:        true,
 	}
 
 	// ---- Expected final counts (after Redis overlay) ----

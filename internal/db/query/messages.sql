@@ -271,3 +271,14 @@ WITH RECURSIVE message_thread AS (
     WHERE mt.depth < 10 -- Prevent infinite recursion
 )
 SELECT * FROM message_thread ORDER BY created_at ASC;
+
+-- name: CreateMessageStatuses :exec
+-- Bulk form of CreateMessageStatus (same conflict behaviour) for fanning a
+-- message out to many recipients in one round trip.
+INSERT INTO message_status (message_id, user_id, state)
+SELECT
+  sqlc.arg(message_id)::text,
+  unnest(sqlc.arg(user_ids)::text[]),
+  unnest(sqlc.arg(states)::text[])::message_state
+ON CONFLICT (message_id, user_id)
+DO UPDATE SET state = EXCLUDED.state, at = NOW();

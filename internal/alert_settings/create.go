@@ -3,7 +3,7 @@ package alertsettings
 import (
 	"context"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -24,7 +24,7 @@ import (
 // @Success 201 {object} AlertSettingsResponse
 // @Security BearerAuth
 // @Router /alert-settings [post]
-func (h *Handler) CreateAlertSettingsHandler(c *fiber.Ctx) error {
+func (h *Handler) CreateAlertSettingsHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 

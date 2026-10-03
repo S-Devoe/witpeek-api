@@ -1104,7 +1104,7 @@ func (q *Queries) IncrementPostViewCount(ctx context.Context, id string) error {
 	return err
 }
 
-const likeComment = `-- name: LikeComment :exec
+const likeComment = `-- name: LikeComment :execrows
 INSERT INTO comment_likes (comment_id, user_id)
 VALUES ($1, $2)
 ON CONFLICT DO NOTHING
@@ -1115,12 +1115,15 @@ type LikeCommentParams struct {
 	UserID    string `json:"userId"`
 }
 
-func (q *Queries) LikeComment(ctx context.Context, arg LikeCommentParams) error {
-	_, err := q.db.Exec(ctx, likeComment, arg.CommentID, arg.UserID)
-	return err
+func (q *Queries) LikeComment(ctx context.Context, arg LikeCommentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, likeComment, arg.CommentID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const likePost = `-- name: LikePost :exec
+const likePost = `-- name: LikePost :execrows
 INSERT INTO post_likes (post_id, user_id)
 VALUES ($1, $2)
 ON CONFLICT DO NOTHING
@@ -1131,9 +1134,12 @@ type LikePostParams struct {
 	UserID string `json:"userId"`
 }
 
-func (q *Queries) LikePost(ctx context.Context, arg LikePostParams) error {
-	_, err := q.db.Exec(ctx, likePost, arg.PostID, arg.UserID)
-	return err
+func (q *Queries) LikePost(ctx context.Context, arg LikePostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, likePost, arg.PostID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const postExists = `-- name: PostExists :one
@@ -1165,7 +1171,7 @@ func (q *Queries) PostsByAuthorIDCount(ctx context.Context, authorID string) (in
 	return count, err
 }
 
-const unlikeComment = `-- name: UnlikeComment :exec
+const unlikeComment = `-- name: UnlikeComment :execrows
 DELETE FROM comment_likes
 WHERE comment_id = $1 AND user_id = $2
 `
@@ -1175,12 +1181,15 @@ type UnlikeCommentParams struct {
 	UserID    string `json:"userId"`
 }
 
-func (q *Queries) UnlikeComment(ctx context.Context, arg UnlikeCommentParams) error {
-	_, err := q.db.Exec(ctx, unlikeComment, arg.CommentID, arg.UserID)
-	return err
+func (q *Queries) UnlikeComment(ctx context.Context, arg UnlikeCommentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unlikeComment, arg.CommentID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const unlikePost = `-- name: UnlikePost :exec
+const unlikePost = `-- name: UnlikePost :execrows
 DELETE FROM post_likes
 WHERE post_id = $1 AND user_id = $2
 `
@@ -1190,7 +1199,10 @@ type UnlikePostParams struct {
 	UserID string `json:"userId"`
 }
 
-func (q *Queries) UnlikePost(ctx context.Context, arg UnlikePostParams) error {
-	_, err := q.db.Exec(ctx, unlikePost, arg.PostID, arg.UserID)
-	return err
+func (q *Queries) UnlikePost(ctx context.Context, arg UnlikePostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unlikePost, arg.PostID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

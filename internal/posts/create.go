@@ -3,7 +3,7 @@ package posts
 import (
 	"context"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -23,7 +23,7 @@ import (
 // @Success 201 {object} CreatePostResponse "Post created successfully"
 // @Security BearerAuth
 // @Router /posts [post]
-func (h *PostHandler) CreatePostHandler(ctx *fiber.Ctx) error {
+func (h *PostHandler) CreatePostHandler(ctx fiber.Ctx) error {
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 
 	var req CreatePostRequest

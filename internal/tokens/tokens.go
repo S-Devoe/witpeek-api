@@ -53,9 +53,9 @@ func ResendToken(dbStore db.Store, userId string, ttl time.Duration, scope helpe
 	}
 
 	if err == nil {
-		waitingTime := 1*time.Minute
+		waitingTime := 1 * time.Minute
 		elapsed := time.Since(latestToken.CreatedAt)
-		if elapsed < waitingTime{
+		if elapsed < waitingTime {
 			remaining := waitingTime - elapsed
 			waitTime := int(remaining.Minutes()) + 1
 			return nil, fmt.Errorf("please wait %d minute(s) before requesting a new OTP", waitTime)
@@ -90,7 +90,7 @@ func IsTokenValid(dbStore db.Store, userID string, scope helpers.TokenScope, otp
 		return false, fmt.Errorf("token expired")
 	}
 
-	if helpers.CompareToken(otpPlaintext, token.Hash) == false {
+	if !helpers.CompareToken(otpPlaintext, token.Hash) {
 		return false, fmt.Errorf("invalid token provided")
 	}
 

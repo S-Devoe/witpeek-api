@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/config"
 	jsonlog "github.com/witpeek/helpers/logger"
 	"github.com/witpeek/infra/cloudinary"
@@ -13,7 +13,6 @@ import (
 	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
 	termiisender "github.com/witpeek/infra/termii"
-	twiliosender "github.com/witpeek/infra/twilio"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/fcm"
@@ -27,7 +26,6 @@ type Dependencies struct {
 	Logger          *jsonlog.Logger
 	Wg              sync.WaitGroup
 	TokenMaker      tokenizer.Maker
-	Twilio          *twiliosender.Client
 	Cloudinary      *cloudinary.Cloudinary
 	RedisClient     *redisx.RedisClient
 	RabbitMQClient  *rabbitmq.RabbitMQClient

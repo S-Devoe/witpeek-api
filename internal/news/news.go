@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validator"
@@ -22,10 +22,10 @@ import (
 // @Router /news [get]
 // @Param country query string true "Country code to filter news articles(example: us, ng, ca)"
 // @Security BearerAuth
-func (h *Handler) GetNewsHandler(c *fiber.Ctx) error {
+func (h *Handler) GetNewsHandler(c fiber.Ctx) error {
 
 	var query GetNewsQuery
-	if err := c.QueryParser(&query); err != nil {
+	if err := c.Bind().Query(&query); err != nil {
 		return responses.BadRequest(c, fmt.Errorf("Invalid query parameters: %w", err))
 	}
 

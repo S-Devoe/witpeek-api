@@ -7,10 +7,10 @@ import (
 	"io"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 )
 
-func ReadJSON(c *fiber.Ctx, dst interface{}) error {
+func ReadJSON(c fiber.Ctx, dst interface{}) error {
 	const maxBytes = 2_048_576 // 2MB
 
 	// Limit body size

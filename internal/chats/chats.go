@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/gofiber/fiber/v2"
-	"github.com/oklog/ulid"
+	"github.com/gofiber/fiber/v3"
+	"github.com/oklog/ulid/v2"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -35,11 +35,11 @@ type CreatePersonalChatResponse struct {
 // @Param body body CreatePersonalChatRequest true "Request body containing the ID of the user to chat with"
 // @Security BearerAuth
 // @Router /chat/chats/personal [post]
-func (h *Handler) GetOrCreatePersonalChatHandler(c *fiber.Ctx) error {
+func (h *Handler) GetOrCreatePersonalChatHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 
 	var req CreatePersonalChatRequest
-	if err := c.BodyParser(&req); err != nil {
+	if err := c.Bind().Body(&req); err != nil {
 		return responses.BadRequest(c, fmt.Errorf("Invalid request body: %w", err))
 	}
 
@@ -80,7 +80,7 @@ func (h *Handler) GetOrCreatePersonalChatHandler(c *fiber.Ctx) error {
 // @Success 200 {array} ChatInfo "List of active chats with last messages"
 // @Security BearerAuth
 // @Router /chat/chats [get]
-func (h *Handler) GetActiveChatLastMessagesHandler(c *fiber.Ctx) error {
+func (h *Handler) GetActiveChatLastMessagesHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 
 	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
@@ -200,7 +200,7 @@ type GetMessagesInChatResponse struct {
 // @Success 200 {object} GetMessagesInChatResponse "Messages retrieved successfully"
 // @Security BearerAuth
 // @Router /chat/messages/{chatId} [get]
-func (h *Handler) GetMessagesInChatHandler(c *fiber.Ctx) error {
+func (h *Handler) GetMessagesInChatHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 
 	chatID := c.Params("chatId")

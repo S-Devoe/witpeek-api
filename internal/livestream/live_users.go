@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/redis/go-redis/v9"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
@@ -38,7 +38,7 @@ type LiveUsersResponse struct {
 // @Success      200    {object} LiveUsersResponse
 // @Security     BearerAuth
 // @Router       /livestreams/live-users [get]
-func (h *Handler) GetLiveUsersHandler(ctx *fiber.Ctx) error {
+func (h *Handler) GetLiveUsersHandler(ctx fiber.Ctx) error {
 	const limit = 200
 
 	cursor := ctx.Query("cursor", "")
@@ -110,7 +110,7 @@ func (h *Handler) GetLiveUsersHandler(ctx *fiber.Ctx) error {
 	// Cache the first-page result.
 	if isFirstPage && h.Deps.RedisClient != nil {
 		if b, jsonErr := json.Marshal(resp); jsonErr == nil {
-			h.Deps.RedisClient.Client.SetEx(goCtx, redisx.LiveUsersCacheKey, b, liveUsersCacheTTL)
+			h.Deps.RedisClient.Client.Set(goCtx, redisx.LiveUsersCacheKey, b, liveUsersCacheTTL)
 		}
 	}
 
