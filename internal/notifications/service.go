@@ -140,29 +140,27 @@ func (h *NotificationHandler) DeactivateDevice(ctx context.Context, deviceToken 
 	return nil
 }
 
-// SendNotification sends notifications to specified users
+// SendNotification sends notifications to specified users. Database and Redis
+// work is batched, so the cost is a constant number of round trips per call
+// rather than several per user and per device token.
 func (h *NotificationHandler) SendNotification(ctx context.Context, req NotificationRequest) error {
 	if len(req.UserIDs) == 0 {
 		return fmt.Errorf("no user IDs provided")
 	}
 
-	// Get device tokens for all users (with caching)
+	userTokenMap, err := h.getDeviceTokensForUsers(ctx, req.UserIDs)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"action": "get_user_device_tokens",
+		})
+	}
+
 	allTokens := make([]string, 0)
-	userTokenMap := make(map[string][]string) // user_id -> tokens
-
+	tokenOwner := make(map[string]string) // token -> user_id
 	for _, userID := range req.UserIDs {
-		tokens, err := h.getUserDeviceTokens(ctx, userID)
-		if err != nil {
-			h.Deps.Logger.PrintError(err, map[string]string{
-				"user_id": userID,
-				"action":  "get_user_device_tokens",
-			})
-			continue
-		}
-
-		if len(tokens) > 0 {
-			allTokens = append(allTokens, tokens...)
-			userTokenMap[userID] = tokens
+		for _, token := range userTokenMap[userID] {
+			allTokens = append(allTokens, token)
+			tokenOwner[token] = userID
 		}
 	}
 
@@ -174,39 +172,40 @@ func (h *NotificationHandler) SendNotification(ctx context.Context, req Notifica
 		return nil
 	}
 
-	// Create notification records in database
+	// Create one notification record per user that has a device.
+	var dataJSON []byte
+	if req.CustomData != nil {
+		dataJSON, _ = json.Marshal(req.CustomData)
+	}
 	notificationIDs := make(map[string]string) // user_id -> notification_id
+	bulk := db.CreateNotificationsBulkParams{
+		Title:            req.Title,
+		Body:             req.Body,
+		Data:             dataJSON,
+		NotificationType: req.NotificationType,
+		ReferenceID:      pgTextFromString(req.ReferenceID),
+	}
 	for _, userID := range req.UserIDs {
-		if len(userTokenMap[userID]) > 0 {
-			notificationID, err := helpers.GenerateULID()
-			if err != nil {
-				continue
-			}
-
-			// Convert custom data to JSON
-			var dataJSON []byte
-			if req.CustomData != nil {
-				dataJSON, _ = json.Marshal(req.CustomData)
-			}
-
-			_, err = h.Deps.Store.CreateNotification(ctx, db.CreateNotificationParams{
-				ID:               notificationID.String(),
-				UserID:           userID,
-				Title:            req.Title,
-				Body:             req.Body,
-				Data:             dataJSON,
-				NotificationType: req.NotificationType,
-				ReferenceID:      pgTextFromString(req.ReferenceID),
-			})
-			if err != nil {
-				h.Deps.Logger.PrintError(err, map[string]string{
-					"user_id": userID,
-					"action":  "create_notification_record",
-				})
-				continue
-			}
-			notificationIDs[userID] = notificationID.String()
+		if len(userTokenMap[userID]) == 0 {
+			continue
 		}
+		if _, done := notificationIDs[userID]; done {
+			continue
+		}
+		notificationID, err := helpers.GenerateULID()
+		if err != nil {
+			continue
+		}
+		notificationIDs[userID] = notificationID.String()
+		bulk.Ids = append(bulk.Ids, notificationID.String())
+		bulk.UserIds = append(bulk.UserIds, userID)
+	}
+	if err := h.Deps.Store.CreateNotificationsBulk(ctx, bulk); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"user_count": strconv.Itoa(len(bulk.UserIds)),
+			"action":     "create_notification_records",
+		})
+		notificationIDs = map[string]string{}
 	}
 
 	// Prepare FCM payload
@@ -234,102 +233,66 @@ func (h *NotificationHandler) SendNotification(ctx context.Context, req Notifica
 	if err != nil {
 		return fmt.Errorf("failed to send FCM notifications: %w", err)
 	}
-	log.Printf("FCM send results: %+v", results)
 
-	// Process results and update delivery logs
+	// Collect delivery outcomes, then write them in a few batched statements.
+	var (
+		logs          db.CreateDeliveryLogsBulkParams
+		sentIDs       []string
+		sentSeen      = make(map[string]bool)
+		successTokens []string
+	)
 	for token, result := range results {
+		notificationID, hasNotification := notificationIDs[tokenOwner[token]]
+
+		status := db.NotificationDeliveryStatusSent
+		fcmMessageID, errorMessage := result.MessageID, ""
 		if result.Success {
-			// Mark as sent and log delivery
-			for userID, tokens := range userTokenMap {
-				for _, userToken := range tokens {
-					if userToken == token {
-						if notificationID, exists := notificationIDs[userID]; exists {
-							// Mark notification as sent
-							err = h.Deps.Store.MarkNotificationSent(ctx, notificationID)
-							if err != nil {
-								h.Deps.Logger.PrintError(err, map[string]string{
-									"notification_id": notificationID,
-									"action":          "mark_notification_sent",
-								})
-							}
-
-							// Create delivery log
-							logID, _ := helpers.GenerateULID()
-							_, err = h.Deps.Store.CreateDeliveryLog(ctx, db.CreateDeliveryLogParams{
-								ID:             logID.String(),
-								NotificationID: notificationID,
-								DeviceToken:    token,
-								FcmMessageID:   pgTextFromString(result.MessageID),
-								Status:         "sent",
-								ErrorMessage:   pgTextFromString(""),
-							})
-							if err != nil {
-								h.Deps.Logger.PrintError(err, map[string]string{
-									"notification_id": notificationID,
-									"action":          "create_delivery_log",
-								})
-							}
-						}
-						break
-					}
-				}
-			}
-
-			// Update device last used timestamp
-			err = h.Deps.Store.UpdateDeviceLastUsed(ctx, token)
-			if err != nil {
-				h.Deps.Logger.PrintError(err, map[string]string{
-					"device_token": token,
-					"action":       "update_device_last_used",
-				})
-			}
-
-			// Update active token cache
-			err = h.updateActiveTokenCache(ctx, token)
-			if err != nil {
-				h.Deps.Logger.PrintError(err, map[string]string{
-					"device_token": token,
-					"action":       "update_active_token_cache",
-				})
+			successTokens = append(successTokens, token)
+			if hasNotification && !sentSeen[notificationID] {
+				sentSeen[notificationID] = true
+				sentIDs = append(sentIDs, notificationID)
 			}
 		} else {
-			// Handle failure
-			for userID, tokens := range userTokenMap {
-				for _, userToken := range tokens {
-					if userToken == token {
-						if notificationID, exists := notificationIDs[userID]; exists {
-							// Create failed delivery log
-							logID, _ := helpers.GenerateULID()
-							status := db.NotificationDeliveryStatusFailed
-							if isInvalidTokenError(result.ErrorMessage) {
-								status = db.NotificationDeliveryStatusInvalidToken
-								// Deactivate invalid token
-								go func() {
-									ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-									defer cancel()
-									h.DeactivateDevice(ctx, token)
-								}()
-							}
-
-							_, err = h.Deps.Store.CreateDeliveryLog(ctx, db.CreateDeliveryLogParams{
-								ID:             logID.String(),
-								NotificationID: notificationID,
-								DeviceToken:    token,
-								FcmMessageID:   pgTextFromString(""),
-								Status:         status,
-								ErrorMessage:   pgTextFromString(result.ErrorMessage),
-							})
-							if err != nil {
-								h.Deps.Logger.PrintError(err, map[string]string{
-									"notification_id": notificationID,
-									"action":          "create_failed_delivery_log",
-								})
-							}
-						}
-						break
-					}
-				}
+			status = db.NotificationDeliveryStatusFailed
+			fcmMessageID, errorMessage = "", result.ErrorMessage
+			if isInvalidTokenError(result.ErrorMessage) {
+				status = db.NotificationDeliveryStatusInvalidToken
+				go func(token string) {
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer cancel()
+					h.DeactivateDevice(ctx, token)
+				}(token)
 			}
+		}
+
+		if !hasNotification {
+			continue
+		}
+		logID, _ := helpers.GenerateULID()
+		logs.Ids = append(logs.Ids, logID.String())
+		logs.NotificationIds = append(logs.NotificationIds, notificationID)
+		logs.DeviceTokens = append(logs.DeviceTokens, token)
+		logs.FcmMessageIds = append(logs.FcmMessageIds, fcmMessageID)
+		logs.Statuses = append(logs.Statuses, string(status))
+		logs.ErrorMessages = append(logs.ErrorMessages, errorMessage)
+	}
+
+	if len(sentIDs) > 0 {
+		if err := h.Deps.Store.MarkNotificationsSent(ctx, sentIDs); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{"action": "mark_notifications_sent"})
+		}
+	}
+	if len(logs.Ids) > 0 {
+		if err := h.Deps.Store.CreateDeliveryLogsBulk(ctx, logs); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{"action": "create_delivery_logs"})
+		}
+	}
+	if len(successTokens) > 0 {
+		if err := h.Deps.Store.UpdateDevicesLastUsed(ctx, successTokens); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{"action": "update_devices_last_used"})
+		}
+		if err := h.updateActiveTokenCaches(ctx, successTokens); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{"action": "update_active_token_cache"})
 		}
 	}
 
@@ -622,33 +585,58 @@ func (h *NotificationHandler) sendNotificationInBatches(ctx context.Context, req
 
 // Helper methods for caching
 
-func (h *NotificationHandler) getUserDeviceTokens(ctx context.Context, userID string) ([]string, error) {
-	// Try cache first
-	cacheKey := DeviceTokensCachePrefix + userID
-	cached, err := h.Deps.RedisClient.Client.Get(ctx, cacheKey).Result()
-	if err == nil {
-		var tokens []string
-		if err := json.Unmarshal([]byte(cached), &tokens); err == nil {
-			return tokens, nil
+// getDeviceTokensForUsers returns active device tokens per user, using one
+// Redis MGET for cached users and one database query for the rest.
+func (h *NotificationHandler) getDeviceTokensForUsers(ctx context.Context, userIDs []string) (map[string][]string, error) {
+	result := make(map[string][]string, len(userIDs))
+	redisClient := h.Deps.RedisClient.Client
+
+	keys := make([]string, len(userIDs))
+	for i, userID := range userIDs {
+		keys[i] = DeviceTokensCachePrefix + userID
+	}
+
+	var misses []string
+	cached, err := redisClient.MGet(ctx, keys...).Result()
+	if err != nil {
+		misses = userIDs
+	} else {
+		for i, value := range cached {
+			var tokens []string
+			if str, ok := value.(string); ok && json.Unmarshal([]byte(str), &tokens) == nil {
+				result[userIDs[i]] = tokens
+				continue
+			}
+			misses = append(misses, userIDs[i])
 		}
 	}
+	if len(misses) == 0 {
+		return result, nil
+	}
 
-	// Cache miss, get from database
-	devices, err := h.Deps.Store.GetActiveDevicesByUserID(ctx, userID)
+	devices, err := h.Deps.Store.GetActiveDevicesByUserIDs(ctx, misses)
 	if err != nil {
-		return nil, err
+		return result, err
+	}
+	fromDB := make(map[string][]string, len(misses))
+	for _, device := range devices {
+		fromDB[device.UserID] = append(fromDB[device.UserID], device.DeviceToken)
 	}
 
-	tokens := make([]string, len(devices))
-	for i, device := range devices {
-		tokens[i] = device.DeviceToken
+	// Cache every miss, including users with no devices, as before.
+	pipe := redisClient.Pipeline()
+	for _, userID := range misses {
+		tokens := fromDB[userID]
+		if tokens == nil {
+			tokens = []string{}
+		}
+		result[userID] = tokens
+		tokensJSON, _ := json.Marshal(tokens)
+		pipe.Set(ctx, DeviceTokensCachePrefix+userID, tokensJSON, DeviceTokensCacheTTL)
 	}
+	_, _ = pipe.Exec(ctx)
 
-	// Cache the result
-	tokensJSON, _ := json.Marshal(tokens)
-	h.Deps.RedisClient.Client.SetEx(ctx, cacheKey, tokensJSON, DeviceTokensCacheTTL)
-
-	return tokens, nil
+	return result, nil
 }
 
 func (h *NotificationHandler) invalidateUserDeviceCache(ctx context.Context, userID string) error {
@@ -659,7 +647,17 @@ func (h *NotificationHandler) invalidateUserDeviceCache(ctx context.Context, use
 func (h *NotificationHandler) updateActiveTokenCache(ctx context.Context, token string) error {
 	cacheKey := ActiveTokensCachePrefix + token
 	timestamp := time.Now().Unix()
-	return h.Deps.RedisClient.Client.SetEx(ctx, cacheKey, timestamp, ActiveTokensCacheTTL).Err()
+	return h.Deps.RedisClient.Client.Set(ctx, cacheKey, timestamp, ActiveTokensCacheTTL).Err()
+}
+
+func (h *NotificationHandler) updateActiveTokenCaches(ctx context.Context, tokens []string) error {
+	timestamp := time.Now().Unix()
+	pipe := h.Deps.RedisClient.Client.Pipeline()
+	for _, token := range tokens {
+		pipe.Set(ctx, ActiveTokensCachePrefix+token, timestamp, ActiveTokensCacheTTL)
+	}
+	_, err := pipe.Exec(ctx)
+	return err
 }
 
 func (h *NotificationHandler) removeActiveTokenCache(ctx context.Context, token string) error {

@@ -1,17 +1,16 @@
 package ws
 
 import (
-	"github.com/oklog/ulid"
+	"github.com/oklog/ulid/v2"
 )
 
 // HubInterface defines the common interface for both Hub and ScalableHub
 type HubInterface interface {
 	// Core operations
-	Run()
 	Stop()
 
 	// Client management
-	RegisterClient(client *Client)
+	RegisterClient(client *Client) bool
 	UnregisterClient(client *Client)
 
 	// Message operations
@@ -40,6 +39,5 @@ type HubInterface interface {
 	SetWSServer(server *WSServer)
 }
 
-// Ensure both Hub and ScalableHub implement the interface
-var _ HubInterface = (*Hub)(nil)
+// Ensure ScalableHub implements the interface
 var _ HubInterface = (*ScalableHub)(nil)

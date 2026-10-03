@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 )
@@ -28,7 +28,7 @@ type GetPostsForMapResponse struct {
 // @Success 200 {object} GetPostsForMapResponse "Map posts retrieved successfully"
 // @Security BearerAuth
 // @Router /posts/map [get]
-func (h *PostHandler) GetPostsForMapHandler(c *fiber.Ctx) error {
+func (h *PostHandler) GetPostsForMapHandler(c fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 

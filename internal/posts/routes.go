@@ -1,6 +1,6 @@
 package posts
 
-import "github.com/gofiber/fiber/v2"
+import "github.com/gofiber/fiber/v3"
 
 func (h *PostHandler) RegisterRoutes(router fiber.Router) {
 	postRouter := router.Group("/posts")

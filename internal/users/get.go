@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -26,7 +26,7 @@ import (
 // @Success 200 {object} UserResponseWithLocation "User profile retrieved successfully"
 // @Security BearerAuth
 // @Router /users/me [get]
-func (h *Handler) GetLoggedInUserHandler(c *fiber.Ctx) error {
+func (h *Handler) GetLoggedInUserHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
@@ -58,11 +58,11 @@ func (h *Handler) GetLoggedInUserHandler(c *fiber.Ctx) error {
 // @Param page query int false "Page number for pagination (default: 1)"
 // @Security BearerAuth
 // @Router /users/nearby [get]
-func (h *Handler) GetUsersNearbyHandler(c *fiber.Ctx) error {
+func (h *Handler) GetUsersNearbyHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 
 	var query GetNearbyUsersQuery
-	if err := c.QueryParser(&query); err != nil {
+	if err := c.Bind().Query(&query); err != nil {
 		return responses.BadRequest(c, fmt.Errorf("invalid query parameters: %w", err))
 	}
 
@@ -148,7 +148,7 @@ func (h *Handler) GetUsersNearbyHandler(c *fiber.Ctx) error {
 // @Param id path string true "ID of the user to retrieve"
 // @Security BearerAuth
 // @Router /users/{id} [get]
-func (h *Handler) GetOtherUserProfileHandler(c *fiber.Ctx) error {
+func (h *Handler) GetOtherUserProfileHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	viewerID := accessTokenPayload.Sub
 

@@ -3,7 +3,7 @@ package users
 import (
 	"context"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -22,7 +22,7 @@ import (
 // @Success 201 {object} UserResponse "User account created successfully"
 // @Param body body CreateUserRequest true "User details for account creation"
 // @Router /auth/register-user [post]
-func (h *Handler) RegisterUserHandler(ctx *fiber.Ctx) error {
+func (h *Handler) RegisterUserHandler(ctx fiber.Ctx) error {
 	var req CreateUserRequest
 
 	if err := validations.ReadJSON(ctx, &req); err != nil {

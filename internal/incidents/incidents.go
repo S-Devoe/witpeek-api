@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
@@ -30,7 +30,7 @@ import (
 // @Success 200 {object} IncidentResponse "Incident details"
 // @Security BearerAuth
 // @Router /incidents/{sourceType}/{sourceId} [get]
-func (h *Handler) GetIncidentBySourceHandler(c *fiber.Ctx) error {
+func (h *Handler) GetIncidentBySourceHandler(c fiber.Ctx) error {
 	sourceType := c.Params("sourceType")
 	sourceID := c.Params("sourceId")
 
@@ -113,7 +113,7 @@ func (h *Handler) GetIncidentBySourceHandler(c *fiber.Ctx) error {
 // @Success 201 {object} ResponderResponse "Response created"
 // @Security BearerAuth
 // @Router /incidents/{incidentId}/respond [post]
-func (h *Handler) RespondToIncidentHandler(c *fiber.Ctx) error {
+func (h *Handler) RespondToIncidentHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
@@ -210,7 +210,7 @@ func (h *Handler) RespondToIncidentHandler(c *fiber.Ctx) error {
 // @Success 200 {array} ResponderResponse "List of responders"
 // @Security BearerAuth
 // @Router /incidents/{incidentId}/responders [get]
-func (h *Handler) GetIncidentRespondersHandler(c *fiber.Ctx) error {
+func (h *Handler) GetIncidentRespondersHandler(c fiber.Ctx) error {
 	incidentID := c.Params("incidentId")
 
 	v := validator.New()
@@ -260,7 +260,7 @@ func (h *Handler) GetIncidentRespondersHandler(c *fiber.Ctx) error {
 // @Success 200 {object} IncidentResponse "Incident deactivated"
 // @Security BearerAuth
 // @Router /incidents/{incidentId}/deactivate [post]
-func (h *Handler) DeactivateIncidentHandler(c *fiber.Ctx) error {
+func (h *Handler) DeactivateIncidentHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
@@ -328,7 +328,7 @@ func (h *Handler) DeactivateIncidentHandler(c *fiber.Ctx) error {
 // @Success 200 {object} IncidentResponse "Incident reactivated"
 // @Security BearerAuth
 // @Router /incidents/{incidentId}/reactivate [post]
-func (h *Handler) ReactivateIncidentHandler(c *fiber.Ctx) error {
+func (h *Handler) ReactivateIncidentHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
@@ -385,7 +385,7 @@ func (h *Handler) ReactivateIncidentHandler(c *fiber.Ctx) error {
 // @Success 200 {object} MessageResponse "Response cancelled"
 // @Security BearerAuth
 // @Router /incidents/responders/{incidentResponseId}/cancel [post]
-func (h *Handler) CancelResponseHandler(c *fiber.Ctx) error {
+func (h *Handler) CancelResponseHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
@@ -423,7 +423,7 @@ func (h *Handler) CancelResponseHandler(c *fiber.Ctx) error {
 // @Success 200 {object} MessageResponse "Response completed"
 // @Security BearerAuth
 // @Router /incidents/responders/{incidentResponseId}/complete [post]
-func (h *Handler) CompleteResponseHandler(c *fiber.Ctx) error {
+func (h *Handler) CompleteResponseHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
@@ -462,7 +462,7 @@ func (h *Handler) CompleteResponseHandler(c *fiber.Ctx) error {
 // @Success 200 {array} ResponderResponse "List of user's responses"
 // @Security BearerAuth
 // @Router /incidents/my-responses [get]
-func (h *Handler) GetMyResponsesHandler(c *fiber.Ctx) error {
+func (h *Handler) GetMyResponsesHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 
@@ -470,8 +470,8 @@ func (h *Handler) GetMyResponsesHandler(c *fiber.Ctx) error {
 	defer cancel()
 
 	// For pagination, we'll use default values
-	page := c.QueryInt("page", 1)
-	limit := c.QueryInt("limit", 20)
+	page := fiber.Query[int](c, "page", 1)
+	limit := fiber.Query[int](c, "limit", 20)
 	offset := (page - 1) * limit
 
 	responsesList, err := h.Deps.Store.GetUserIncidentResponses(goCtx, db.GetUserIncidentResponsesParams{

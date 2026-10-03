@@ -114,6 +114,29 @@ func (q *Queries) CreateMessageStatus(ctx context.Context, arg CreateMessageStat
 	return i, err
 }
 
+const createMessageStatuses = `-- name: CreateMessageStatuses :exec
+INSERT INTO message_status (message_id, user_id, state)
+SELECT
+  $1::text,
+  unnest($2::text[]),
+  unnest($3::text[])::message_state
+ON CONFLICT (message_id, user_id)
+DO UPDATE SET state = EXCLUDED.state, at = NOW()
+`
+
+type CreateMessageStatusesParams struct {
+	MessageID string   `json:"messageId"`
+	UserIds   []string `json:"userIds"`
+	States    []string `json:"states"`
+}
+
+// Bulk form of CreateMessageStatus (same conflict behaviour) for fanning a
+// message out to many recipients in one round trip.
+func (q *Queries) CreateMessageStatuses(ctx context.Context, arg CreateMessageStatusesParams) error {
+	_, err := q.db.Exec(ctx, createMessageStatuses, arg.MessageID, arg.UserIds, arg.States)
+	return err
+}
+
 const deleteMessage = `-- name: DeleteMessage :exec
 DELETE FROM messages 
 WHERE id = $1 AND sender_id = $2

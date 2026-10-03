@@ -26,10 +26,6 @@ type Config struct {
 	AccessTokenSecret string        `env:"ACCESS_TOKEN_SECRET"`
 	AccessTokenTTL    time.Duration `env:"ACCESS_TOKEN_TTL"`
 	RefreshTokenTTL   time.Duration `env:"REFRESH_TOKEN_TTL"`
-	// Twilio
-	TwilioAccountSID  string `env:"TWILIO_ACCOUNT_SID"`
-	TwilioAuthToken   string `env:"TWILIO_AUTH_TOKEN"`
-	TwilioPhoneNumber string `env:"TWILIO_PHONE_NUMBER"`
 
 	// Cloudinary
 	CloudinaryCloudName string `env:"CLOUDINARY_CLOUD_NAME"`
@@ -107,10 +103,6 @@ func LoadConfig() Config {
 		AccessTokenSecret: getEnv("ACCESS_TOKEN_SECRET", ""),
 		AccessTokenTTL:    getEnvDuration("ACCESS_TOKEN_TTL", 24*time.Hour),
 		RefreshTokenTTL:   getEnvDuration("REFRESH_TOKEN_TTL", 168*time.Hour),
-		// Twilio configs
-		TwilioAccountSID:  getEnv("TWILIO_ACCOUNT_SID", ""),
-		TwilioAuthToken:   getEnv("TWILIO_AUTH_TOKEN", ""),
-		TwilioPhoneNumber: getEnv("TWILIO_PHONE_NUMBER", ""),
 		// Cloudinary configs
 		CloudinaryCloudName: getEnv("CLOUDINARY_CLOUD_NAME", ""),
 		CloudinaryAPIKey:    getEnv("CLOUDINARY_API_KEY", ""),

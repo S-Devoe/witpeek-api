@@ -2,13 +2,12 @@ package router
 
 import (
 	"fmt"
-	"log"
 	"time"
 
-	"github.com/gofiber/contrib/websocket"
-	"github.com/gofiber/fiber/v2"
-	"github.com/gofiber/fiber/v2/middleware/cors"
-	"github.com/gofiber/swagger"
+	swagger "github.com/gofiber/contrib/v3/swaggo"
+	"github.com/gofiber/contrib/v3/websocket"
+	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/cors"
 	"github.com/witpeek/helpers/responses"
 	alertsettings "github.com/witpeek/internal/alert_settings"
 	"github.com/witpeek/internal/auth"
@@ -29,13 +28,15 @@ import (
 )
 
 func SetUpRoutes(appDeps *deps.Dependencies) {
-	// Inject logger into responses package
 	responses.InjectLogger(appDeps.Logger)
 
 	appDeps.App.Use(cors.New(cors.Config{
-		AllowOrigins:     "*",
-		AllowMethods:     "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-		AllowHeaders:     "Origin,Content-Type,Accept,Authorization,Upgrade,Connection,Sec-WebSocket-Key,Sec-WebSocket-Version,Sec-WebSocket-Protocol",
+		AllowOrigins: []string{"*"},
+		AllowMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowHeaders: []string{
+			"Origin", "Content-Type", "Accept", "Authorization", "Upgrade", "Connection",
+			"Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Protocol",
+		},
 		AllowCredentials: false,
 	}))
 
@@ -43,7 +44,7 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 
 	api := appDeps.App.Group("/api/v1")
 
-	api.Get("/", func(c *fiber.Ctx) error {
+	api.Get("/", func(c fiber.Ctx) error {
 		return c.SendString("Welcome to Witpeek API!")
 	})
 
@@ -69,7 +70,7 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	setupWebSocketRoutes(appDeps)
 
 	// Catch-all 404 (must come last)
-	appDeps.App.Use("*", func(c *fiber.Ctx) error {
+	appDeps.App.Use("*", func(c fiber.Ctx) error {
 		appDeps.Logger.PrintWarn("⚠️  Route not found", map[string]string{
 			"method": c.Method(),
 			"url":    c.OriginalURL(),
@@ -78,56 +79,19 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	})
 }
 
-// setupWebSocketRoutes configures WebSocket chat system routes
-// setupWebSocketRoutes configures WebSocket chat system routes with scalable architecture
+// setupWebSocketRoutes configures the WebSocket chat system routes
 func setupWebSocketRoutes(appDeps *deps.Dependencies) {
-	// Create and start the ScalableHub with optimal settings for 100K users
-	shardCount := 64  // Increase shards for 100K users (64 shards = ~1,562 users per shard)
-	workerCount := 16 // Increase workers based on server CPU cores
-	nodeID := fmt.Sprintf("node-%d", time.Now().Unix())
-
-	// Use ScalableHub for high concurrency
-	var hub ws.HubInterface
-	if appDeps.RedisClient != nil {
-		// Use ScalableHub with Redis for distributed setup
-		scalableHub := ws.NewScalableHub(shardCount, workerCount, appDeps.RedisClient.Client, nodeID)
-		appDeps.Wg.Add(1)
-		go func() {
-			defer appDeps.Wg.Done()
-			scalableHub.Start() // Start background workers
-			// Wait for context cancellation, then stop
-			<-appDeps.Ctx.Done()
-			log.Printf("Router: Context cancelled, stopping ScalableHub...")
-			scalableHub.Stop() // Properly stop the hub
-		}()
-		hub = scalableHub
-
-		// Start distributed WebSocket manager for cross-server communication using RabbitMQ
-		distManager := ws.NewDistributedWSManager(nodeID, appDeps.RedisClient.Client, appDeps.RabbitMQClient, scalableHub)
-		appDeps.Wg.Add(1)
-		go func() {
-			defer appDeps.Wg.Done()
-			distManager.Start()
-			// Wait for context cancellation, then stop
-			<-appDeps.Ctx.Done()
-			log.Printf("Router: Context cancelled, stopping DistributedWSManager...")
-			distManager.Stop()
-		}()
-	} else {
-		// Fallback to regular Hub if no Redis
-		regularHub := ws.NewHub()
-		appDeps.Wg.Add(1)
-		go func() {
-			defer appDeps.Wg.Done()
-			regularHub.Run()
-		}()
-		hub = regularHub
-	}
+	// 64 shards / 16 workers keeps lock contention low for large connection counts.
+	hub := ws.NewScalableHub(64, 16, appDeps.RedisClient.Client, fmt.Sprintf("node-%d", time.Now().Unix()))
+	hub.Start()
+	appDeps.Wg.Add(1)
+	go func() {
+		defer appDeps.Wg.Done()
+		<-appDeps.Ctx.Done()
+		hub.Stop()
+	}()
 
 	wsServer := ws.NewWSServer(hub, appDeps)
-
-	// Set the WSServer reference in the hub for offline message handling
-	hub.SetWSServer(wsServer)
 
 	// Start RabbitMQ subscriber for WebSocket broadcasts (if RabbitMQ is available)
 	if appDeps.RabbitMQClient != nil {
@@ -139,7 +103,7 @@ func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 	}
 
 	// Add WebSocket upgrade middleware check
-	appDeps.App.Use("/ws", func(c *fiber.Ctx) error {
+	appDeps.App.Use("/ws", func(c fiber.Ctx) error {
 		// IsWebSocketUpgrade returns true if the client
 		// requested upgrade to the WebSocket protocol.
 		if websocket.IsWebSocketUpgrade(c) {
@@ -155,21 +119,4 @@ func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 	api := appDeps.App.Group("/api/v1")
 	chatAPI := api.Group("", middleware.AuthMiddleware(appDeps.TokenMaker))
 	chats.NewHandler(appDeps, wsServer).RegisterRoutes(chatAPI)
-
-	// Online status endpoints
-	// chatAPI.Get("/online/users", func(c *fiber.Ctx) error {
-	// 	onlineUsers := hub.GetOnlineUsers()
-	// 	return c.JSON(fiber.Map{
-	// 		"online_users": onlineUsers,
-	// 		"count":        len(onlineUsers),
-	// 	})
-	// })
-
-	// chatAPI.Get("/stats", func(c *fiber.Ctx) error {
-	// 	return c.JSON(fiber.Map{
-	// 		"total_connections": hub.GetTotalConnectionCount(),
-	// 		"online_users":      hub.GetOnlineUserCount(),
-	// 	})
-	// })
-
 }

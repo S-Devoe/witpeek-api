@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/oklog/ulid"
+	"github.com/oklog/ulid/v2"
 	"github.com/witpeek/helpers"
 )
 

@@ -3,7 +3,7 @@ package notifications
 import (
 	"context"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
@@ -19,7 +19,7 @@ import (
 // @Success 200 {object} RegisterDeviceResponse "Device registered successfully"
 // @Security BearerAuth
 // @Router /notifications/register-device [post]
-func (h *NotificationHandler) RegisterDeviceHandler(ctx *fiber.Ctx) error {
+func (h *NotificationHandler) RegisterDeviceHandler(ctx fiber.Ctx) error {
 	var req RegisterDeviceRequest
 
 	if err := validations.ReadJSON(ctx, &req); err != nil {

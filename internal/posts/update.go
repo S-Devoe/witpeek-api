@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -26,7 +26,7 @@ import (
 // @Success 200 {object} EditPostResponse "Post updated successfully"
 // @Security BearerAuth
 // @Router /posts/{postID} [patch]
-func (h *PostHandler) UpdatePostHandler(ctx *fiber.Ctx) error {
+func (h *PostHandler) UpdatePostHandler(ctx fiber.Ctx) error {
 	postID := ctx.Params("postID")
 
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)

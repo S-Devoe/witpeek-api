@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 )
 
 const (
@@ -21,7 +21,7 @@ type PaginationParams struct {
 	MaxPages int32
 }
 
-func GetPaginationParamsWithCap(ctx *fiber.Ctx, actualTotalRecords int) (PaginationParams, error) {
+func GetPaginationParamsWithCap(ctx fiber.Ctx, actualTotalRecords int) (PaginationParams, error) {
 	cappedTotal := min(actualTotalRecords, DefaultMaxTotalRecords)
 
 	limitStr := ctx.Query("limit", strconv.Itoa(DefaultLimit))
@@ -58,7 +58,7 @@ func GetPaginationParamsWithCap(ctx *fiber.Ctx, actualTotalRecords int) (Paginat
 	}, nil
 }
 
-func GetPaginationParams(ctx *fiber.Ctx, totalRecords int) (PaginationParams, error) {
+func GetPaginationParams(ctx fiber.Ctx, totalRecords int) (PaginationParams, error) {
 	limitStr := ctx.Query("limit", strconv.Itoa(DefaultLimit))
 	limit, err := strconv.Atoi(limitStr)
 	if err != nil || limit <= 0 {

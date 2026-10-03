@@ -3,7 +3,7 @@ package auth
 import (
 	"context"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 	tokenizer "github.com/witpeek/internal/auth_token"
@@ -19,7 +19,7 @@ import (
 // @Success 200 {object} LogoutResponse "Logout successful"
 // @Security BearerAuth
 // @Router /auth/logout [post]
-func (h *Handler) LogoutHandler(ctx *fiber.Ctx) error {
+func (h *Handler) LogoutHandler(ctx fiber.Ctx) error {
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 

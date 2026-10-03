@@ -167,7 +167,7 @@ func (h *PostHandler) cacheAuthorPosts(ctx context.Context, authorID, viewerID s
 		return err
 	}
 
-	return h.Deps.RedisClient.Client.SetEx(ctx, cacheKey, postsJSON, AuthorPostsCacheTTL).Err()
+	return h.Deps.RedisClient.Client.Set(ctx, cacheKey, postsJSON, AuthorPostsCacheTTL).Err()
 }
 
 // InvalidateAuthorPostsCache invalidates all cached posts for an author
@@ -225,7 +225,7 @@ func (h *PostHandler) cacheSinglePost(ctx context.Context, postID, viewerID stri
 		return err
 	}
 
-	return h.Deps.RedisClient.Client.SetEx(ctx, cacheKey, postJSON, SinglePostCacheTTL).Err()
+	return h.Deps.RedisClient.Client.Set(ctx, cacheKey, postJSON, SinglePostCacheTTL).Err()
 }
 
 // InvalidateSinglePostCache invalidates all cached versions of a single post

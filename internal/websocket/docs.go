@@ -1,6 +1,6 @@
 package ws
 
-import "github.com/gofiber/fiber/v2"
+import "github.com/gofiber/fiber/v3"
 
 // WebSocketDocs provides Swagger documentation for the WebSocket chat system
 // @Summary WebSocket Chat Endpoint
@@ -237,7 +237,7 @@ import "github.com/gofiber/fiber/v2"
 // @Security BearerAuth
 // @Param token query string true "JWT token used for authenticating the WebSocket connection"
 // @Router /ws [get]
-func WebSocketDocs(c *fiber.Ctx) {
+func WebSocketDocs(c fiber.Ctx) {
 	// This function exists only for Swagger documentation purposes.
 	// The actual WebSocket handling is done in the ScalableHub.
 }

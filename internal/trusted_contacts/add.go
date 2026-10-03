@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -25,7 +25,7 @@ import (
 // @Success 201 {object} MessageResponse
 // @Security BearerAuth
 // @Router /trusted-contacts/{id} [post]
-func (h *Handler) AddTrustedContactHandler(c *fiber.Ctx) error {
+func (h *Handler) AddTrustedContactHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 	contactID := c.Params("id")

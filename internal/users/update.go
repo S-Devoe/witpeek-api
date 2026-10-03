@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
@@ -27,7 +27,7 @@ import (
 // @Success 200 {object} UserResponseWithLocation "User profile updated successfully"
 // @Security BearerAuth
 // @Router /users/me [patch]
-func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
+func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	var req UpdateUserRequest
 
@@ -146,18 +146,8 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 		profileCacheKey := redisx.UserProfileKey(updatedUser.ID)
 		h.Deps.RedisClient.Client.Del(goCtx, profileCacheKey)
 
-		// Delete all viewer-specific profile caches using pattern matching
-		pattern := redisx.UserProfileViewerPattern(updatedUser.ID)
-		iter := h.Deps.RedisClient.Client.Scan(goCtx, 0, pattern, 100).Iterator()
-		for iter.Next(goCtx) {
-			h.Deps.RedisClient.Client.Del(goCtx, iter.Val())
-		}
-		if err := iter.Err(); err != nil {
-			h.Deps.Logger.PrintError(err, map[string]string{
-				"action":  "invalidate_viewer_profile_caches",
-				"user_id": updatedUser.ID,
-			})
-		}
+		// Delete all viewer-specific profile caches (one DEL per SCAN page)
+		redisx.InvalidatePatternKeys(goCtx, h.Deps.RedisClient.Client, redisx.UserProfileViewerPattern(updatedUser.ID))
 	}
 
 	return responses.OKResponse(ctx, &UserResponseWithLocation{
@@ -197,7 +187,7 @@ func (h *Handler) UpdateUserHandler(ctx *fiber.Ctx) error {
 // @Success 200 {object} UpdateUserLocationResponse "User location updated successfully"
 // @Security BearerAuth
 // @Router /users/location [patch]
-func (h *Handler) UpdateUserLocationHandler(ctx *fiber.Ctx) error {
+func (h *Handler) UpdateUserLocationHandler(ctx fiber.Ctx) error {
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	var req UpdateUserLocationRequest
 
@@ -260,7 +250,7 @@ type ToggleUserLocationResponse struct {
 // @Success 200 {object} ToggleUserLocationResponse "Location sharing toggled successfully"
 // @Security BearerAuth
 // @Router /users/location/toggle [patch]
-func (h *Handler) ToggleUserLocationSharingHandler(ctx *fiber.Ctx) error {
+func (h *Handler) ToggleUserLocationSharingHandler(ctx fiber.Ctx) error {
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validator"
@@ -23,7 +23,7 @@ import (
 // @Success 204 "Post deleted successfully"
 // @Security BearerAuth
 // @Router /posts/{postID} [delete]
-func (h *PostHandler) DeletePostHandler(ctx *fiber.Ctx) error {
+func (h *PostHandler) DeletePostHandler(ctx fiber.Ctx) error {
 
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	loggedInUserID := accessTokenPayload.Sub

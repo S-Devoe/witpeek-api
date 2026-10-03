@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -28,12 +28,12 @@ import (
 // @Param page query int false "Page number for pagination (default: 1)"
 // @Security BearerAuth
 // @Router /users/search [get]
-func (h *Handler) SearchUsersHandler(c *fiber.Ctx) error {
+func (h *Handler) SearchUsersHandler(c fiber.Ctx) error {
 	accessTokenPayload := c.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	currentUserID := accessTokenPayload.Sub
 
 	var query SearchUsersQuery
-	if err := c.QueryParser(&query); err != nil {
+	if err := c.Bind().Query(&query); err != nil {
 		return responses.BadRequest(c, fmt.Errorf("invalid query parameters: %w", err))
 	}
 

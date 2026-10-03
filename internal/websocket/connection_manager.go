@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oklog/ulid"
+	"github.com/oklog/ulid/v2"
 )
 
 // ConnectionLimits defines connection and memory limits for scalability
@@ -121,18 +121,11 @@ func (cm *ConnectionManager) monitorMemoryUsage() {
 			return
 		case <-ticker.C:
 			var m runtime.MemStats
-			runtime.GC() // Force garbage collection
 			runtime.ReadMemStats(&m)
 
-			currentMemory := int64(m.Alloc)
-			if currentMemory > cm.limits.MaxMemoryUsage {
+			if currentMemory := int64(m.Alloc); currentMemory > cm.limits.MaxMemoryUsage {
 				log.Printf("WARNING: Memory usage (%d MB) exceeds limit (%d MB)",
 					currentMemory/(1024*1024), cm.limits.MaxMemoryUsage/(1024*1024))
-
-				// Force garbage collection
-				runtime.GC()
-				runtime.ReadMemStats(&m)
-				log.Printf("After GC: Memory usage: %d MB", m.Alloc/(1024*1024))
 			}
 		}
 	}

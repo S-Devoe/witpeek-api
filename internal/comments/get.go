@@ -3,7 +3,7 @@ package comments
 import (
 	"context"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -29,7 +29,7 @@ type GetPostCommentsResponse struct {
 // @Success 200 {object} GetPostCommentsResponse "Comments retrieved successfully"
 // @Security BearerAuth
 // @Router /comments/{postId} [get]
-func (h *CommentHandler) GetCommentsHandler(ctx *fiber.Ctx) error {
+func (h *CommentHandler) GetCommentsHandler(ctx fiber.Ctx) error {
 	accessTokenPayload := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
 	userID := accessTokenPayload.Sub
 

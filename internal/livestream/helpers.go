@@ -1,8 +1,6 @@
 package livestream
 
 import (
-	"time"
-
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/witpeek/helpers"
 	tokenizer "github.com/witpeek/internal/auth_token"
@@ -11,56 +9,11 @@ import (
 
 // Helper functions for converting between Go types and PostgreSQL types
 
-func stringToText(s string) pgtype.Text {
-	if s == "" {
-		return pgtype.Text{Valid: false}
-	}
-	return pgtype.Text{String: s, Valid: true}
-}
-
 func textToStringPtr(t pgtype.Text) *string {
 	if !t.Valid {
 		return nil
 	}
 	return &t.String
-}
-
-func timestampToTimePtr(t pgtype.Timestamp) *time.Time {
-	if !t.Valid {
-		return nil
-	}
-	return &t.Time
-}
-
-func int32ToInt4(i *int32) pgtype.Int4 {
-	if i == nil {
-		return pgtype.Int4{Valid: false}
-	}
-	return pgtype.Int4{Int32: *i, Valid: true}
-}
-
-func int4ToInt32Ptr(i pgtype.Int4) *int32 {
-	if !i.Valid {
-		return nil
-	}
-	return &i.Int32
-}
-
-func stringToNumeric(s *string) pgtype.Numeric {
-	if s == nil {
-		return pgtype.Numeric{Valid: false}
-	}
-	// For now, just store as string - you may want to parse this properly
-	return pgtype.Numeric{Valid: true}
-}
-
-func numericToStringPtr(n pgtype.Numeric) *string {
-	if !n.Valid {
-		return nil
-	}
-	// Convert numeric to string representation
-	str := n.Int.String()
-	return &str
 }
 
 // getUserIDFromContext extracts the user ID from the authentication payload

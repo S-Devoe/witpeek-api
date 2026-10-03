@@ -321,22 +321,20 @@ func (p *NotificationProcessor) sendNotificationBatches(ctx context.Context, str
 		end := min(start+fcmBatchSize, len(userIDs))
 		batchUserIDs := userIDs[start:end]
 
-		allTokens := make([]string, 0)
-		for _, userID := range batchUserIDs {
-			devices, err := p.deps.Store.GetActiveDevicesByUserID(ctx, userID)
-			if err != nil {
-				p.deps.Logger.PrintError(err, map[string]string{
-					"error":   err.Error(),
-					"user_id": userID,
-					"action":  "get_active_devices",
-				})
-				continue
-			}
+		devices, err := p.deps.Store.GetActiveDevicesByUserIDs(ctx, batchUserIDs)
+		if err != nil {
+			p.deps.Logger.PrintError(err, map[string]string{
+				"error":     err.Error(),
+				"stream_id": streamID,
+				"action":    "get_active_devices",
+			})
+			continue
+		}
 
-			for _, device := range devices {
-				if device.DeviceToken != "" {
-					allTokens = append(allTokens, device.DeviceToken)
-				}
+		allTokens := make([]string, 0, len(devices))
+		for _, device := range devices {
+			if device.DeviceToken != "" {
+				allTokens = append(allTokens, device.DeviceToken)
 			}
 		}
 

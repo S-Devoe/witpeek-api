@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func GetUserRealIP(c *fiber.Ctx) string {
+func GetUserRealIP(c fiber.Ctx) string {
 	// Check X-Forwarded-For header (could be comma separated)
 	xff := c.Get("X-Forwarded-For")
 	if xff != "" {

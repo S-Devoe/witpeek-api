@@ -20,6 +20,10 @@ const (
 	// on this.
 	defaultSenderID = "Witpeek"
 
+	// defaultBaseURL is used when TERMII_BASE_URL is not set. Termii accounts
+	// are served from a versioned host; v4 is current.
+	defaultBaseURL = "https://v4.api.termii.com"
+
 	// channelDND routes through Termii's DND channel so the OTP still lands on
 	// numbers registered on the do-not-disturb list.
 	channelDND = "dnd"
@@ -45,7 +49,11 @@ func (c *Client) SendSmsOTP(toPhone string, otp string, ttl time.Duration) error
 		senderID = defaultSenderID
 	}
 
-	url := fmt.Sprintf("%s/api/sms/send", strings.TrimSuffix(c.termiiBaseUrl, "/"))
+	baseURL := c.termiiBaseUrl
+	if baseURL == "" {
+		baseURL = defaultBaseURL
+	}
+	url := fmt.Sprintf("%s/api/sms/send", strings.TrimSuffix(baseURL, "/"))
 
 	requestData := TermiiRequest{
 		To:       to,

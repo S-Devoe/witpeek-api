@@ -1,7 +1,7 @@
 package chats
 
 import (
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 )
 
 func (h *Handler) RegisterRoutes(router fiber.Router) {

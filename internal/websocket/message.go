@@ -3,7 +3,7 @@ package ws
 import (
 	"time"
 
-	"github.com/oklog/ulid"
+	"github.com/oklog/ulid/v2"
 )
 
 type MessageType string

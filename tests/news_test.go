@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,7 +16,7 @@ import (
 func TestNewsValidation(t *testing.T) {
 	t.Run("fail - missing country query parameter", func(t *testing.T) {
 		app := fiber.New()
-		app.Get("/news", func(c *fiber.Ctx) error {
+		app.Get("/news", func(c fiber.Ctx) error {
 			country := c.Query("country")
 			if country == "" {
 				return c.Status(http.StatusUnprocessableEntity).JSON(fiber.Map{
@@ -40,7 +40,7 @@ func TestNewsValidation(t *testing.T) {
 
 	t.Run("success - valid country code provided", func(t *testing.T) {
 		app := fiber.New()
-		app.Get("/news", func(c *fiber.Ctx) error {
+		app.Get("/news", func(c fiber.Ctx) error {
 			country := c.Query("country")
 			if country == "" {
 				return c.Status(http.StatusUnprocessableEntity).JSON(fiber.Map{
@@ -66,7 +66,7 @@ func TestNewsValidation(t *testing.T) {
 		for _, countryCode := range countryCodes {
 			t.Run("country_"+countryCode, func(t *testing.T) {
 				app := fiber.New()
-				app.Get("/news", func(c *fiber.Ctx) error {
+				app.Get("/news", func(c fiber.Ctx) error {
 					country := c.Query("country")
 					if country == "" {
 						return c.Status(http.StatusUnprocessableEntity).JSON(fiber.Map{

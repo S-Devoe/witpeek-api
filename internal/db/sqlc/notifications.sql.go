@@ -154,6 +154,41 @@ func (q *Queries) CreateDeliveryLog(ctx context.Context, arg CreateDeliveryLogPa
 	return i, err
 }
 
+const createDeliveryLogsBulk = `-- name: CreateDeliveryLogsBulk :exec
+INSERT INTO notification_delivery_log (id, notification_id, device_token, fcm_message_id, status, error_message)
+SELECT id, notification_id, device_token, NULLIF(fcm_message_id, ''), status, NULLIF(error_message, '')
+FROM (
+  SELECT
+    unnest($1::text[]) AS id,
+    unnest($2::text[]) AS notification_id,
+    unnest($3::text[]) AS device_token,
+    unnest($4::text[]) AS fcm_message_id,
+    unnest($5::text[])::notification_delivery_status AS status,
+    unnest($6::text[]) AS error_message
+) AS t
+`
+
+type CreateDeliveryLogsBulkParams struct {
+	Ids             []string `json:"ids"`
+	NotificationIds []string `json:"notificationIds"`
+	DeviceTokens    []string `json:"deviceTokens"`
+	FcmMessageIds   []string `json:"fcmMessageIds"`
+	Statuses        []string `json:"statuses"`
+	ErrorMessages   []string `json:"errorMessages"`
+}
+
+func (q *Queries) CreateDeliveryLogsBulk(ctx context.Context, arg CreateDeliveryLogsBulkParams) error {
+	_, err := q.db.Exec(ctx, createDeliveryLogsBulk,
+		arg.Ids,
+		arg.NotificationIds,
+		arg.DeviceTokens,
+		arg.FcmMessageIds,
+		arg.Statuses,
+		arg.ErrorMessages,
+	)
+	return err
+}
+
 const createNotification = `-- name: CreateNotification :one
 INSERT INTO notifications (id, user_id, title, body, data, notification_type, reference_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -196,6 +231,44 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const createNotificationsBulk = `-- name: CreateNotificationsBulk :exec
+
+INSERT INTO notifications (id, user_id, title, body, data, notification_type, reference_id)
+SELECT
+  unnest($1::text[]),
+  unnest($2::text[]),
+  $3::text,
+  $4::text,
+  $5::jsonb,
+  $6::notification_type,
+  $7::text
+`
+
+type CreateNotificationsBulkParams struct {
+	Ids              []string         `json:"ids"`
+	UserIds          []string         `json:"userIds"`
+	Title            string           `json:"title"`
+	Body             string           `json:"body"`
+	Data             []byte           `json:"data"`
+	NotificationType NotificationType `json:"notificationType"`
+	ReferenceID      pgtype.Text      `json:"referenceId"`
+}
+
+// Bulk variants used by SendNotification so a batch of N users costs a
+// constant number of round trips instead of several per user/token.
+func (q *Queries) CreateNotificationsBulk(ctx context.Context, arg CreateNotificationsBulkParams) error {
+	_, err := q.db.Exec(ctx, createNotificationsBulk,
+		arg.Ids,
+		arg.UserIds,
+		arg.Title,
+		arg.Body,
+		arg.Data,
+		arg.NotificationType,
+		arg.ReferenceID,
+	)
+	return err
 }
 
 const deactivateDevice = `-- name: DeactivateDevice :exec
@@ -484,6 +557,17 @@ func (q *Queries) MarkNotificationSent(ctx context.Context, id string) error {
 	return err
 }
 
+const markNotificationsSent = `-- name: MarkNotificationsSent :exec
+UPDATE notifications
+SET sent_at = now()
+WHERE id = ANY($1::text[])
+`
+
+func (q *Queries) MarkNotificationsSent(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, markNotificationsSent, ids)
+	return err
+}
+
 const registerDeviceToken = `-- name: RegisterDeviceToken :one
 INSERT INTO user_devices (
     id,
@@ -575,5 +659,16 @@ WHERE device_token = $1
 
 func (q *Queries) UpdateDeviceLastUsed(ctx context.Context, deviceToken string) error {
 	_, err := q.db.Exec(ctx, updateDeviceLastUsed, deviceToken)
+	return err
+}
+
+const updateDevicesLastUsed = `-- name: UpdateDevicesLastUsed :exec
+UPDATE user_devices
+SET last_used_at = now(), updated_at = now()
+WHERE device_token = ANY($1::text[])
+`
+
+func (q *Queries) UpdateDevicesLastUsed(ctx context.Context, deviceTokens []string) error {
+	_, err := q.db.Exec(ctx, updateDevicesLastUsed, deviceTokens)
 	return err
 }

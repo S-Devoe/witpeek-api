@@ -3,10 +3,11 @@ package ws
 import (
 	"encoding/json"
 	"log"
+	"sync/atomic"
 	"time"
 
-	"github.com/gofiber/contrib/websocket"
-	"github.com/oklog/ulid"
+	"github.com/gofiber/contrib/v3/websocket"
+	"github.com/oklog/ulid/v2"
 	"github.com/witpeek/helpers"
 )
 
@@ -39,7 +40,15 @@ type Client struct {
 	done       chan struct{}
 	UserID     ulid.ULID
 	rooms      map[string]struct{} // Track which rooms client is in
-	activeChat string              // Track which chat user is currently viewing
+	activeChat atomic.Value        // string: chat the user is currently viewing
+}
+
+func (c *Client) setActiveChat(chatID string) { c.activeChat.Store(chatID) }
+
+// ActiveChat returns the chat the user is currently viewing, or "".
+func (c *Client) ActiveChat() string {
+	chatID, _ := c.activeChat.Load().(string)
+	return chatID
 }
 
 // NewClient creates a new client
@@ -257,58 +266,3 @@ func (c *Client) writePump() {
 		}
 	}
 }
-
-// func (c *Client) writePump() {
-// 	ticker := time.NewTicker(pingPeriod)
-// 	defer func() {
-// 		ticker.Stop()
-// 		c.conn.Close()
-// 	}()
-
-// 	for {
-// 		select {
-// 		case message, ok := <-c.send:
-// 			if !ok {
-// 				// The hub closed the channel, so we close the connection
-// 				if c.conn != nil {
-// 					c.conn.WriteMessage(websocket.CloseMessage, []byte{})
-// 				}
-// 				return
-// 			}
-
-// 			// Check if connection is still valid before sending message
-// 			if c.conn == nil {
-// 				log.Printf("writePump: connection is nil, cannot send message")
-// 				return
-// 			}
-
-// 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
-
-// 			// Wrap message in event format for frontend compatibility
-// 			eventMessage := map[string]interface{}{
-// 				"event": string(message.Type),
-// 				"data":  message,
-// 			}
-
-// 			// Send JSON message in event format
-// 			if err := c.conn.WriteJSON(eventMessage); err != nil {
-// 				log.Printf("writePump error: %v", err)
-// 				return
-// 			}
-
-// 		case <-ticker.C:
-// 			// Check if connection is still valid before sending ping
-// 			if c.conn == nil {
-// 				log.Printf("writePump: connection is nil, stopping")
-// 				return
-// 			}
-
-// 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
-// 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-// 				log.Printf("writePump ping error: %v", err)
-// 				return
-// 			}
-
-// 		}
-// 	}
-// }

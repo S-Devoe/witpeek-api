@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"html/template"
 
-	"github.com/mailgun/mailgun-go/v4"
+	"github.com/mailgun/mailgun-go/v5"
 	"github.com/witpeek/helpers/constants"
 )
 
@@ -15,14 +15,15 @@ import (
 var emailTemplates embed.FS
 
 type Mailer struct {
-	mg     *mailgun.MailgunImpl
+	mg     *mailgun.Client
+	domain string
 	sender string
 }
 
 func NewMailer(apiKey, domain, sender string) *Mailer {
-	mg := mailgun.NewMailgun(domain, apiKey)
 	return &Mailer{
-		mg:     mg,
+		mg:     mailgun.NewMailgun(apiKey),
+		domain: domain,
 		sender: sender,
 	}
 }
@@ -45,6 +46,7 @@ func (m *Mailer) SendEmail(recipient, subject, templateName string, data any, pl
 	}
 
 	msg := mailgun.NewMessage(
+		m.domain,
 		fmt.Sprintf("NexPeek <%s>", from),
 		subject,
 		plainText,
@@ -56,6 +58,6 @@ func (m *Mailer) SendEmail(recipient, subject, templateName string, data any, pl
 	ctx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	_, _, err = m.mg.Send(ctx, msg)
+	_, err = m.mg.Send(ctx, msg)
 	return err
 }

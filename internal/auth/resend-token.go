@@ -3,7 +3,7 @@ package auth
 import (
 	"fmt"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
@@ -23,7 +23,7 @@ type ResendActivationResponse struct {
 // @Produce json
 // @Param body body ResendActivationTokenRequest true "Phone number and country dial code for token resend"
 // @Router /auth/resend-activation-token [post]
-func (h *Handler) ResendActivationTokenHandler(ctx *fiber.Ctx) error {
+func (h *Handler) ResendActivationTokenHandler(ctx fiber.Ctx) error {
 	var req ResendActivationTokenRequest
 	if err := validations.ReadJSON(ctx, &req); err != nil {
 		return responses.BadRequest(ctx, err)

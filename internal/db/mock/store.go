@@ -410,6 +410,20 @@ func (mr *MockStoreMockRecorder) CreateDeliveryLog(ctx, arg any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateDeliveryLog", reflect.TypeOf((*MockStore)(nil).CreateDeliveryLog), ctx, arg)
 }
 
+// CreateDeliveryLogsBulk mocks base method.
+func (m *MockStore) CreateDeliveryLogsBulk(ctx context.Context, arg db.CreateDeliveryLogsBulkParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateDeliveryLogsBulk", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreateDeliveryLogsBulk indicates an expected call of CreateDeliveryLogsBulk.
+func (mr *MockStoreMockRecorder) CreateDeliveryLogsBulk(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateDeliveryLogsBulk", reflect.TypeOf((*MockStore)(nil).CreateDeliveryLogsBulk), ctx, arg)
+}
+
 // CreateIncidentResponder mocks base method.
 func (m *MockStore) CreateIncidentResponder(ctx context.Context, arg db.CreateIncidentResponderParams) (db.IncidentResponder, error) {
 	m.ctrl.T.Helper()
@@ -485,6 +499,20 @@ func (mr *MockStoreMockRecorder) CreateMessageStatus(ctx, arg any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateMessageStatus", reflect.TypeOf((*MockStore)(nil).CreateMessageStatus), ctx, arg)
 }
 
+// CreateMessageStatuses mocks base method.
+func (m *MockStore) CreateMessageStatuses(ctx context.Context, arg db.CreateMessageStatusesParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateMessageStatuses", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreateMessageStatuses indicates an expected call of CreateMessageStatuses.
+func (mr *MockStoreMockRecorder) CreateMessageStatuses(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateMessageStatuses", reflect.TypeOf((*MockStore)(nil).CreateMessageStatuses), ctx, arg)
+}
+
 // CreateNotification mocks base method.
 func (m *MockStore) CreateNotification(ctx context.Context, arg db.CreateNotificationParams) (db.Notification, error) {
 	m.ctrl.T.Helper()
@@ -498,6 +526,20 @@ func (m *MockStore) CreateNotification(ctx context.Context, arg db.CreateNotific
 func (mr *MockStoreMockRecorder) CreateNotification(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateNotification", reflect.TypeOf((*MockStore)(nil).CreateNotification), ctx, arg)
+}
+
+// CreateNotificationsBulk mocks base method.
+func (m *MockStore) CreateNotificationsBulk(ctx context.Context, arg db.CreateNotificationsBulkParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateNotificationsBulk", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreateNotificationsBulk indicates an expected call of CreateNotificationsBulk.
+func (mr *MockStoreMockRecorder) CreateNotificationsBulk(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateNotificationsBulk", reflect.TypeOf((*MockStore)(nil).CreateNotificationsBulk), ctx, arg)
 }
 
 // CreatePersonalChat mocks base method.
@@ -1020,6 +1062,21 @@ func (m *MockStore) GetChatParticipantsByRole(ctx context.Context, arg db.GetCha
 func (mr *MockStoreMockRecorder) GetChatParticipantsByRole(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatParticipantsByRole", reflect.TypeOf((*MockStore)(nil).GetChatParticipantsByRole), ctx, arg)
+}
+
+// GetChatPartnerIDs mocks base method.
+func (m *MockStore) GetChatPartnerIDs(ctx context.Context, userID string) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatPartnerIDs", ctx, userID)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatPartnerIDs indicates an expected call of GetChatPartnerIDs.
+func (mr *MockStoreMockRecorder) GetChatPartnerIDs(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatPartnerIDs", reflect.TypeOf((*MockStore)(nil).GetChatPartnerIDs), ctx, userID)
 }
 
 // GetChatWithParticipants mocks base method.
@@ -2260,11 +2317,12 @@ func (mr *MockStoreMockRecorder) IsUserInChat(ctx, arg any) *gomock.Call {
 }
 
 // LikeComment mocks base method.
-func (m *MockStore) LikeComment(ctx context.Context, arg db.LikeCommentParams) error {
+func (m *MockStore) LikeComment(ctx context.Context, arg db.LikeCommentParams) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "LikeComment", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // LikeComment indicates an expected call of LikeComment.
@@ -2274,11 +2332,12 @@ func (mr *MockStoreMockRecorder) LikeComment(ctx, arg any) *gomock.Call {
 }
 
 // LikePost mocks base method.
-func (m *MockStore) LikePost(ctx context.Context, arg db.LikePostParams) error {
+func (m *MockStore) LikePost(ctx context.Context, arg db.LikePostParams) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "LikePost", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // LikePost indicates an expected call of LikePost.
@@ -2369,6 +2428,20 @@ func (m *MockStore) MarkNotificationSent(ctx context.Context, id string) error {
 func (mr *MockStoreMockRecorder) MarkNotificationSent(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkNotificationSent", reflect.TypeOf((*MockStore)(nil).MarkNotificationSent), ctx, id)
+}
+
+// MarkNotificationsSent mocks base method.
+func (m *MockStore) MarkNotificationsSent(ctx context.Context, ids []string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MarkNotificationsSent", ctx, ids)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// MarkNotificationsSent indicates an expected call of MarkNotificationsSent.
+func (mr *MockStoreMockRecorder) MarkNotificationsSent(ctx, ids any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkNotificationsSent", reflect.TypeOf((*MockStore)(nil).MarkNotificationsSent), ctx, ids)
 }
 
 // MarkSpecificMessageAsRead mocks base method.
@@ -2592,11 +2665,12 @@ func (mr *MockStoreMockRecorder) UnfollowUser(ctx, arg any) *gomock.Call {
 }
 
 // UnlikeComment mocks base method.
-func (m *MockStore) UnlikeComment(ctx context.Context, arg db.UnlikeCommentParams) error {
+func (m *MockStore) UnlikeComment(ctx context.Context, arg db.UnlikeCommentParams) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "UnlikeComment", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // UnlikeComment indicates an expected call of UnlikeComment.
@@ -2606,11 +2680,12 @@ func (mr *MockStoreMockRecorder) UnlikeComment(ctx, arg any) *gomock.Call {
 }
 
 // UnlikePost mocks base method.
-func (m *MockStore) UnlikePost(ctx context.Context, arg db.UnlikePostParams) error {
+func (m *MockStore) UnlikePost(ctx context.Context, arg db.UnlikePostParams) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "UnlikePost", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // UnlikePost indicates an expected call of UnlikePost.
@@ -2675,6 +2750,20 @@ func (m *MockStore) UpdateDeviceLastUsed(ctx context.Context, deviceToken string
 func (mr *MockStoreMockRecorder) UpdateDeviceLastUsed(ctx, deviceToken any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateDeviceLastUsed", reflect.TypeOf((*MockStore)(nil).UpdateDeviceLastUsed), ctx, deviceToken)
+}
+
+// UpdateDevicesLastUsed mocks base method.
+func (m *MockStore) UpdateDevicesLastUsed(ctx context.Context, deviceTokens []string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateDevicesLastUsed", ctx, deviceTokens)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateDevicesLastUsed indicates an expected call of UpdateDevicesLastUsed.
+func (mr *MockStoreMockRecorder) UpdateDevicesLastUsed(ctx, deviceTokens any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateDevicesLastUsed", reflect.TypeOf((*MockStore)(nil).UpdateDevicesLastUsed), ctx, deviceTokens)
 }
 
 // UpdateIncidentResponseActive mocks base method.

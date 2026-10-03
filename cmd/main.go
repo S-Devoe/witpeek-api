@@ -8,7 +8,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/witpeek/config"
 	_ "github.com/witpeek/docs"
@@ -33,27 +32,11 @@ func main() {
 	if err != nil {
 		log.Fatal("error while connecting to the database ", err)
 	}
+	defer connPool.Close()
 
-	// Test database connectivity is successful
-	connection, err := connPool.Acquire(context.Background())
-	if err != nil {
-		log.Fatal("error while acquiring connection to the database ", err)
+	if err := connPool.Ping(context.Background()); err != nil {
+		log.Fatal("could not ping database: ", err)
 	}
-
-	err = connection.Ping(context.Background())
-	if err != nil {
-		log.Fatal("Could not ping database")
-	}
-	connection.Release() // Release the test connection back to the pool
-
-	defer func() {
-		go func() {
-			connPool.Close()
-		}()
-		// Give database cleanup a reasonable timeout
-		time.Sleep(100 * time.Millisecond)
-	}()
-
 	log.Println("Connected to the database successfully")
 
 	store := db.NewStore(connPool)
@@ -62,41 +45,25 @@ func main() {
 		logger.PrintFatal(err, nil)
 	}
 
-	// Start server in a goroutine
-	serverDone := make(chan error, 1)
+	serverErr := make(chan error, 1)
 	go func() {
-		if err := server.Start(cfg.AppPort, srv); err != nil {
-			logger.PrintError(err, nil)
-			serverDone <- err
-		} else {
-			serverDone <- nil
-		}
+		serverErr <- server.Start(cfg.AppPort, srv)
 	}()
 
-	// Wait for interrupt signal (Ctrl+C / SIGTERM)
+	// Wait for Ctrl+C / SIGTERM, or for the listener to fail.
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
-	<-quit
-
-	signal.Stop(quit)
-	signal.Reset(os.Interrupt, syscall.SIGTERM)
-	close(quit)
-
-	// Graceful shutdown context
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	// Shutdown server and connections
-	if err := srv.Shutdown(ctx); err != nil {
+	select {
+	case <-quit:
+	case err := <-serverErr:
 		logger.PrintError(err, nil)
 	}
+	signal.Stop(quit)
 
-	// Wait for the server goroutine to complete
-	select {
-	case <-serverDone:
-		log.Println("✅ Server goroutine completed")
-	case <-time.After(2 * time.Second):
-		log.Println("⚠️ Timeout waiting for server goroutine to complete")
+	ctx, cancel := context.WithTimeout(context.Background(), server.ShutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		logger.PrintError(err, nil)
 	}
 
 	log.Println("✅ Server stopped cleanly")
@@ -121,14 +88,6 @@ func PgxConfig(cfg *config.Config) *pgxpool.Config {
 	dbConfig.MaxConnIdleTime = defaultMaxConnIdletime
 	dbConfig.HealthCheckPeriod = defaultHealthCheckPeriod
 	dbConfig.ConnConfig.ConnectTimeout = defaultConnecTimeout
-
-	dbConfig.BeforeAcquire = func(ctx context.Context, c *pgx.Conn) bool {
-		return true
-	}
-
-	dbConfig.AfterRelease = func(c *pgx.Conn) bool {
-		return true
-	}
 
 	return dbConfig
 }

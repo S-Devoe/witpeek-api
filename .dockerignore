@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.git
+.github
+.claude
+.DS_Store
+bin/
+tests/
+websocket-test.html
+readme/

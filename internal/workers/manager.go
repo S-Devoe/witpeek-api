@@ -165,27 +165,63 @@ func (w *DirectRabbitMQWorker) ID() string {
 	return w.id
 }
 
+// Start consumes from RabbitMQ until ctx is cancelled or Stop is called. If the
+// channel or connection drops, it keeps retrying so the worker survives broker
+// restarts.
 func (w *DirectRabbitMQWorker) Start(ctx context.Context) error {
-	// Create a dedicated channel for this worker
+	for {
+		err := w.consume(ctx)
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-w.quit:
+			return nil
+		default:
+		}
+
+		fields := map[string]string{"worker_id": w.id}
+		if err != nil {
+			w.deps.Logger.PrintError(err, fields)
+		} else {
+			w.deps.Logger.PrintInfo("Channel closed, attempting to reconnect", fields)
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-w.quit:
+			return nil
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// consume runs a single consume session. It returns nil when the delivery
+// channel closes and an error if the session could not be set up.
+func (w *DirectRabbitMQWorker) consume(ctx context.Context) error {
 	conn := w.deps.RabbitMQClient.GetConnection()
-	if conn == nil {
+	if conn == nil || conn.IsClosed() {
 		return fmt.Errorf("RabbitMQ connection not available")
 	}
 
-	var err error
-	w.channel, err = conn.Channel()
+	channel, err := conn.Channel()
 	if err != nil {
 		return fmt.Errorf("failed to create channel: %w", err)
 	}
+	w.mu.Lock()
+	w.channel = channel
+	w.mu.Unlock()
 
-	// Set QoS - prefetch 1 message at a time per worker
-	if err := w.channel.Qos(1, 0, false); err != nil {
+	// Prefetch 1 message at a time per worker
+	if err := channel.Qos(1, 0, false); err != nil {
+		channel.Close()
 		return fmt.Errorf("failed to set QoS: %w", err)
 	}
 
 	consumerTag := fmt.Sprintf("%s-%s-%d", w.config.RabbitMQQueueName, w.id, time.Now().UnixNano())
 
-	msgs, err := w.channel.Consume(
+	msgs, err := channel.Consume(
 		w.config.RabbitMQQueueName,
 		consumerTag,
 		false, // auto-ack = false (manual ack)
@@ -195,6 +231,7 @@ func (w *DirectRabbitMQWorker) Start(ctx context.Context) error {
 		nil,
 	)
 	if err != nil {
+		channel.Close()
 		return fmt.Errorf("failed to start consuming: %w", err)
 	}
 
@@ -207,21 +244,16 @@ func (w *DirectRabbitMQWorker) Start(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil
 		case <-w.quit:
 			return nil
 		case msg, ok := <-msgs:
 			if !ok {
-				// Channel closed, try to reconnect
-				w.deps.Logger.PrintInfo("Channel closed, attempting to reconnect", map[string]string{
-					"worker_id": w.id,
-				})
-				time.Sleep(time.Second * 2)
-				return w.Start(ctx) // Recursive restart
+				return nil
 			}
 
 			if err := w.processMessage(ctx, msg); err != nil {
-				w.handleFailure(ctx, msg, err)
+				w.handleFailure(ctx, channel, msg, err)
 			} else {
 				msg.Ack(false)
 			}
@@ -260,7 +292,7 @@ func (w *DirectRabbitMQWorker) processMessage(ctx context.Context, msg amqp.Deli
 	return processor.Process(ctx, job)
 }
 
-func (w *DirectRabbitMQWorker) handleFailure(ctx context.Context, msg amqp.Delivery, err error) {
+func (w *DirectRabbitMQWorker) handleFailure(ctx context.Context, channel *amqp.Channel, msg amqp.Delivery, err error) {
 	retryCount := getRetryCount(msg)
 
 	w.deps.Logger.PrintError(err, map[string]string{
@@ -271,7 +303,7 @@ func (w *DirectRabbitMQWorker) handleFailure(ctx context.Context, msg amqp.Deliv
 
 	if retryCount < w.config.MaxRetries {
 		// Send to retry queue (has TTL, will return to main queue)
-		if err := w.sendToRetry(ctx, msg, retryCount+1); err != nil {
+		if err := w.sendToRetry(ctx, channel, msg, retryCount+1); err != nil {
 			w.deps.Logger.PrintError(err, map[string]string{
 				"action":    "send_to_retry",
 				"worker_id": w.id,
@@ -279,7 +311,7 @@ func (w *DirectRabbitMQWorker) handleFailure(ctx context.Context, msg amqp.Deliv
 		}
 	} else {
 		// Send to DLQ after max retries
-		if err := w.sendToDLQ(ctx, msg, err.Error()); err != nil {
+		if err := w.sendToDLQ(ctx, channel, msg, err.Error()); err != nil {
 			w.deps.Logger.PrintError(err, map[string]string{
 				"action":    "send_to_dlq",
 				"worker_id": w.id,
@@ -292,14 +324,14 @@ func (w *DirectRabbitMQWorker) handleFailure(ctx context.Context, msg amqp.Deliv
 	msg.Ack(false)
 }
 
-func (w *DirectRabbitMQWorker) sendToRetry(ctx context.Context, msg amqp.Delivery, retryCount int) error {
+func (w *DirectRabbitMQWorker) sendToRetry(ctx context.Context, channel *amqp.Channel, msg amqp.Delivery, retryCount int) error {
 	headers := msg.Headers
 	if headers == nil {
 		headers = amqp.Table{}
 	}
 	headers["x-retry-count"] = int32(retryCount)
 
-	return w.channel.PublishWithContext(
+	return channel.PublishWithContext(
 		ctx,
 		rabbitmq.ExchangeRetry,
 		w.config.RabbitMQQueueName,
@@ -315,7 +347,7 @@ func (w *DirectRabbitMQWorker) sendToRetry(ctx context.Context, msg amqp.Deliver
 	)
 }
 
-func (w *DirectRabbitMQWorker) sendToDLQ(ctx context.Context, msg amqp.Delivery, errorMsg string) error {
+func (w *DirectRabbitMQWorker) sendToDLQ(ctx context.Context, channel *amqp.Channel, msg amqp.Delivery, errorMsg string) error {
 	headers := msg.Headers
 	if headers == nil {
 		headers = amqp.Table{}
@@ -323,7 +355,7 @@ func (w *DirectRabbitMQWorker) sendToDLQ(ctx context.Context, msg amqp.Delivery,
 	headers["x-error"] = errorMsg
 	headers["x-original-queue"] = w.config.RabbitMQQueueName
 
-	return w.channel.PublishWithContext(
+	return channel.PublishWithContext(
 		ctx,
 		rabbitmq.ExchangeDLX,
 		w.config.RabbitMQQueueName,
@@ -341,7 +373,9 @@ func (w *DirectRabbitMQWorker) sendToDLQ(ctx context.Context, msg amqp.Delivery,
 
 func (w *DirectRabbitMQWorker) Stop() error {
 	close(w.quit)
-	if w.channel != nil {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.channel != nil && !w.channel.IsClosed() {
 		return w.channel.Close()
 	}
 	return nil

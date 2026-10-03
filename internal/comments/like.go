@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/infra/rabbitmq"
 	redisx "github.com/witpeek/infra/redis"
@@ -28,7 +28,7 @@ type LikedCommentResponse struct {
 // @Success 200 {object} LikedCommentResponse{} "Comment liked successfully"
 // @Security BearerAuth
 // @Router /comments/{commentId}/like [post]
-func (h *CommentHandler) LikeCommentHandler(c *fiber.Ctx) error {
+func (h *CommentHandler) LikeCommentHandler(c fiber.Ctx) error {
 	commentID := c.Params("commentId")
 	if commentID == "" {
 		return responses.BadRequest(c, fmt.Errorf("comment ID is required"))
@@ -102,7 +102,7 @@ func (h *CommentHandler) LikeCommentHandler(c *fiber.Ctx) error {
 // @Success 200 {object} LikedCommentResponse{} "Comment unliked successfully"
 // @Security BearerAuth
 // @Router /comments/{commentId}/unlike [delete]
-func (h *CommentHandler) UnlikeCommentHandler(c *fiber.Ctx) error {
+func (h *CommentHandler) UnlikeCommentHandler(c fiber.Ctx) error {
 	commentID := c.Params("commentId")
 	if commentID == "" {
 		return responses.BadRequest(c, fmt.Errorf("comment ID is required"))

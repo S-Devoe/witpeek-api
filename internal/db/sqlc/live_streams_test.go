@@ -2,7 +2,7 @@ package db
 
 import (
 	"context"
-	"log"
+	"math/rand"
 	"testing"
 	"time"
 
@@ -237,64 +237,101 @@ func TestGetLiveStreamsByStatus(t *testing.T) {
 }
 
 func TestGetLiveStreamsByLocationCode(t *testing.T) {
-	stream := createRandomLiveStream(t)
+	// A per-run location code keeps streams left by earlier runs (ranked first
+	// by viewer count) from crowding this one out of the page.
+	code, err := helpers.GenerateULID()
+	require.NoError(t, err)
+	locationCode := "TEST-" + code.String()
 
-	// Get streams by location
+	user := CreateRandomUserWithName(t)
+	id, err := helpers.GenerateULID()
+	require.NoError(t, err)
+	streamID, err := helpers.GenerateULID()
+	require.NoError(t, err)
+	roomID, err := helpers.GenerateULID()
+	require.NoError(t, err)
+
+	stream, err := testStore.CreateLiveStream(context.Background(), CreateLiveStreamParams{
+		ID:           id.String(),
+		HostID:       user.ID,
+		StreamID:     streamID.String(),
+		RoomID:       roomID.String(),
+		Status:       LiveStreamStatusLive,
+		LocationCode: locationCode,
+		Longitude:    3.3792,
+		Latitude:     6.5244,
+	})
+	require.NoError(t, err)
+
 	streams, err := testStore.GetLiveStreamsByLocationCode(context.Background(), GetLiveStreamsByLocationCodeParams{
-		LocationCode: "NG-LA",
+		LocationCode: locationCode,
 		Limit:        10,
 		Offset:       0,
 	})
 	require.NoError(t, err)
-	require.NotEmpty(t, streams)
-
-	found := false
-	for _, s := range streams {
-		if s.ID == stream.ID {
-			found = true
-			require.Equal(t, "NG-LA", s.LocationCode)
-			require.Equal(t, LiveStreamStatusLive, s.Status)
-			break
-		}
-	}
-	require.True(t, found, "Stream should be in location results")
+	require.Len(t, streams, 1)
+	require.Equal(t, stream.ID, streams[0].ID)
+	require.Equal(t, locationCode, streams[0].LocationCode)
+	require.Equal(t, LiveStreamStatusLive, streams[0].Status)
 }
 
 func TestGetNearbyLiveStreams(t *testing.T) {
-	// NOTE: if there are more than 100 lives in the database, this will fail
-	stream := createRandomLiveStream(t)
+	// Use a random location so streams left behind by earlier runs (which all
+	// share createRandomLiveStream's fixed coordinates) can't push this one
+	// past the result limit.
+	lat := rand.Float64()*120 - 60
+	lng := rand.Float64()*340 - 170
 
-	// Update to live status
-	err := testStore.UpdateLiveStreamStatus(context.Background(), UpdateLiveStreamStatusParams{
-		ID:     stream.ID,
-		Status: LiveStreamStatusLive,
+	user := CreateRandomUserWithName(t)
+	id, err := helpers.GenerateULID()
+	require.NoError(t, err)
+	streamID, err := helpers.GenerateULID()
+	require.NoError(t, err)
+	roomID, err := helpers.GenerateULID()
+	require.NoError(t, err)
+
+	stream, err := testStore.CreateLiveStream(context.Background(), CreateLiveStreamParams{
+		ID:           id.String(),
+		HostID:       user.ID,
+		StreamID:     streamID.String(),
+		RoomID:       roomID.String(),
+		Status:       LiveStreamStatusLive,
+		LocationCode: "TEST-NEARBY",
+		Longitude:    lng,
+		Latitude:     lat,
 	})
 	require.NoError(t, err)
 
-	// Search for nearby streams (within 10km of the stream location)
 	nearbyStreams, err := testStore.GetNearbyLiveStreams(context.Background(), GetNearbyLiveStreamsParams{
-		Latitude:     6.5244, // Same location as stream
-		Longitude:    3.3792,
-		RadiusMeters: 10000, // 10km
+		Latitude:     lat,
+		Longitude:    lng,
+		RadiusMeters: 100,
 		LimitCount:   100,
 		OffsetCount:  0,
 	})
 	require.NoError(t, err)
-	require.NotEmpty(t, nearbyStreams)
 
-	// Verify stream is in nearby results
 	found := false
 	for _, s := range nearbyStreams {
-
 		if s.ID == stream.ID {
-
 			found = true
 			require.Equal(t, LiveStreamStatusLive, s.Status)
 			break
 		}
 	}
-	log.Printf("Stream found: %v", found)
 	require.True(t, found, "Stream should be in nearby results")
+
+	// And it must not be returned for a point far away.
+	farStreams, err := testStore.GetNearbyLiveStreams(context.Background(), GetNearbyLiveStreamsParams{
+		Latitude:     lat + 1,
+		Longitude:    lng,
+		RadiusMeters: 100,
+		LimitCount:   100,
+	})
+	require.NoError(t, err)
+	for _, s := range farStreams {
+		require.NotEqual(t, stream.ID, s.ID)
+	}
 }
 
 func TestGetUserLiveStreamHistory(t *testing.T) {
