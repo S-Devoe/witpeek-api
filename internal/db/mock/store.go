@@ -2984,3 +2984,18 @@ func (mr *MockStoreMockRecorder) VerifyUserByEmail(ctx, email any) *gomock.Call 
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyUserByEmail", reflect.TypeOf((*MockStore)(nil).VerifyUserByEmail), ctx, email)
 }
+
+// VerifyUserByID mocks base method.
+func (m *MockStore) VerifyUserByID(ctx context.Context, id string) (db.VerifyUserByIDRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyUserByID", ctx, id)
+	ret0, _ := ret[0].(db.VerifyUserByIDRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// VerifyUserByID indicates an expected call of VerifyUserByID.
+func (mr *MockStoreMockRecorder) VerifyUserByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyUserByID", reflect.TypeOf((*MockStore)(nil).VerifyUserByID), ctx, id)
+}

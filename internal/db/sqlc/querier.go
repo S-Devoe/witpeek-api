@@ -242,6 +242,7 @@ type Querier interface {
 	UpsertMedicalInfo(ctx context.Context, arg UpsertMedicalInfoParams) (MedicalInfo, error)
 	UserNameTaken(ctx context.Context, username pgtype.Text) (bool, error)
 	VerifyUserByEmail(ctx context.Context, email pgtype.Text) (VerifyUserByEmailRow, error)
+	VerifyUserByID(ctx context.Context, id string) (VerifyUserByIDRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

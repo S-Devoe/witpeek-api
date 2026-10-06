@@ -1160,3 +1160,69 @@ func (q *Queries) VerifyUserByEmail(ctx context.Context, email pgtype.Text) (Ver
 	)
 	return i, err
 }
+
+const verifyUserByID = `-- name: VerifyUserByID :one
+UPDATE users
+SET is_account_verified = true, updated_at = now()
+WHERE id = $1
+RETURNING 
+  id,
+  first_name,
+  last_name,
+  name,
+  username,
+  profile_type,
+  phone_number,
+  country_dial_code,
+  country,
+  full_phone_number,
+  image_url,
+  email,
+  is_account_verified,
+  is_suspended,
+  created_at,
+  updated_at
+`
+
+type VerifyUserByIDRow struct {
+	ID                string          `json:"id"`
+	FirstName         pgtype.Text     `json:"firstName"`
+	LastName          pgtype.Text     `json:"lastName"`
+	Name              pgtype.Text     `json:"name"`
+	Username          pgtype.Text     `json:"username"`
+	ProfileType       UserProfileType `json:"profileType"`
+	PhoneNumber       string          `json:"phoneNumber"`
+	CountryDialCode   string          `json:"countryDialCode"`
+	Country           string          `json:"country"`
+	FullPhoneNumber   string          `json:"fullPhoneNumber"`
+	ImageUrl          pgtype.Text     `json:"imageUrl"`
+	Email             pgtype.Text     `json:"email"`
+	IsAccountVerified bool            `json:"isAccountVerified"`
+	IsSuspended       bool            `json:"isSuspended"`
+	CreatedAt         time.Time       `json:"createdAt"`
+	UpdatedAt         time.Time       `json:"updatedAt"`
+}
+
+func (q *Queries) VerifyUserByID(ctx context.Context, id string) (VerifyUserByIDRow, error) {
+	row := q.db.QueryRow(ctx, verifyUserByID, id)
+	var i VerifyUserByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.FirstName,
+		&i.LastName,
+		&i.Name,
+		&i.Username,
+		&i.ProfileType,
+		&i.PhoneNumber,
+		&i.CountryDialCode,
+		&i.Country,
+		&i.FullPhoneNumber,
+		&i.ImageUrl,
+		&i.Email,
+		&i.IsAccountVerified,
+		&i.IsSuspended,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

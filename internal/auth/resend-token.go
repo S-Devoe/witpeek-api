@@ -35,10 +35,10 @@ func (h *Handler) ResendActivationTokenHandler(ctx fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	user, err := users.GetUserByEmailHelper(h.Deps.Store, req.Email)
+	user, identifier, err := findUser(h.Deps.Store, req.PhoneIdentity)
 	if err != nil {
 		if err.Error() == users.UserNotFoundConst {
-			return responses.NotFound(ctx, fmt.Sprintf("User with email %s not found", req.Email))
+			return responses.NotFound(ctx, fmt.Sprintf("User with %s not found", identifier))
 		}
 		return responses.ServerError(ctx, err)
 	}

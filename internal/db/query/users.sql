@@ -153,6 +153,29 @@ RETURNING
   updated_at
 ;
 
+-- name: VerifyUserByID :one
+UPDATE users
+SET is_account_verified = true, updated_at = now()
+WHERE id = $1
+RETURNING 
+  id,
+  first_name,
+  last_name,
+  name,
+  username,
+  profile_type,
+  phone_number,
+  country_dial_code,
+  country,
+  full_phone_number,
+  image_url,
+  email,
+  is_account_verified,
+  is_suspended,
+  created_at,
+  updated_at
+;
+
 -- name: GetUserByID :one
 SELECT * FROM users
 WHERE id = $1
