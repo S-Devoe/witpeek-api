@@ -45,10 +45,10 @@ func (h *Handler) ValidateLoginOtpHandler(ctx fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	user, err := users.GetUserByEmailHelper(h.Deps.Store, req.Email)
+	user, identifier, err := findUser(h.Deps.Store, req.PhoneIdentity)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), users.UserNotFoundConst) {
-			return responses.NotFound(ctx, fmt.Sprintf("User with email %s not found", req.Email))
+			return responses.NotFound(ctx, fmt.Sprintf("User with %s not found", identifier))
 		}
 		return responses.ServerError(ctx, err)
 	}
@@ -153,10 +153,10 @@ func (h *Handler) RequestLoginOtpHandler(ctx fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	existingUser, err := users.GetUserByEmailHelper(h.Deps.Store, req.Email)
+	existingUser, identifier, err := findUser(h.Deps.Store, req.PhoneIdentity)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), users.UserNotFoundConst) {
-			return responses.NotFound(ctx, fmt.Sprintf("User with this email (%s) not found", req.Email))
+			return responses.NotFound(ctx, fmt.Sprintf("User with %s not found", identifier))
 		}
 		return responses.ServerError(ctx, err)
 	}
@@ -181,7 +181,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx fiber.Ctx) error {
 			})
 		}
 
-		return responses.BadRequest(ctx, fmt.Errorf("email %s is not verified, OTP resent", req.Email))
+		return responses.BadRequest(ctx, fmt.Errorf("account with %s is not verified, OTP resent", identifier))
 	}
 
 	token, err := tokens.ResendToken(h.Deps.Store, existingUser.ID, helpers.DefaultTokenTTL, helpers.TokenScopeLogin, helpers.DefaultTokenLength)
@@ -234,24 +234,27 @@ func (h *Handler) VerifyUserByEmailHandler(ctx fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	email := req.Email
-	existingUser, err := users.GetUserByEmailHelper(h.Deps.Store, email)
+	existingUser, identifier, err := findUser(h.Deps.Store, req.PhoneIdentity)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), users.UserNotFoundConst) {
-			return responses.NotFound(ctx, fmt.Sprintf("User with this email (%s) not found", email))
+			return responses.NotFound(ctx, fmt.Sprintf("User with %s not found", identifier))
 		}
 		return responses.ServerError(ctx, err)
 	}
 
 	if existingUser.IsAccountVerified {
-		return responses.BadRequest(ctx, fmt.Errorf("email %s is already verified", email))
+		return responses.BadRequest(ctx, fmt.Errorf("account with %s is already verified", identifier))
 	}
 
 	isValid, err := tokens.IsTokenValid(h.Deps.Store, existingUser.ID, helpers.TokenScopeActivation, req.Otp)
 	if !isValid || err != nil {
+		errMsg := "token invalid"
+		if err != nil {
+			errMsg = err.Error()
+		}
 		h.Deps.Logger.PrintInfo("Error validating OTP", map[string]string{
-			"error":   err.Error(),
-			"message": fmt.Sprintf("%s provided an invalid or expired OTP for account activation", email),
+			"error":   errMsg,
+			"message": fmt.Sprintf("user %s provided an invalid or expired OTP for account activation", existingUser.ID),
 		})
 		return responses.BadRequest(ctx, errors.New("invalid or expired OTP provided"))
 	}
@@ -259,12 +262,11 @@ func (h *Handler) VerifyUserByEmailHandler(ctx fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	userEmail := helpers.StringToPGText(email)
-	user, err := h.Deps.Store.VerifyUserByEmail(goCtx, userEmail)
+	user, err := h.Deps.Store.VerifyUserByID(goCtx, existingUser.ID)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":   err.Error(),
-			"message": fmt.Sprintf("Error verifying user with email %s", email),
+			"message": fmt.Sprintf("Error verifying user %s", existingUser.ID),
 		})
 		return responses.ServerError(ctx, err)
 	}

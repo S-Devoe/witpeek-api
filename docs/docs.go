@@ -2445,10 +2445,18 @@ const docTemplate = `{
         },
         "auth.LoginOtpRequest": {
             "type": "object",
+            "required": [
+                "countryDialCode",
+                "phoneNumber"
+            ],
             "properties": {
-                "email": {
+                "countryDialCode": {
                     "type": "string",
-                    "example": "user@example.com"
+                    "example": "+234"
+                },
+                "phoneNumber": {
+                    "type": "string",
+                    "example": "8031234567"
                 }
             }
         },
@@ -2506,39 +2514,65 @@ const docTemplate = `{
         },
         "auth.ResendActivationTokenRequest": {
             "type": "object",
+            "required": [
+                "countryDialCode",
+                "phoneNumber"
+            ],
             "properties": {
-                "email": {
+                "countryDialCode": {
                     "type": "string",
-                    "example": "user@example.com"
+                    "example": "+234"
+                },
+                "phoneNumber": {
+                    "type": "string",
+                    "example": "8031234567"
                 }
             }
         },
         "auth.VerifyLoginOtpRequest": {
             "type": "object",
+            "required": [
+                "countryDialCode",
+                "otp",
+                "phoneNumber"
+            ],
             "properties": {
+                "countryDialCode": {
+                    "type": "string",
+                    "example": "+234"
+                },
                 "deviceInfo": {
                     "$ref": "#/definitions/notifications.RegisterDeviceRequestNoUserID"
-                },
-                "email": {
-                    "type": "string",
-                    "example": "user@example.com"
                 },
                 "otp": {
                     "type": "string",
                     "example": "1234"
+                },
+                "phoneNumber": {
+                    "type": "string",
+                    "example": "8031234567"
                 }
             }
         },
         "auth.VerifyUserByEmailRequest": {
             "type": "object",
+            "required": [
+                "countryDialCode",
+                "otp",
+                "phoneNumber"
+            ],
             "properties": {
-                "email": {
+                "countryDialCode": {
                     "type": "string",
-                    "example": "user@example.com"
+                    "example": "+234"
                 },
                 "otp": {
                     "type": "string",
                     "example": "1234"
+                },
+                "phoneNumber": {
+                    "type": "string",
+                    "example": "8031234567"
                 }
             }
         },

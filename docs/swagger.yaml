@@ -57,9 +57,15 @@ definitions:
     type: object
   auth.LoginOtpRequest:
     properties:
-      email:
-        example: user@example.com
+      countryDialCode:
+        example: "+234"
         type: string
+      phoneNumber:
+        example: "8031234567"
+        type: string
+    required:
+    - countryDialCode
+    - phoneNumber
     type: object
   auth.LoginResponse:
     properties:
@@ -96,29 +102,49 @@ definitions:
     type: object
   auth.ResendActivationTokenRequest:
     properties:
-      email:
-        example: user@example.com
+      countryDialCode:
+        example: "+234"
         type: string
+      phoneNumber:
+        example: "8031234567"
+        type: string
+    required:
+    - countryDialCode
+    - phoneNumber
     type: object
   auth.VerifyLoginOtpRequest:
     properties:
+      countryDialCode:
+        example: "+234"
+        type: string
       deviceInfo:
         $ref: '#/definitions/notifications.RegisterDeviceRequestNoUserID'
-      email:
-        example: user@example.com
-        type: string
       otp:
         example: "1234"
         type: string
+      phoneNumber:
+        example: "8031234567"
+        type: string
+    required:
+    - countryDialCode
+    - otp
+    - phoneNumber
     type: object
   auth.VerifyUserByEmailRequest:
     properties:
-      email:
-        example: user@example.com
+      countryDialCode:
+        example: "+234"
         type: string
       otp:
         example: "1234"
         type: string
+      phoneNumber:
+        example: "8031234567"
+        type: string
+    required:
+    - countryDialCode
+    - otp
+    - phoneNumber
     type: object
   chats.ChatInfo:
     properties:

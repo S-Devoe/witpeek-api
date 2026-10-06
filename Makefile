@@ -63,7 +63,7 @@ sqlc:
 ## mock: generate mock implementations of the Store interface
 # This target uses the mockgen tool to generate mock implementations of the Store interface.
 mock:
-	mockgen -package mockdb -destination internal/db/mock/store.go github.com/witpeek/internal/db/sqlc Store
+	go run go.uber.org/mock/mockgen@v0.6.0 -package mockdb -destination internal/db/mock/store.go github.com/witpeek/internal/db/sqlc Store
 
 ## test: run tests
 # This target runs all tests in the project with verbose output and coverage.
@@ -97,7 +97,7 @@ docker/compose/restart:
 ## swagger: regenerate the swagger docs
 swagger:
 	@echo 'Generating Swagger documentation...'
-	@swag init -g cmd/main.go --output ./docs
+	@go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g cmd/main.go --output ./docs
 
 
 ## run: build (incrementally) and run the api server
