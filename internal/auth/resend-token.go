@@ -18,10 +18,10 @@ type ResendActivationResponse struct {
 
 // @Accept json
 // @Summary Resend Activation Token
-// @Description Resends the activation token to the user's phone number
+// @Description Resends the activation token to the user's email
 // @Tags auth
 // @Produce json
-// @Param body body ResendActivationTokenRequest true "Phone number and country dial code for token resend"
+// @Param body body ResendActivationTokenRequest true "Email for token resend"
 // @Router /auth/resend-activation-token [post]
 func (h *Handler) ResendActivationTokenHandler(ctx fiber.Ctx) error {
 	var req ResendActivationTokenRequest
@@ -35,10 +35,10 @@ func (h *Handler) ResendActivationTokenHandler(ctx fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	user, identifier, err := findUser(h.Deps.Store, req.PhoneIdentity)
+	user, err := users.GetUserByEmailHelper(h.Deps.Store, req.Email)
 	if err != nil {
 		if err.Error() == users.UserNotFoundConst {
-			return responses.NotFound(ctx, fmt.Sprintf("User with %s not found", identifier))
+			return responses.NotFound(ctx, fmt.Sprintf("User with email %s not found", maskEmail(req.Email)))
 		}
 		return responses.ServerError(ctx, err)
 	}
@@ -53,22 +53,22 @@ func (h *Handler) ResendActivationTokenHandler(ctx fiber.Ctx) error {
 	}
 
 	h.Deps.BackgroundRoutine(func() {
-		err := h.Deps.Termii.SendSmsOTP(user.FullPhoneNumber, token.Plaintext, helpers.DefaultTokenTTL)
+		err := users.SendActivationOtpEmail(h.Deps, &req.Email, token.Plaintext)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),
-				"phone":   user.FullPhoneNumber,
-				"message": "error sending activation OTP sms",
+				"user_id": user.ID,
+				"message": "error sending activation email",
 			})
 			return
 		}
 
-		h.Deps.Logger.PrintInfo("Activation OTP sms sent", map[string]string{
-			"phone": user.FullPhoneNumber,
+		h.Deps.Logger.PrintInfo("Activation email sent", map[string]string{
+			"user_id": user.ID,
 		})
 	})
 
 	return responses.OKResponse(ctx, &ResendActivationResponse{
-		Message: fmt.Sprintf("Activation token resent to %s", maskPhone(user.FullPhoneNumber)),
+		Message: fmt.Sprintf("Activation token resent to %s", maskEmail(req.Email)),
 	})
 }

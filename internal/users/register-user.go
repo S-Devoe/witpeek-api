@@ -69,18 +69,18 @@ func (h *Handler) RegisterUserHandler(ctx fiber.Ctx) error {
 			return
 		}
 
-		err = h.Deps.Termii.SendSmsOTP(user.FullPhoneNumber, token.Plaintext, helpers.DefaultTokenTTL)
+		err = SendActivationOtpEmail(h.Deps, helpers.PGTextToStringOrNil(user.Email), token.Plaintext)
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),
-				"phone":   user.FullPhoneNumber,
-				"message": "error sending activation OTP sms",
+				"user_id": user.ID,
+				"message": "error sending activation email",
 			})
 			return
 		}
 
-		h.Deps.Logger.PrintInfo("Activation OTP sms sent", map[string]string{
-			"phone": user.FullPhoneNumber,
+		h.Deps.Logger.PrintInfo("Activation email sent", map[string]string{
+			"user_id": user.ID,
 		})
 	})
 

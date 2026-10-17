@@ -29,7 +29,7 @@ type LoginResponse struct {
 // @Description Verifies the user's login OTP
 // @Tags auth
 // @Produce json
-// @Param body body VerifyLoginOtpRequest true "Phone number, country dial code, and OTP for login verification"
+// @Param body body VerifyLoginOtpRequest true "Email and OTP for login verification"
 // @Success 200 {object} LoginResponse "User verified successfully"
 // @Router /auth/verify-login-otp [post]
 func (h *Handler) ValidateLoginOtpHandler(ctx fiber.Ctx) error {
@@ -45,10 +45,10 @@ func (h *Handler) ValidateLoginOtpHandler(ctx fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	user, identifier, err := findUser(h.Deps.Store, req.PhoneIdentity)
+	user, err := users.GetUserByEmailHelper(h.Deps.Store, req.Email)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), users.UserNotFoundConst) {
-			return responses.NotFound(ctx, fmt.Sprintf("User with %s not found", identifier))
+			return responses.NotFound(ctx, fmt.Sprintf("User with email %s not found", maskEmail(req.Email)))
 		}
 		return responses.ServerError(ctx, err)
 	}
@@ -138,7 +138,7 @@ type RequestLoginOtpResponse struct {
 // @Tags auth
 // @Produce json
 // @Success 200 {object} RequestLoginOtpResponse "Login OTP sent successfully"
-// @Param body body LoginOtpRequest true "Phone number and country dial code for login OTP"
+// @Param body body LoginOtpRequest true "Email for login OTP"
 // @Router /auth/request-login-otp [post]
 func (h *Handler) RequestLoginOtpHandler(ctx fiber.Ctx) error {
 	var req = new(LoginOtpRequest)
@@ -153,10 +153,10 @@ func (h *Handler) RequestLoginOtpHandler(ctx fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	existingUser, identifier, err := findUser(h.Deps.Store, req.PhoneIdentity)
+	existingUser, err := users.GetUserByEmailHelper(h.Deps.Store, req.Email)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), users.UserNotFoundConst) {
-			return responses.NotFound(ctx, fmt.Sprintf("User with %s not found", identifier))
+			return responses.NotFound(ctx, fmt.Sprintf("User with this email (%s) not found", maskEmail(req.Email)))
 		}
 		return responses.ServerError(ctx, err)
 	}
@@ -171,17 +171,17 @@ func (h *Handler) RequestLoginOtpHandler(ctx fiber.Ctx) error {
 			return responses.RateLimitExceeded(ctx, err.Error())
 		}
 
-		err = h.Deps.Termii.SendSmsOTP(existingUser.FullPhoneNumber, token.Plaintext, helpers.DefaultTokenTTL)
+		err = users.SendActivationOtpEmail(h.Deps, existingUser.Email, token.Plaintext)
 
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),
-				"phone":   existingUser.FullPhoneNumber,
-				"message": "error sending activation OTP sms",
+				"user_id": existingUser.ID,
+				"message": "error sending activation email",
 			})
 		}
 
-		return responses.BadRequest(ctx, fmt.Errorf("account with %s is not verified, OTP resent", identifier))
+		return responses.BadRequest(ctx, fmt.Errorf("email %s is not verified, OTP resent", maskEmail(req.Email)))
 	}
 
 	token, err := tokens.ResendToken(h.Deps.Store, existingUser.ID, helpers.DefaultTokenTTL, helpers.TokenScopeLogin, helpers.DefaultTokenLength)
@@ -193,18 +193,18 @@ func (h *Handler) RequestLoginOtpHandler(ctx fiber.Ctx) error {
 		return responses.RateLimitExceeded(ctx, err.Error())
 	}
 
-	err = h.Deps.Termii.SendSmsOTP(existingUser.FullPhoneNumber, token.Plaintext, helpers.DefaultTokenTTL)
+	err = users.SendLoginOtpEmail(h.Deps, &req.Email, token.Plaintext)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":   err.Error(),
-			"phone":   existingUser.FullPhoneNumber,
-			"message": "error sending login OTP sms",
+			"user_id": existingUser.ID,
+			"message": "error sending login OTP email",
 		})
-		return responses.ServerError(ctx, fmt.Errorf("failed to send login OTP to %s", existingUser.FullPhoneNumber))
+		return responses.ServerError(ctx, fmt.Errorf("failed to send login OTP to %s", maskEmail(req.Email)))
 	}
 	return responses.OKResponse(ctx,
 		&RequestLoginOtpResponse{
-			Message: fmt.Sprintf("Login OTP sent successfully to %s", maskPhone(existingUser.FullPhoneNumber)),
+			Message: fmt.Sprintf("Login OTP sent successfully to %s", maskEmail(req.Email)),
 		})
 }
 
@@ -215,11 +215,11 @@ type VerifyUserEmailResponse struct {
 }
 
 // @Accept json
-// @Summary Verify User by Phone Number
-// @Description Verifies the user's phone number using the provided OTP
+// @Summary Verify User by Email
+// @Description Verifies the user's email using the provided OTP
 // @Tags auth
 // @Produce json
-// @Param body body VerifyUserByEmailRequest true "Phone number, country dial code, and OTP for verification"
+// @Param body body VerifyUserByEmailRequest true "Email and OTP for verification"
 // @Success 200 {object} LoginResponse "User verified successfully"
 // @Router /auth/verify [post]
 func (h *Handler) VerifyUserByEmailHandler(ctx fiber.Ctx) error {
@@ -234,16 +234,16 @@ func (h *Handler) VerifyUserByEmailHandler(ctx fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
-	existingUser, identifier, err := findUser(h.Deps.Store, req.PhoneIdentity)
+	existingUser, err := users.GetUserByEmailHelper(h.Deps.Store, req.Email)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), users.UserNotFoundConst) {
-			return responses.NotFound(ctx, fmt.Sprintf("User with %s not found", identifier))
+			return responses.NotFound(ctx, fmt.Sprintf("User with this email (%s) not found", maskEmail(req.Email)))
 		}
 		return responses.ServerError(ctx, err)
 	}
 
 	if existingUser.IsAccountVerified {
-		return responses.BadRequest(ctx, fmt.Errorf("account with %s is already verified", identifier))
+		return responses.BadRequest(ctx, fmt.Errorf("email %s is already verified", maskEmail(req.Email)))
 	}
 
 	isValid, err := tokens.IsTokenValid(h.Deps.Store, existingUser.ID, helpers.TokenScopeActivation, req.Otp)

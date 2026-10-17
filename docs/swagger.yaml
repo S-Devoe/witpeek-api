@@ -57,15 +57,9 @@ definitions:
     type: object
   auth.LoginOtpRequest:
     properties:
-      countryDialCode:
-        example: "+234"
+      email:
+        example: user@example.com
         type: string
-      phoneNumber:
-        example: "8031234567"
-        type: string
-    required:
-    - countryDialCode
-    - phoneNumber
     type: object
   auth.LoginResponse:
     properties:
@@ -102,49 +96,33 @@ definitions:
     type: object
   auth.ResendActivationTokenRequest:
     properties:
-      countryDialCode:
-        example: "+234"
+      email:
+        example: user@example.com
         type: string
-      phoneNumber:
-        example: "8031234567"
-        type: string
-    required:
-    - countryDialCode
-    - phoneNumber
     type: object
   auth.VerifyLoginOtpRequest:
     properties:
-      countryDialCode:
-        example: "+234"
-        type: string
       deviceInfo:
         $ref: '#/definitions/notifications.RegisterDeviceRequestNoUserID'
+      email:
+        example: user@example.com
+        type: string
       otp:
         example: "1234"
         type: string
-      phoneNumber:
-        example: "8031234567"
-        type: string
     required:
-    - countryDialCode
     - otp
-    - phoneNumber
     type: object
   auth.VerifyUserByEmailRequest:
     properties:
-      countryDialCode:
-        example: "+234"
+      email:
+        example: user@example.com
         type: string
       otp:
         example: "1234"
         type: string
-      phoneNumber:
-        example: "8031234567"
-        type: string
     required:
-    - countryDialCode
     - otp
-    - phoneNumber
     type: object
   chats.ChatInfo:
     properties:
@@ -1314,7 +1292,7 @@ paths:
       - application/json
       description: Requests a one-time password (OTP) for user login
       parameters:
-      - description: Phone number and country dial code for login OTP
+      - description: Email for login OTP
         in: body
         name: body
         required: true
@@ -1334,9 +1312,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Resends the activation token to the user's phone number
+      description: Resends the activation token to the user's email
       parameters:
-      - description: Phone number and country dial code for token resend
+      - description: Email for token resend
         in: body
         name: body
         required: true
@@ -1352,9 +1330,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Verifies the user's phone number using the provided OTP
+      description: Verifies the user's email using the provided OTP
       parameters:
-      - description: Phone number, country dial code, and OTP for verification
+      - description: Email and OTP for verification
         in: body
         name: body
         required: true
@@ -1367,7 +1345,7 @@ paths:
           description: User verified successfully
           schema:
             $ref: '#/definitions/auth.LoginResponse'
-      summary: Verify User by Phone Number
+      summary: Verify User by Email
       tags:
       - auth
   /auth/verify-login-otp:
@@ -1376,7 +1354,7 @@ paths:
       - application/json
       description: Verifies the user's login OTP
       parameters:
-      - description: Phone number, country dial code, and OTP for login verification
+      - description: Email and OTP for login verification
         in: body
         name: body
         required: true
