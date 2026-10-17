@@ -225,7 +225,7 @@ const docTemplate = `{
                 "summary": "Request Login OTP",
                 "parameters": [
                     {
-                        "description": "Phone number and country dial code for login OTP",
+                        "description": "Email for login OTP",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -246,7 +246,7 @@ const docTemplate = `{
         },
         "/auth/resend-activation-token": {
             "post": {
-                "description": "Resends the activation token to the user's phone number",
+                "description": "Resends the activation token to the user's email",
                 "consumes": [
                     "application/json"
                 ],
@@ -259,7 +259,7 @@ const docTemplate = `{
                 "summary": "Resend Activation Token",
                 "parameters": [
                     {
-                        "description": "Phone number and country dial code for token resend",
+                        "description": "Email for token resend",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -273,7 +273,7 @@ const docTemplate = `{
         },
         "/auth/verify": {
             "post": {
-                "description": "Verifies the user's phone number using the provided OTP",
+                "description": "Verifies the user's email using the provided OTP",
                 "consumes": [
                     "application/json"
                 ],
@@ -283,10 +283,10 @@ const docTemplate = `{
                 "tags": [
                     "auth"
                 ],
-                "summary": "Verify User by Phone Number",
+                "summary": "Verify User by Email",
                 "parameters": [
                     {
-                        "description": "Phone number, country dial code, and OTP for verification",
+                        "description": "Email and OTP for verification",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -320,7 +320,7 @@ const docTemplate = `{
                 "summary": "Verify Login OTP",
                 "parameters": [
                     {
-                        "description": "Phone number, country dial code, and OTP for login verification",
+                        "description": "Email and OTP for login verification",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -2445,18 +2445,10 @@ const docTemplate = `{
         },
         "auth.LoginOtpRequest": {
             "type": "object",
-            "required": [
-                "countryDialCode",
-                "phoneNumber"
-            ],
             "properties": {
-                "countryDialCode": {
+                "email": {
                     "type": "string",
-                    "example": "+234"
-                },
-                "phoneNumber": {
-                    "type": "string",
-                    "example": "8031234567"
+                    "example": "user@example.com"
                 }
             }
         },
@@ -2514,65 +2506,45 @@ const docTemplate = `{
         },
         "auth.ResendActivationTokenRequest": {
             "type": "object",
-            "required": [
-                "countryDialCode",
-                "phoneNumber"
-            ],
             "properties": {
-                "countryDialCode": {
+                "email": {
                     "type": "string",
-                    "example": "+234"
-                },
-                "phoneNumber": {
-                    "type": "string",
-                    "example": "8031234567"
+                    "example": "user@example.com"
                 }
             }
         },
         "auth.VerifyLoginOtpRequest": {
             "type": "object",
             "required": [
-                "countryDialCode",
-                "otp",
-                "phoneNumber"
+                "otp"
             ],
             "properties": {
-                "countryDialCode": {
-                    "type": "string",
-                    "example": "+234"
-                },
                 "deviceInfo": {
                     "$ref": "#/definitions/notifications.RegisterDeviceRequestNoUserID"
+                },
+                "email": {
+                    "type": "string",
+                    "example": "user@example.com"
                 },
                 "otp": {
                     "type": "string",
                     "example": "1234"
-                },
-                "phoneNumber": {
-                    "type": "string",
-                    "example": "8031234567"
                 }
             }
         },
         "auth.VerifyUserByEmailRequest": {
             "type": "object",
             "required": [
-                "countryDialCode",
-                "otp",
-                "phoneNumber"
+                "otp"
             ],
             "properties": {
-                "countryDialCode": {
+                "email": {
                     "type": "string",
-                    "example": "+234"
+                    "example": "user@example.com"
                 },
                 "otp": {
                     "type": "string",
                     "example": "1234"
-                },
-                "phoneNumber": {
-                    "type": "string",
-                    "example": "8031234567"
                 }
             }
         },

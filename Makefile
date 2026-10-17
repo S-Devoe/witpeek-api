@@ -48,6 +48,11 @@ migrate/down: confirm
 	@echo 'Running down migrations...'
 	migrate -path internal/db/migrations -database ${DB_SOURCE} -verbose down
 
+## migrate/force: mark a migration version clean after a failed run (make migrate/force version=N)
+migrate/force: confirm
+	@test -n "$(version)" || (echo 'usage: make migrate/force version=N' && exit 1)
+	migrate -path internal/db/migrations -database ${DB_SOURCE} force $(version)
+
 ## migrate/up1: run the next up migration
 migrate/up1:
 	migrate -path internal/db/migrations -database ${DB_SOURCE} -verbose up 1
@@ -130,5 +135,5 @@ build:
 	go build -o ./bin/api ./cmd
 
 
-.PHONY: help confirm postgres start-docker-container stop-docker-container createdb dropdb new/migration migrate/up migrate/down migrate/up1 migrate/down1 sqlc test swagger run audit build
+.PHONY: help confirm postgres start-docker-container stop-docker-container createdb dropdb new/migration migrate/up migrate/down migrate/force migrate/up1 migrate/down1 sqlc test swagger run audit build
 .DEFAULT_GOAL := help
