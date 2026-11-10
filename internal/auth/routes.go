@@ -15,6 +15,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 	authRouter.Post("/request-login-otp", h.RequestLoginOtpHandler)
 	authRouter.Post("/verify-login-otp", h.ValidateLoginOtpHandler)
 	authRouter.Post("/refresh-token", h.RefreshTokenHandler)
+	authRouter.Post("/google", h.GoogleLoginHandler)
+	authRouter.Post("/apple", h.AppleLoginHandler)
 
 }
 

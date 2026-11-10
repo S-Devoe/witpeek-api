@@ -13,7 +13,6 @@ import (
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
 
-	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/tokens"
 	"github.com/witpeek/internal/users"
 )
@@ -68,64 +67,7 @@ func (h *Handler) ValidateLoginOtpHandler(ctx fiber.Ctx) error {
 		return responses.BadRequest(ctx, errors.New("invalid or expired OTP"))
 	}
 
-	if req.DeviceInfo != nil {
-		h.Deps.BackgroundRoutine(func() {
-			bgCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
-			defer cancel()
-			id, err := helpers.GenerateULID()
-			if err != nil {
-				h.Deps.Logger.PrintError(err, map[string]string{
-					"user_id":      user.ID,
-					"device_token": req.DeviceInfo.DeviceToken,
-					"action":       "generate_ulid_for_device_registration",
-					"message":      "Error generating ULID for device registration after login",
-				})
-				return
-			}
-			_, err = h.Deps.Store.RegisterDeviceToken(bgCtx, db.RegisterDeviceTokenParams{
-				ID:          id.String(),
-				UserID:      user.ID,
-				DeviceToken: req.DeviceInfo.DeviceToken,
-				DeviceType:  req.DeviceInfo.DeviceType,
-				DeviceID:    helpers.StringToPGText(req.DeviceInfo.DeviceID),
-				DeviceName:  helpers.StringToPGText(req.DeviceInfo.DeviceName),
-				AppVersion:  helpers.StringToPGText(req.DeviceInfo.AppVersion),
-				OsVersion:   helpers.StringToPGText(req.DeviceInfo.OSVersion),
-			})
-			if err != nil {
-				h.Deps.Logger.PrintError(err, map[string]string{
-					"user_id":      user.ID,
-					"device_token": req.DeviceInfo.DeviceToken,
-					"action":       "register_device_after_login",
-					"message":      "Error registering device after login",
-				})
-			}
-		})
-	}
-
-	aToken, _, err := h.Deps.TokenMaker.CreateToken(user.ID, h.Deps.Config.AccessTokenTTL)
-	if err != nil {
-		h.Deps.Logger.PrintError(err, map[string]string{
-			"error":   err.Error(),
-			"message": fmt.Sprintf("Error creating access token for user %s", user.ID),
-		})
-		return responses.ServerError(ctx, err)
-	}
-
-	refreshToken, err := tokens.CreateRefreshToken(h.Deps.RedisClient, user.ID, h.Deps.Config.RefreshTokenTTL)
-	if err != nil {
-		h.Deps.Logger.PrintError(err, map[string]string{
-			"error":   err.Error(),
-			"message": fmt.Sprintf("Error creating refresh token for user %s", user.ID),
-		})
-		return responses.ServerError(ctx, err)
-	}
-
-	return responses.OKResponse(ctx, &LoginResponse{
-		AccessToken:  aToken,
-		RefreshToken: refreshToken.Token,
-		User:         user,
-	})
+	return h.completeLogin(ctx, user, req.DeviceInfo)
 }
 
 type RequestLoginOtpResponse struct {

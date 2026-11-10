@@ -100,6 +100,14 @@ definitions:
         example: user@example.com
         type: string
     type: object
+  auth.SocialLoginRequest:
+    properties:
+      deviceInfo:
+        $ref: '#/definitions/notifications.RegisterDeviceRequestNoUserID'
+      idToken:
+        example: eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...
+        type: string
+    type: object
   auth.VerifyLoginOtpRequest:
     properties:
       deviceInfo:
@@ -1225,6 +1233,52 @@ paths:
       summary: Create alert settings
       tags:
       - alert-settings
+  /auth/apple:
+    post:
+      consumes:
+      - application/json
+      description: 'Signs in an existing user with an Apple identity token. Sign-in
+        only: the Apple ID''s email must belong to a registered Witpeek user.'
+      parameters:
+      - description: Apple identity token and optional device info
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/auth.SocialLoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Login successful
+          schema:
+            $ref: '#/definitions/auth.LoginResponse'
+      summary: Sign in with Apple
+      tags:
+      - auth
+  /auth/google:
+    post:
+      consumes:
+      - application/json
+      description: 'Signs in an existing user with a Google ID token. Sign-in only:
+        the Google account''s email must belong to a registered Witpeek user.'
+      parameters:
+      - description: Google ID token and optional device info
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/auth.SocialLoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Login successful
+          schema:
+            $ref: '#/definitions/auth.LoginResponse'
+      summary: Sign in with Google
+      tags:
+      - auth
   /auth/logout:
     post:
       consumes:

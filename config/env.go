@@ -78,6 +78,11 @@ type Config struct {
 	MailgunApiKey string `env:"MAILGUN_API_KEY"`
 	MailgunDomain string `env:"MAILGUN_DOMAIN"`
 	MailgunSender string `env:"MAILGUN_SENDER"`
+
+	// Social sign-in (sign-in only). Comma-separated lists of accepted token
+	// audiences, so every platform's client can sign in.
+	GoogleClientIDs string `env:"GOOGLE_CLIENT_IDS"`
+	AppleClientIDs  string `env:"APPLE_CLIENT_IDS"`
 }
 
 func LoadConfig() Config {
@@ -143,6 +148,9 @@ func LoadConfig() Config {
 		MailgunDomain: getEnv("MAILGUN_DOMAIN", ""),
 		MailgunApiKey: getEnv("MAILGUN_API_KEY", ""),
 		MailgunSender: getEnv("MAILGUN_SENDER", ""),
+		// Social sign-in configs
+		GoogleClientIDs: getEnv("GOOGLE_CLIENT_IDS", ""),
+		AppleClientIDs:  getEnv("APPLE_CLIENT_IDS", ""),
 	}
 
 }
