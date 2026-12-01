@@ -1180,7 +1180,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a new live stream and sends notifications to followers and nearby users",
+                "description": "Starts a live stream (alert). Who is notified and who can see it on the map follows the host's alert\nsettings at the moment it starts: public alerts notify followers, trusted contacts and nearby users and\nshow on the map for everyone; private alerts notify and are visible only to the host's trusted contacts.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1203,10 +1203,34 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "201": {
-                        "description": "Created",
+                    "200": {
+                        "description": "Stream created with host credentials",
                         "schema": {
-                            "$ref": "#/definitions/livestream.LiveStreamResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/responses.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/livestream.LiveStreamResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "409": {
+                        "description": "You already have an ongoing stream; call GET /livestreams/me/active to rejoin or end it",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Validation failed",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     }
                 }
@@ -1237,9 +1261,33 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Live users; private alerts the viewer may see are first, with isPrivate=true",
                         "schema": {
-                            "$ref": "#/definitions/livestream.LiveUsersResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/responses.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/livestream.LiveUsersResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid cursor",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid token",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     }
                 }
@@ -1262,9 +1310,27 @@ const docTemplate = `{
                 "summary": "Get my ongoing live stream",
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Ongoing stream with fresh host credentials (streamCredentials)",
                         "schema": {
-                            "$ref": "#/definitions/livestream.MyActiveLiveStreamResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/responses.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/livestream.MyActiveLiveStreamResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid token",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     },
                     "404": {
@@ -1601,7 +1667,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Deactivate a device token (logout, uninstall, etc.)",
+                "description": "Deactivates one of the logged-in user's device tokens (logout, uninstall, etc.). Requires a Bearer\ntoken; tokens registered to other users return 404.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1625,7 +1691,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Device deactivated successfully",
                         "schema": {
-                            "$ref": "#/definitions/notifications.DeleteDeviceTokenResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/responses.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/notifications.DeleteDeviceTokenResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid token",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such device for this user",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     }
                 }
@@ -1638,7 +1728,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Register a device token for push notifications",
+                "description": "Registers a device token for push notifications for the logged-in user. Requires a Bearer token:\nthe device is always bound to the token's user, and any userId in the body is ignored (kept only so\nolder app versions aren't rejected).",
                 "consumes": [
                     "application/json"
                 ],
@@ -1664,7 +1754,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Device registered successfully",
                         "schema": {
-                            "$ref": "#/definitions/notifications.RegisterDeviceResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/responses.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/notifications.RegisterDeviceResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid token",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Validation failed",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     }
                 }
@@ -2160,7 +2274,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Uploads a file to the server and returns a signed upload URL",
+                "description": "Returns a signature for uploading one file directly to Cloudinary (POST the file to uploadUrl with\napi_key, timestamp, public_id and signature). The server builds public_id under users/\u003cyour id\u003e/ from a\nsanitised fileName, so send back the returned publicId unchanged. When the server has\nUPLOAD_RESTRICT_FORMATS enabled, the response also has \"params\" (e.g. allowed_formats) that must be sent\nto Cloudinary as-is, or the upload is rejected.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2170,7 +2284,7 @@ const docTemplate = `{
                 "tags": [
                     "upload"
                 ],
-                "summary": "Upload a file",
+                "summary": "Get a signed Cloudinary upload",
                 "parameters": [
                     {
                         "description": "File name and type for upload",
@@ -2182,7 +2296,38 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "200": {
+                        "description": "Signed upload parameters",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/responses.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/cloudinary.SignedUpload"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid token",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "fileName/fileType missing or invalid (fileType: image, video, raw)",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    }
+                }
             }
         },
         "/users/location": {
@@ -2294,7 +2439,25 @@ const docTemplate = `{
                     "200": {
                         "description": "Account deleted",
                         "schema": {
-                            "$ref": "#/definitions/users.DeleteAccountResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/responses.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/users.DeleteAccountResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Missing/invalid token, or the account was already deleted",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     },
                     "404": {
@@ -2311,7 +2474,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Updates the profile of the currently logged-in user",
+                "description": "Updates the profile of the currently logged-in user. All fields are optional.\nEmail changes are verified: sending a different email does NOT change it yet. A 4-digit code is\nemailed to the new address and the response's pendingEmail is set; the current email stays until\nPOST /users/me/email/verify confirms the code (valid 15 minutes). Other fields in the same request are\napplied immediately.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2321,7 +2484,7 @@ const docTemplate = `{
                 "tags": [
                     "users"
                 ],
-                "summary": "Update logged-in user's name and image",
+                "summary": "Update logged-in user's profile",
                 "parameters": [
                     {
                         "description": "User details for profile update",
@@ -2335,9 +2498,39 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "User profile updated successfully",
+                        "description": "User profile updated successfully (pendingEmail set if an email change is waiting for verification)",
                         "schema": {
-                            "$ref": "#/definitions/users.UserResponseWithLocation"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/responses.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/users.UserResponseWithLocation"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "409": {
+                        "description": "Username or email already in use",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Validation failed",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "A verification code was requested less than a minute ago",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     }
                 }
@@ -2374,19 +2567,43 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Email updated",
+                        "description": "Email updated; data is the updated profile",
                         "schema": {
-                            "$ref": "#/definitions/users.UserResponseWithLocation"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/responses.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/users.UserResponseWithLocation"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
-                        "description": "No pending change, or invalid/expired OTP",
+                        "description": "No pending change (or it expired after 15 minutes), invalid/expired OTP, or too many wrong attempts (request a new code)",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid token",
                         "schema": {
                             "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Email taken by another account in the meantime",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "otp missing",
                         "schema": {
                             "$ref": "#/definitions/responses.ErrorResponse"
                         }
@@ -2967,6 +3184,46 @@ const docTemplate = `{
                 "ResourceRaw"
             ]
         },
+        "cloudinary.SignedUpload": {
+            "type": "object",
+            "properties": {
+                "apiKey": {
+                    "type": "string",
+                    "example": "123456789012345"
+                },
+                "cloudName": {
+                    "type": "string",
+                    "example": "demo"
+                },
+                "params": {
+                    "description": "Params are extra signed parameters the client must send to Cloudinary\nunchanged (empty unless format restrictions are enabled).",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "publicId": {
+                    "type": "string",
+                    "example": "users/01JD3Q9ZK8V7TQ4XG2N6M5R1HB/avatar_1764579600"
+                },
+                "resourceType": {
+                    "type": "string",
+                    "example": "image"
+                },
+                "signature": {
+                    "type": "string",
+                    "example": "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"
+                },
+                "timestamp": {
+                    "type": "integer",
+                    "example": 1764579600
+                },
+                "uploadUrl": {
+                    "type": "string",
+                    "example": "https://api.cloudinary.com/v1_1/demo/image/upload"
+                }
+            }
+        },
         "comments.CreateCommentRequest": {
             "type": "object",
             "properties": {
@@ -3367,16 +3624,20 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3Q9ZK8V7TQ4XG2N6M5R1HB"
                 },
                 "imageUrl": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "https://res.cloudinary.com/demo/image/upload/avatar.jpg"
                 },
                 "name": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "Ada Obi"
                 },
                 "username": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "adaobi"
                 }
             }
         },
@@ -3384,13 +3645,16 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "actualStartTime": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2026-12-01T09:00:00Z"
                 },
                 "commentCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 3
                 },
                 "createdAt": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2026-12-01T09:00:00Z"
                 },
                 "endTime": {
                     "type": "string"
@@ -3399,31 +3663,44 @@ const docTemplate = `{
                     "$ref": "#/definitions/livestream.LiveStreamHostInfo"
                 },
                 "hostId": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3Q9ZK8V7TQ4XG2N6M5R1HB"
                 },
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3QB2W4R0F6M8K1T7Y9C3PZ"
                 },
                 "latitude": {
-                    "type": "number"
+                    "type": "number",
+                    "example": 6.5244
                 },
                 "locationCode": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "NG-LA"
                 },
                 "longitude": {
-                    "type": "number"
+                    "type": "number",
+                    "example": 3.3792
                 },
                 "peakViewerCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 6
                 },
                 "roomId": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "room_01JD3QB2W4R0F6M8K1T7Y9C3Q0"
                 },
                 "shareCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 0
                 },
                 "status": {
-                    "$ref": "#/definitions/db.LiveStreamStatus"
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.LiveStreamStatus"
+                        }
+                    ],
+                    "example": "live"
                 },
                 "streamCredentials": {
                     "description": "GetStream authentication",
@@ -3434,16 +3711,20 @@ const docTemplate = `{
                     ]
                 },
                 "streamId": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3QB2W4R0F6M8K1T7Y9C3PZ"
                 },
                 "totalViews": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 9
                 },
                 "updatedAt": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2026-12-01T09:05:00Z"
                 },
                 "viewerCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 4
                 }
             }
         },
@@ -3451,38 +3732,49 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "hostId": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3Q9ZK8V7TQ4XG2N6M5R1HB"
                 },
                 "hostImageUrl": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "https://res.cloudinary.com/demo/image/upload/avatar.jpg"
                 },
                 "hostName": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "Ada Obi"
                 },
                 "hostUsername": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "adaobi"
                 },
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3QB2W4R0F6M8K1T7Y9C3PZ"
                 },
                 "isPrivate": {
                     "description": "IsPrivate is true for a private alert, which is only returned to the\nhost and the host's trusted contacts.",
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": false
                 },
                 "latitude": {
-                    "type": "number"
+                    "type": "number",
+                    "example": 6.5244
                 },
                 "locationCode": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "NG-LA"
                 },
                 "longitude": {
-                    "type": "number"
+                    "type": "number",
+                    "example": 3.3792
                 },
                 "streamId": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3QB2W4R0F6M8K1T7Y9C3PZ"
                 },
                 "viewerCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 4
                 }
             }
         },
@@ -3507,13 +3799,16 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "actualStartTime": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2026-12-01T09:00:00Z"
                 },
                 "commentCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 3
                 },
                 "createdAt": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2026-12-01T09:00:00Z"
                 },
                 "endTime": {
                     "type": "string"
@@ -3522,34 +3817,48 @@ const docTemplate = `{
                     "$ref": "#/definitions/livestream.LiveStreamHostInfo"
                 },
                 "hostId": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3Q9ZK8V7TQ4XG2N6M5R1HB"
                 },
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3QB2W4R0F6M8K1T7Y9C3PZ"
                 },
                 "isPrivate": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": false
                 },
                 "latitude": {
-                    "type": "number"
+                    "type": "number",
+                    "example": 6.5244
                 },
                 "locationCode": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "NG-LA"
                 },
                 "longitude": {
-                    "type": "number"
+                    "type": "number",
+                    "example": 3.3792
                 },
                 "peakViewerCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 6
                 },
                 "roomId": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "room_01JD3QB2W4R0F6M8K1T7Y9C3Q0"
                 },
                 "shareCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 0
                 },
                 "status": {
-                    "$ref": "#/definitions/db.LiveStreamStatus"
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.LiveStreamStatus"
+                        }
+                    ],
+                    "example": "live"
                 },
                 "streamCredentials": {
                     "description": "GetStream authentication",
@@ -3560,16 +3869,20 @@ const docTemplate = `{
                     ]
                 },
                 "streamId": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3QB2W4R0F6M8K1T7Y9C3PZ"
                 },
                 "totalViews": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 9
                 },
                 "updatedAt": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2026-12-01T09:05:00Z"
                 },
                 "viewerCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 4
                 }
             }
         },
@@ -3577,17 +3890,21 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "callID": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3QB2W4R0F6M8K1T7Y9C3PZ"
                 },
                 "callType": {
                     "description": "\"livestream\" or \"default\"",
-                    "type": "string"
+                    "type": "string",
+                    "example": "livestream"
                 },
                 "userID": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3Q9ZK8V7TQ4XG2N6M5R1HB"
                 },
                 "userToken": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
                 }
             }
         },
@@ -3951,6 +4268,24 @@ const docTemplate = `{
                 }
             }
         },
+        "responses.Envelope": {
+            "type": "object",
+            "properties": {
+                "data": {},
+                "message": {
+                    "type": "string",
+                    "example": "success"
+                },
+                "statusCode": {
+                    "type": "integer",
+                    "example": 200
+                },
+                "success": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
         "responses.ErrorResponse": {
             "type": "object",
             "properties": {
@@ -3962,11 +4297,13 @@ const docTemplate = `{
                 },
                 "statusCode": {
                     "description": "HTTP status",
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 400
                 },
                 "success": {
                     "description": "Always false",
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": false
                 }
             }
         },
@@ -4058,7 +4395,8 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "message": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "Your account has been deleted"
                 }
             }
         },
@@ -4069,46 +4407,64 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
-                    }
+                    },
+                    "example": [
+                        "penicillin"
+                    ]
                 },
                 "bloodType": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "O+"
                 },
                 "clinicName": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "Lagoon Hospital"
                 },
                 "clinicPhone": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "+2348031112222"
                 },
                 "createdAt": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2026-11-01T09:00:00Z"
                 },
                 "emergencyNotes": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "Inhaler in left jacket pocket"
                 },
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3QC7H2M9V4P6X8B1N3R5TS"
                 },
                 "medicalConditions": {
                     "type": "array",
                     "items": {
                         "type": "string"
-                    }
+                    },
+                    "example": [
+                        "asthma"
+                    ]
                 },
                 "medications": {
                     "type": "array",
                     "items": {
                         "type": "string"
-                    }
+                    },
+                    "example": [
+                        "ventolin"
+                    ]
                 },
                 "organDonor": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": false
                 },
                 "shareInfo": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": true
                 },
                 "updatedAt": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2026-11-20T09:00:00Z"
                 }
             }
         },
@@ -4294,80 +4650,108 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "country": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "NG"
                 },
                 "countryDialCode": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "+234"
                 },
                 "createdAt": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2026-11-01T09:00:00Z"
                 },
                 "email": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "ada@example.com"
                 },
                 "firstName": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "Ada"
                 },
                 "fullPhoneNumber": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "+2348031234567"
                 },
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "01JD3Q9ZK8V7TQ4XG2N6M5R1HB"
                 },
                 "imageUrl": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "https://res.cloudinary.com/demo/image/upload/users/01JD3Q9ZK8V7TQ4XG2N6M5R1HB/avatar_1764579600.jpg"
                 },
                 "isAccountVerified": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": true
                 },
                 "isSuspended": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": false
                 },
                 "lastName": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "Obi"
                 },
                 "latitude": {
-                    "type": "number"
+                    "type": "number",
+                    "example": 6.5244
                 },
                 "likesCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 48
                 },
                 "locationEnabled": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": true
                 },
                 "longitude": {
-                    "type": "number"
+                    "type": "number",
+                    "example": 3.3792
                 },
                 "medicalInfo": {
                     "$ref": "#/definitions/users.MedicalInfoResponse"
                 },
                 "name": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "Ada Obi"
                 },
                 "pendingEmail": {
                     "description": "PendingEmail is set when an email change is waiting for the OTP sent to\nthe new address (POST /users/me/email/verify). Email stays unchanged\nuntil then.",
-                    "type": "string"
+                    "type": "string",
+                    "example": "ada.new@example.com"
                 },
                 "phoneNumber": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "8031234567"
                 },
                 "postCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 12
                 },
                 "profileType": {
-                    "$ref": "#/definitions/db.UserProfileType"
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.UserProfileType"
+                        }
+                    ],
+                    "example": "civilian"
                 },
                 "responseCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 2
                 },
                 "trustedContactCount": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 3
                 },
                 "updatedAt": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2026-12-01T09:00:00Z"
                 },
                 "username": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "adaobi"
                 }
             }
         },

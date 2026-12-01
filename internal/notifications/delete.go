@@ -12,12 +12,15 @@ import (
 )
 
 // @Summary Deactivate device token
-// @Description Deactivate a device token (logout, uninstall, etc.)
+// @Description Deactivates one of the logged-in user's device tokens (logout, uninstall, etc.). Requires a Bearer
+// @Description token; tokens registered to other users return 404.
 // @Tags notifications
 // @Accept json
 // @Produce json
 // @Param deviceToken path string true "Device token to deactivate"
-// @Success 200 {object} DeleteDeviceTokenResponse "Device deactivated successfully"
+// @Success 200 {object} responses.Envelope{data=notifications.DeleteDeviceTokenResponse} "Device deactivated successfully"
+// @Failure 401 {object} responses.ErrorResponse "Missing or invalid token"
+// @Failure 404 {object} responses.ErrorResponse "No such device for this user"
 // @Security BearerAuth
 // @Router /notifications/deactivate-device/{deviceToken} [delete]
 func (h *NotificationHandler) DeactivateDeviceHandler(ctx fiber.Ctx) error {

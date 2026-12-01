@@ -11,11 +11,18 @@ import (
 )
 
 // @Accept json
-// @Summary Upload a file
-// @Description Uploads a file to the server and returns a signed upload URL
+// @Summary Get a signed Cloudinary upload
+// @Description Returns a signature for uploading one file directly to Cloudinary (POST the file to uploadUrl with
+// @Description api_key, timestamp, public_id and signature). The server builds public_id under users/<your id>/ from a
+// @Description sanitised fileName, so send back the returned publicId unchanged. When the server has
+// @Description UPLOAD_RESTRICT_FORMATS enabled, the response also has "params" (e.g. allowed_formats) that must be sent
+// @Description to Cloudinary as-is, or the upload is rejected.
 // @Tags upload
 // @Produce json
 // @Param body body UploadRequesParams true "File name and type for upload"
+// @Success 200 {object} responses.Envelope{data=cloudinary.SignedUpload} "Signed upload parameters"
+// @Failure 401 {object} responses.ErrorResponse "Missing or invalid token"
+// @Failure 422 {object} responses.ErrorResponse "fileName/fileType missing or invalid (fileType: image, video, raw)"
 // @Security BearerAuth
 // @Router /upload [post]
 func (h *Handler) UploadFile(ctx fiber.Ctx) error {

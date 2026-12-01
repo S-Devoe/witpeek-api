@@ -13,12 +13,16 @@ import (
 )
 
 // @Summary Register device token
-// @Description Register a device token for push notifications
+// @Description Registers a device token for push notifications for the logged-in user. Requires a Bearer token:
+// @Description the device is always bound to the token's user, and any userId in the body is ignored (kept only so
+// @Description older app versions aren't rejected).
 // @Tags notifications
 // @Accept json
 // @Produce json
 // @Param device body RegisterDeviceRequest true "Device registration data"
-// @Success 200 {object} RegisterDeviceResponse "Device registered successfully"
+// @Success 200 {object} responses.Envelope{data=notifications.RegisterDeviceResponse} "Device registered successfully"
+// @Failure 401 {object} responses.ErrorResponse "Missing or invalid token"
+// @Failure 422 {object} responses.ErrorResponse "Validation failed"
 // @Security BearerAuth
 // @Router /notifications/register-device [post]
 func (h *NotificationHandler) RegisterDeviceHandler(ctx fiber.Ctx) error {

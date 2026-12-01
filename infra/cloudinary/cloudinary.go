@@ -63,13 +63,13 @@ func sanitizeFileName(name string) string {
 }
 
 type SignedUpload struct {
-	UploadURL    string `json:"uploadUrl"`
-	PublicID     string `json:"publicId"`
-	APIKey       string `json:"apiKey"`
-	Timestamp    int64  `json:"timestamp"`
-	Signature    string `json:"signature"`
-	CloudName    string `json:"cloudName"`
-	ResourceType string `json:"resourceType"`
+	UploadURL    string `json:"uploadUrl" example:"https://api.cloudinary.com/v1_1/demo/image/upload"`
+	PublicID     string `json:"publicId" example:"users/01JD3Q9ZK8V7TQ4XG2N6M5R1HB/avatar_1764579600"`
+	APIKey       string `json:"apiKey" example:"123456789012345"`
+	Timestamp    int64  `json:"timestamp" example:"1764579600"`
+	Signature    string `json:"signature" example:"a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"`
+	CloudName    string `json:"cloudName" example:"demo"`
+	ResourceType string `json:"resourceType" example:"image"`
 	// Params are extra signed parameters the client must send to Cloudinary
 	// unchanged (empty unless format restrictions are enabled).
 	Params map[string]string `json:"params,omitempty"`

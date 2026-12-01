@@ -36,7 +36,9 @@ type LiveUsersResponse struct {
 // @Tags         livestreams
 // @Produce      json
 // @Param        cursor query  string false "Cursor for pagination (ID of last item from previous page)"
-// @Success      200    {object} LiveUsersResponse
+// @Success      200    {object} responses.Envelope{data=livestream.LiveUsersResponse} "Live users; private alerts the viewer may see are first, with isPrivate=true"
+// @Failure      400    {object} responses.ErrorResponse "Invalid cursor"
+// @Failure      401    {object} responses.ErrorResponse "Missing or invalid token"
 // @Security     BearerAuth
 // @Router       /livestreams/live-users [get]
 func (h *Handler) GetLiveUsersHandler(ctx fiber.Ctx) error {

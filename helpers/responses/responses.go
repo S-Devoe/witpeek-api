@@ -5,10 +5,10 @@ import (
 )
 
 type ErrorResponse struct {
-	Message    interface{} `json:"message"`    // string or []string
-	StatusCode int         `json:"statusCode"` // HTTP status
-	Success    bool        `json:"success"`    // Always false
-	Data       interface{} `json:"data"`       // Always null
+	Message    interface{} `json:"message"`                  // string or []string
+	StatusCode int         `json:"statusCode" example:"400"` // HTTP status
+	Success    bool        `json:"success" example:"false"`  // Always false
+	Data       interface{} `json:"data"`                     // Always null
 }
 
 func SendErrorResponse(c fiber.Ctx, statusCode int, message interface{}) error {
@@ -23,9 +23,9 @@ func SendErrorResponse(c fiber.Ctx, statusCode int, message interface{}) error {
 }
 
 type SuccessResponse[T any] struct {
-	Message    string `json:"message"`
-	StatusCode int    `json:"statusCode"`
-	Success    bool   `json:"success"`
+	Message    string `json:"message" example:"success"`
+	StatusCode int    `json:"statusCode" example:"200"`
+	Success    bool   `json:"success" example:"true"`
 	Data       T      `json:"data"`
 }
 
@@ -79,4 +79,14 @@ func SendPaginatedResponse[T any](c fiber.Ctx, statusCode int, results []T, page
 	}
 	response := CreatePaginatedResponse(statusCode, results, page, limit, totalPages, finalMessage)
 	return c.Status(statusCode).JSON(response)
+}
+
+// Envelope documents the success response wrapper in Swagger. Handlers send
+// SuccessResponse[T]; swag can't resolve generic types, so annotations use
+// `responses.Envelope{data=pkg.Type}` instead. Not used at runtime.
+type Envelope struct {
+	Message    string      `json:"message" example:"success"`
+	StatusCode int         `json:"statusCode" example:"200"`
+	Success    bool        `json:"success" example:"true"`
+	Data       interface{} `json:"data"`
 }

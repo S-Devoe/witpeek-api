@@ -289,6 +289,37 @@ definitions:
     - ResourceImage
     - ResourceVideo
     - ResourceRaw
+  cloudinary.SignedUpload:
+    properties:
+      apiKey:
+        example: "123456789012345"
+        type: string
+      cloudName:
+        example: demo
+        type: string
+      params:
+        additionalProperties:
+          type: string
+        description: |-
+          Params are extra signed parameters the client must send to Cloudinary
+          unchanged (empty unless format restrictions are enabled).
+        type: object
+      publicId:
+        example: users/01JD3Q9ZK8V7TQ4XG2N6M5R1HB/avatar_1764579600
+        type: string
+      resourceType:
+        example: image
+        type: string
+      signature:
+        example: a94a8fe5ccb19ba61c4c0873d391e987982fbbd3
+        type: string
+      timestamp:
+        example: 1764579600
+        type: integer
+      uploadUrl:
+        example: https://api.cloudinary.com/v1_1/demo/image/upload
+        type: string
+    type: object
   comments.CreateCommentRequest:
     properties:
       content:
@@ -558,83 +589,115 @@ definitions:
   livestream.LiveStreamHostInfo:
     properties:
       id:
+        example: 01JD3Q9ZK8V7TQ4XG2N6M5R1HB
         type: string
       imageUrl:
+        example: https://res.cloudinary.com/demo/image/upload/avatar.jpg
         type: string
       name:
+        example: Ada Obi
         type: string
       username:
+        example: adaobi
         type: string
     type: object
   livestream.LiveStreamResponse:
     properties:
       actualStartTime:
+        example: "2026-12-01T09:00:00Z"
         type: string
       commentCount:
+        example: 3
         type: integer
       createdAt:
+        example: "2026-12-01T09:00:00Z"
         type: string
       endTime:
         type: string
       host:
         $ref: '#/definitions/livestream.LiveStreamHostInfo'
       hostId:
+        example: 01JD3Q9ZK8V7TQ4XG2N6M5R1HB
         type: string
       id:
+        example: 01JD3QB2W4R0F6M8K1T7Y9C3PZ
         type: string
       latitude:
+        example: 6.5244
         type: number
       locationCode:
+        example: NG-LA
         type: string
       longitude:
+        example: 3.3792
         type: number
       peakViewerCount:
+        example: 6
         type: integer
       roomId:
+        example: room_01JD3QB2W4R0F6M8K1T7Y9C3Q0
         type: string
       shareCount:
+        example: 0
         type: integer
       status:
-        $ref: '#/definitions/db.LiveStreamStatus'
+        allOf:
+        - $ref: '#/definitions/db.LiveStreamStatus'
+        example: live
       streamCredentials:
         allOf:
         - $ref: '#/definitions/livestream.StreamCredentials'
         description: GetStream authentication
       streamId:
+        example: 01JD3QB2W4R0F6M8K1T7Y9C3PZ
         type: string
       totalViews:
+        example: 9
         type: integer
       updatedAt:
+        example: "2026-12-01T09:05:00Z"
         type: string
       viewerCount:
+        example: 4
         type: integer
     type: object
   livestream.LiveUserResponse:
     properties:
       hostId:
+        example: 01JD3Q9ZK8V7TQ4XG2N6M5R1HB
         type: string
       hostImageUrl:
+        example: https://res.cloudinary.com/demo/image/upload/avatar.jpg
         type: string
       hostName:
+        example: Ada Obi
         type: string
       hostUsername:
+        example: adaobi
         type: string
       id:
+        example: 01JD3QB2W4R0F6M8K1T7Y9C3PZ
         type: string
       isPrivate:
         description: |-
           IsPrivate is true for a private alert, which is only returned to the
           host and the host's trusted contacts.
+        example: false
         type: boolean
       latitude:
+        example: 6.5244
         type: number
       locationCode:
+        example: NG-LA
         type: string
       longitude:
+        example: 3.3792
         type: number
       streamId:
+        example: 01JD3QB2W4R0F6M8K1T7Y9C3PZ
         type: string
       viewerCount:
+        example: 4
         type: integer
     type: object
   livestream.LiveUsersResponse:
@@ -651,58 +714,80 @@ definitions:
   livestream.MyActiveLiveStreamResponse:
     properties:
       actualStartTime:
+        example: "2026-12-01T09:00:00Z"
         type: string
       commentCount:
+        example: 3
         type: integer
       createdAt:
+        example: "2026-12-01T09:00:00Z"
         type: string
       endTime:
         type: string
       host:
         $ref: '#/definitions/livestream.LiveStreamHostInfo'
       hostId:
+        example: 01JD3Q9ZK8V7TQ4XG2N6M5R1HB
         type: string
       id:
+        example: 01JD3QB2W4R0F6M8K1T7Y9C3PZ
         type: string
       isPrivate:
+        example: false
         type: boolean
       latitude:
+        example: 6.5244
         type: number
       locationCode:
+        example: NG-LA
         type: string
       longitude:
+        example: 3.3792
         type: number
       peakViewerCount:
+        example: 6
         type: integer
       roomId:
+        example: room_01JD3QB2W4R0F6M8K1T7Y9C3Q0
         type: string
       shareCount:
+        example: 0
         type: integer
       status:
-        $ref: '#/definitions/db.LiveStreamStatus'
+        allOf:
+        - $ref: '#/definitions/db.LiveStreamStatus'
+        example: live
       streamCredentials:
         allOf:
         - $ref: '#/definitions/livestream.StreamCredentials'
         description: GetStream authentication
       streamId:
+        example: 01JD3QB2W4R0F6M8K1T7Y9C3PZ
         type: string
       totalViews:
+        example: 9
         type: integer
       updatedAt:
+        example: "2026-12-01T09:05:00Z"
         type: string
       viewerCount:
+        example: 4
         type: integer
     type: object
   livestream.StreamCredentials:
     properties:
       callID:
+        example: 01JD3QB2W4R0F6M8K1T7Y9C3PZ
         type: string
       callType:
         description: '"livestream" or "default"'
+        example: livestream
         type: string
       userID:
+        example: 01JD3Q9ZK8V7TQ4XG2N6M5R1HB
         type: string
       userToken:
+        example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
         type: string
     type: object
   livestream.WebhookCall:
@@ -943,6 +1028,19 @@ definitions:
       viewed:
         type: boolean
     type: object
+  responses.Envelope:
+    properties:
+      data: {}
+      message:
+        example: success
+        type: string
+      statusCode:
+        example: 200
+        type: integer
+      success:
+        example: true
+        type: boolean
+    type: object
   responses.ErrorResponse:
     properties:
       data:
@@ -951,9 +1049,11 @@ definitions:
         description: string or []string
       statusCode:
         description: HTTP status
+        example: 400
         type: integer
       success:
         description: Always false
+        example: false
         type: boolean
     type: object
   trustedcontacts.MessageResponse:
@@ -1013,39 +1113,55 @@ definitions:
   users.DeleteAccountResponse:
     properties:
       message:
+        example: Your account has been deleted
         type: string
     type: object
   users.MedicalInfoResponse:
     properties:
       allergies:
+        example:
+        - penicillin
         items:
           type: string
         type: array
       bloodType:
+        example: O+
         type: string
       clinicName:
+        example: Lagoon Hospital
         type: string
       clinicPhone:
+        example: "+2348031112222"
         type: string
       createdAt:
+        example: "2026-11-01T09:00:00Z"
         type: string
       emergencyNotes:
+        example: Inhaler in left jacket pocket
         type: string
       id:
+        example: 01JD3QC7H2M9V4P6X8B1N3R5TS
         type: string
       medicalConditions:
+        example:
+        - asthma
         items:
           type: string
         type: array
       medications:
+        example:
+        - ventolin
         items:
           type: string
         type: array
       organDonor:
+        example: false
         type: boolean
       shareInfo:
+        example: true
         type: boolean
       updatedAt:
+        example: "2026-11-20T09:00:00Z"
         type: string
     type: object
   users.ToggleUserLocationResponse:
@@ -1173,58 +1289,83 @@ definitions:
   users.UserResponseWithLocation:
     properties:
       country:
+        example: NG
         type: string
       countryDialCode:
+        example: "+234"
         type: string
       createdAt:
+        example: "2026-11-01T09:00:00Z"
         type: string
       email:
+        example: ada@example.com
         type: string
       firstName:
+        example: Ada
         type: string
       fullPhoneNumber:
+        example: "+2348031234567"
         type: string
       id:
+        example: 01JD3Q9ZK8V7TQ4XG2N6M5R1HB
         type: string
       imageUrl:
+        example: https://res.cloudinary.com/demo/image/upload/users/01JD3Q9ZK8V7TQ4XG2N6M5R1HB/avatar_1764579600.jpg
         type: string
       isAccountVerified:
+        example: true
         type: boolean
       isSuspended:
+        example: false
         type: boolean
       lastName:
+        example: Obi
         type: string
       latitude:
+        example: 6.5244
         type: number
       likesCount:
+        example: 48
         type: integer
       locationEnabled:
+        example: true
         type: boolean
       longitude:
+        example: 3.3792
         type: number
       medicalInfo:
         $ref: '#/definitions/users.MedicalInfoResponse'
       name:
+        example: Ada Obi
         type: string
       pendingEmail:
         description: |-
           PendingEmail is set when an email change is waiting for the OTP sent to
           the new address (POST /users/me/email/verify). Email stays unchanged
           until then.
+        example: ada.new@example.com
         type: string
       phoneNumber:
+        example: "8031234567"
         type: string
       postCount:
+        example: 12
         type: integer
       profileType:
-        $ref: '#/definitions/db.UserProfileType'
+        allOf:
+        - $ref: '#/definitions/db.UserProfileType'
+        example: civilian
       responseCount:
+        example: 2
         type: integer
       trustedContactCount:
+        example: 3
         type: integer
       updatedAt:
+        example: "2026-12-01T09:00:00Z"
         type: string
       username:
+        example: adaobi
         type: string
     type: object
   users.VerifyEmailChangeRequest:
@@ -1996,8 +2137,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates a new live stream and sends notifications to followers
-        and nearby users
+      description: |-
+        Starts a live stream (alert). Who is notified and who can see it on the map follows the host's alert
+        settings at the moment it starts: public alerts notify followers, trusted contacts and nearby users and
+        show on the map for everyone; private alerts notify and are visible only to the host's trusted contacts.
       parameters:
       - description: Live stream details
         in: body
@@ -2008,10 +2151,24 @@ paths:
       produces:
       - application/json
       responses:
-        "201":
-          description: Created
+        "200":
+          description: Stream created with host credentials
           schema:
-            $ref: '#/definitions/livestream.LiveStreamResponse'
+            allOf:
+            - $ref: '#/definitions/responses.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/livestream.LiveStreamResponse'
+              type: object
+        "409":
+          description: You already have an ongoing stream; call GET /livestreams/me/active
+            to rejoin or end it
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "422":
+          description: Validation failed
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Create Live Stream
@@ -2106,9 +2263,23 @@ paths:
       - application/json
       responses:
         "200":
-          description: OK
+          description: Live users; private alerts the viewer may see are first, with
+            isPrivate=true
           schema:
-            $ref: '#/definitions/livestream.LiveUsersResponse'
+            allOf:
+            - $ref: '#/definitions/responses.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/livestream.LiveUsersResponse'
+              type: object
+        "400":
+          description: Invalid cursor
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "401":
+          description: Missing or invalid token
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get Live Users
@@ -2125,9 +2296,18 @@ paths:
       - application/json
       responses:
         "200":
-          description: OK
+          description: Ongoing stream with fresh host credentials (streamCredentials)
           schema:
-            $ref: '#/definitions/livestream.MyActiveLiveStreamResponse'
+            allOf:
+            - $ref: '#/definitions/responses.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/livestream.MyActiveLiveStreamResponse'
+              type: object
+        "401":
+          description: Missing or invalid token
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
         "404":
           description: No ongoing live stream
           schema:
@@ -2274,7 +2454,9 @@ paths:
     delete:
       consumes:
       - application/json
-      description: Deactivate a device token (logout, uninstall, etc.)
+      description: |-
+        Deactivates one of the logged-in user's device tokens (logout, uninstall, etc.). Requires a Bearer
+        token; tokens registered to other users return 404.
       parameters:
       - description: Device token to deactivate
         in: path
@@ -2287,7 +2469,20 @@ paths:
         "200":
           description: Device deactivated successfully
           schema:
-            $ref: '#/definitions/notifications.DeleteDeviceTokenResponse'
+            allOf:
+            - $ref: '#/definitions/responses.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/notifications.DeleteDeviceTokenResponse'
+              type: object
+        "401":
+          description: Missing or invalid token
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "404":
+          description: No such device for this user
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Deactivate device token
@@ -2297,7 +2492,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Register a device token for push notifications
+      description: |-
+        Registers a device token for push notifications for the logged-in user. Requires a Bearer token:
+        the device is always bound to the token's user, and any userId in the body is ignored (kept only so
+        older app versions aren't rejected).
       parameters:
       - description: Device registration data
         in: body
@@ -2311,7 +2509,20 @@ paths:
         "200":
           description: Device registered successfully
           schema:
-            $ref: '#/definitions/notifications.RegisterDeviceResponse'
+            allOf:
+            - $ref: '#/definitions/responses.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/notifications.RegisterDeviceResponse'
+              type: object
+        "401":
+          description: Missing or invalid token
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "422":
+          description: Validation failed
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Register device token
@@ -2636,7 +2847,12 @@ paths:
     post:
       consumes:
       - application/json
-      description: Uploads a file to the server and returns a signed upload URL
+      description: |-
+        Returns a signature for uploading one file directly to Cloudinary (POST the file to uploadUrl with
+        api_key, timestamp, public_id and signature). The server builds public_id under users/<your id>/ from a
+        sanitised fileName, so send back the returned publicId unchanged. When the server has
+        UPLOAD_RESTRICT_FORMATS enabled, the response also has "params" (e.g. allowed_formats) that must be sent
+        to Cloudinary as-is, or the upload is rejected.
       parameters:
       - description: File name and type for upload
         in: body
@@ -2646,10 +2862,28 @@ paths:
           $ref: '#/definitions/upload.UploadRequesParams'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "200":
+          description: Signed upload parameters
+          schema:
+            allOf:
+            - $ref: '#/definitions/responses.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/cloudinary.SignedUpload'
+              type: object
+        "401":
+          description: Missing or invalid token
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "422":
+          description: 'fileName/fileType missing or invalid (fileType: image, video,
+            raw)'
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Upload a file
+      summary: Get a signed Cloudinary upload
       tags:
       - upload
   /users/{id}:
@@ -2724,7 +2958,16 @@ paths:
         "200":
           description: Account deleted
           schema:
-            $ref: '#/definitions/users.DeleteAccountResponse'
+            allOf:
+            - $ref: '#/definitions/responses.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/users.DeleteAccountResponse'
+              type: object
+        "401":
+          description: Missing/invalid token, or the account was already deleted
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
         "404":
           description: Account not found or already deleted
           schema:
@@ -2753,7 +2996,12 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Updates the profile of the currently logged-in user
+      description: |-
+        Updates the profile of the currently logged-in user. All fields are optional.
+        Email changes are verified: sending a different email does NOT change it yet. A 4-digit code is
+        emailed to the new address and the response's pendingEmail is set; the current email stays until
+        POST /users/me/email/verify confirms the code (valid 15 minutes). Other fields in the same request are
+        applied immediately.
       parameters:
       - description: User details for profile update
         in: body
@@ -2765,12 +3013,30 @@ paths:
       - application/json
       responses:
         "200":
-          description: User profile updated successfully
+          description: User profile updated successfully (pendingEmail set if an email
+            change is waiting for verification)
           schema:
-            $ref: '#/definitions/users.UserResponseWithLocation'
+            allOf:
+            - $ref: '#/definitions/responses.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/users.UserResponseWithLocation'
+              type: object
+        "409":
+          description: Username or email already in use
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "422":
+          description: Validation failed
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "429":
+          description: A verification code was requested less than a minute ago
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Update logged-in user's name and image
+      summary: Update logged-in user's profile
       tags:
       - users
   /users/me/email/verify:
@@ -2791,15 +3057,29 @@ paths:
       - application/json
       responses:
         "200":
-          description: Email updated
+          description: Email updated; data is the updated profile
           schema:
-            $ref: '#/definitions/users.UserResponseWithLocation'
+            allOf:
+            - $ref: '#/definitions/responses.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/users.UserResponseWithLocation'
+              type: object
         "400":
-          description: No pending change, or invalid/expired OTP
+          description: No pending change (or it expired after 15 minutes), invalid/expired
+            OTP, or too many wrong attempts (request a new code)
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "401":
+          description: Missing or invalid token
           schema:
             $ref: '#/definitions/responses.ErrorResponse'
         "409":
           description: Email taken by another account in the meantime
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "422":
+          description: otp missing
           schema:
             $ref: '#/definitions/responses.ErrorResponse'
       security:

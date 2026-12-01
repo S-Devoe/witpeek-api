@@ -18,7 +18,7 @@ import (
 )
 
 type DeleteAccountResponse struct {
-	Message string `json:"message"`
+	Message string `json:"message" example:"Your account has been deleted"`
 }
 
 // @Summary Delete my account
@@ -28,7 +28,8 @@ type DeleteAccountResponse struct {
 // @Description The remaining data is permanently deleted after 2 years.
 // @Tags users
 // @Produce json
-// @Success 200 {object} DeleteAccountResponse "Account deleted"
+// @Success 200 {object} responses.Envelope{data=users.DeleteAccountResponse} "Account deleted"
+// @Failure 401 {object} responses.ErrorResponse "Missing/invalid token, or the account was already deleted"
 // @Failure 404 {object} responses.ErrorResponse "Account not found or already deleted"
 // @Security BearerAuth
 // @Router /users/me [delete]

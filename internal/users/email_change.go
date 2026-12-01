@@ -72,9 +72,11 @@ func (h *Handler) startEmailChange(ctx fiber.Ctx, userID, newEmail string) (ok b
 // @Tags users
 // @Produce json
 // @Param body body VerifyEmailChangeRequest true "OTP sent to the new email"
-// @Success 200 {object} UserResponseWithLocation "Email updated"
-// @Failure 400 {object} responses.ErrorResponse "No pending change, or invalid/expired OTP"
+// @Success 200 {object} responses.Envelope{data=users.UserResponseWithLocation} "Email updated; data is the updated profile"
+// @Failure 400 {object} responses.ErrorResponse "No pending change (or it expired after 15 minutes), invalid/expired OTP, or too many wrong attempts (request a new code)"
+// @Failure 401 {object} responses.ErrorResponse "Missing or invalid token"
 // @Failure 409 {object} responses.ErrorResponse "Email taken by another account in the meantime"
+// @Failure 422 {object} responses.ErrorResponse "otp missing"
 // @Security BearerAuth
 // @Router /users/me/email/verify [post]
 func (h *Handler) VerifyEmailChangeHandler(ctx fiber.Ctx) error {

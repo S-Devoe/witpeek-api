@@ -17,7 +17,7 @@ import (
 // credentials, so the app can rejoin it (to continue or end it).
 type MyActiveLiveStreamResponse struct {
 	LiveStreamResponse
-	IsPrivate bool `json:"isPrivate"`
+	IsPrivate bool `json:"isPrivate" example:"false"`
 }
 
 // GetMyActiveLiveStreamHandler returns the caller's ongoing live stream.
@@ -29,7 +29,8 @@ type MyActiveLiveStreamResponse struct {
 // @Tags livestreams
 // @Produce json
 // @Security BearerAuth
-// @Success 200 {object} MyActiveLiveStreamResponse
+// @Success 200 {object} responses.Envelope{data=livestream.MyActiveLiveStreamResponse} "Ongoing stream with fresh host credentials (streamCredentials)"
+// @Failure 401 {object} responses.ErrorResponse "Missing or invalid token"
 // @Failure 404 {object} responses.ErrorResponse "No ongoing live stream"
 // @Router /livestreams/me/active [get]
 func (h *Handler) GetMyActiveLiveStreamHandler(ctx fiber.Ctx) error {

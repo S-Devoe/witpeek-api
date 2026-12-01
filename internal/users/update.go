@@ -19,12 +19,19 @@ import (
 )
 
 // @Accept json
-// @Summary Update logged-in user's name and image
-// @Description Updates the profile of the currently logged-in user
+// @Summary Update logged-in user's profile
+// @Description Updates the profile of the currently logged-in user. All fields are optional.
+// @Description Email changes are verified: sending a different email does NOT change it yet. A 4-digit code is
+// @Description emailed to the new address and the response's pendingEmail is set; the current email stays until
+// @Description POST /users/me/email/verify confirms the code (valid 15 minutes). Other fields in the same request are
+// @Description applied immediately.
 // @Tags users
 // @Produce json
 // @Param body body UpdateUserRequest true "User details for profile update"
-// @Success 200 {object} UserResponseWithLocation "User profile updated successfully"
+// @Success 200 {object} responses.Envelope{data=users.UserResponseWithLocation} "User profile updated successfully (pendingEmail set if an email change is waiting for verification)"
+// @Failure 409 {object} responses.ErrorResponse "Username or email already in use"
+// @Failure 422 {object} responses.ErrorResponse "Validation failed"
+// @Failure 429 {object} responses.ErrorResponse "A verification code was requested less than a minute ago"
 // @Security BearerAuth
 // @Router /users/me [patch]
 func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {

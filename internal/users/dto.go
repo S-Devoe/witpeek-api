@@ -9,18 +9,18 @@ import (
 
 // MedicalInfoResponse is the response DTO for medical info
 type MedicalInfoResponse struct {
-	ID                string   `json:"id"`
-	BloodType         *string  `json:"bloodType,omitempty"`
-	Allergies         []string `json:"allergies,omitempty"`
-	Medications       []string `json:"medications,omitempty"`
-	MedicalConditions []string `json:"medicalConditions,omitempty"`
-	EmergencyNotes    *string  `json:"emergencyNotes,omitempty"`
-	OrganDonor        *bool    `json:"organDonor,omitempty"`
-	ClinicName        *string  `json:"clinicName,omitempty"`
-	ClinicPhone       *string  `json:"clinicPhone,omitempty"`
-	ShareInfo         bool     `json:"shareInfo"`
-	CreatedAt         *string  `json:"createdAt,omitempty"`
-	UpdatedAt         *string  `json:"updatedAt,omitempty"`
+	ID                string   `json:"id" example:"01JD3QC7H2M9V4P6X8B1N3R5TS"`
+	BloodType         *string  `json:"bloodType,omitempty" example:"O+"`
+	Allergies         []string `json:"allergies,omitempty" example:"penicillin"`
+	Medications       []string `json:"medications,omitempty" example:"ventolin"`
+	MedicalConditions []string `json:"medicalConditions,omitempty" example:"asthma"`
+	EmergencyNotes    *string  `json:"emergencyNotes,omitempty" example:"Inhaler in left jacket pocket"`
+	OrganDonor        *bool    `json:"organDonor,omitempty" example:"false"`
+	ClinicName        *string  `json:"clinicName,omitempty" example:"Lagoon Hospital"`
+	ClinicPhone       *string  `json:"clinicPhone,omitempty" example:"+2348031112222"`
+	ShareInfo         bool     `json:"shareInfo" example:"true"`
+	CreatedAt         *string  `json:"createdAt,omitempty" example:"2026-11-01T09:00:00Z"`
+	UpdatedAt         *string  `json:"updatedAt,omitempty" example:"2026-11-20T09:00:00Z"`
 }
 
 // ToMedicalInfoResponse converts a db.MedicalInfo to a MedicalInfoResponse
@@ -84,34 +84,34 @@ type UserResponse struct {
 }
 
 type UserResponseWithLocation struct {
-	ID                  string               `json:"id"`
-	Name                *string              `json:"name"`
-	PhoneNumber         string               `json:"phoneNumber"`
-	CountryDialCode     string               `json:"countryDialCode"`
-	Country             string               `json:"country"`
-	IsAccountVerified   bool                 `json:"isAccountVerified"`
-	IsSuspended         bool                 `json:"isSuspended"`
-	ImageUrl            *string              `json:"imageUrl"`
-	FullPhoneNumber     string               `json:"fullPhoneNumber"`
-	Email               *string              `json:"email"`
-	FirstName           *string              `json:"firstName"`
-	LastName            *string              `json:"lastName"`
-	Username            *string              `json:"username"`
-	ProfileType         db.UserProfileType   `json:"profileType"`
-	LocationEnabled     bool                 `json:"locationEnabled"`
-	Latitude            float64              `json:"latitude"`
-	Longitude           float64              `json:"longitude"`
-	ResponseCount       int32                `json:"responseCount"`
-	TrustedContactCount int32                `json:"trustedContactCount"`
-	PostCount           int32                `json:"postCount"`
-	LikesCount          int32                `json:"likesCount"`
+	ID                  string               `json:"id" example:"01JD3Q9ZK8V7TQ4XG2N6M5R1HB"`
+	Name                *string              `json:"name" example:"Ada Obi"`
+	PhoneNumber         string               `json:"phoneNumber" example:"8031234567"`
+	CountryDialCode     string               `json:"countryDialCode" example:"+234"`
+	Country             string               `json:"country" example:"NG"`
+	IsAccountVerified   bool                 `json:"isAccountVerified" example:"true"`
+	IsSuspended         bool                 `json:"isSuspended" example:"false"`
+	ImageUrl            *string              `json:"imageUrl" example:"https://res.cloudinary.com/demo/image/upload/users/01JD3Q9ZK8V7TQ4XG2N6M5R1HB/avatar_1764579600.jpg"`
+	FullPhoneNumber     string               `json:"fullPhoneNumber" example:"+2348031234567"`
+	Email               *string              `json:"email" example:"ada@example.com"`
+	FirstName           *string              `json:"firstName" example:"Ada"`
+	LastName            *string              `json:"lastName" example:"Obi"`
+	Username            *string              `json:"username" example:"adaobi"`
+	ProfileType         db.UserProfileType   `json:"profileType" example:"civilian"`
+	LocationEnabled     bool                 `json:"locationEnabled" example:"true"`
+	Latitude            float64              `json:"latitude" example:"6.5244"`
+	Longitude           float64              `json:"longitude" example:"3.3792"`
+	ResponseCount       int32                `json:"responseCount" example:"2"`
+	TrustedContactCount int32                `json:"trustedContactCount" example:"3"`
+	PostCount           int32                `json:"postCount" example:"12"`
+	LikesCount          int32                `json:"likesCount" example:"48"`
 	MedicalInfo         *MedicalInfoResponse `json:"medicalInfo,omitempty"`
 	// PendingEmail is set when an email change is waiting for the OTP sent to
 	// the new address (POST /users/me/email/verify). Email stays unchanged
 	// until then.
-	PendingEmail *string   `json:"pendingEmail,omitempty"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	PendingEmail *string   `json:"pendingEmail,omitempty" example:"ada.new@example.com"`
+	CreatedAt    time.Time `json:"createdAt" example:"2026-11-01T09:00:00Z"`
+	UpdatedAt    time.Time `json:"updatedAt" example:"2026-12-01T09:00:00Z"`
 }
 
 // Struct shown to other users — phone number info is removed

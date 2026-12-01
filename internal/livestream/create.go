@@ -16,13 +16,17 @@ import (
 
 // CreateLiveStreamHandler creates a new live stream
 // @Summary Create Live Stream
-// @Description Creates a new live stream and sends notifications to followers and nearby users
+// @Description Starts a live stream (alert). Who is notified and who can see it on the map follows the host's alert
+// @Description settings at the moment it starts: public alerts notify followers, trusted contacts and nearby users and
+// @Description show on the map for everyone; private alerts notify and are visible only to the host's trusted contacts.
 // @Tags livestreams
 // @Accept json
 // @Produce json
 // @Security BearerAuth
 // @Param body body CreateLiveStreamRequest true "Live stream details"
-// @Success 201 {object} LiveStreamResponse
+// @Success 200 {object} responses.Envelope{data=livestream.LiveStreamResponse} "Stream created with host credentials"
+// @Failure 409 {object} responses.ErrorResponse "You already have an ongoing stream; call GET /livestreams/me/active to rejoin or end it"
+// @Failure 422 {object} responses.ErrorResponse "Validation failed"
 // @Router /livestreams [post]
 func (h *Handler) CreateLiveStreamHandler(ctx fiber.Ctx) error {
 	var req CreateLiveStreamRequest
