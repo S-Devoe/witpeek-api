@@ -12,10 +12,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const cancelUserActiveIncidentResponses = `-- name: CancelUserActiveIncidentResponses :exec
+UPDATE incident_responders
+SET status = 'cancelled', cancelled_at = now()
+WHERE responder_id = $1 AND status = 'active'
+`
+
+func (q *Queries) CancelUserActiveIncidentResponses(ctx context.Context, responderID string) error {
+	_, err := q.db.Exec(ctx, cancelUserActiveIncidentResponses, responderID)
+	return err
+}
+
 const countNearbyUsersForNotification = `-- name: CountNearbyUsersForNotification :one
 SELECT COUNT(DISTINCT u.id) as count
 FROM users u
 WHERE u.id != $1
+  AND u.deleted_at IS NULL
   AND u.location IS NOT NULL
   AND ST_DWithin(
       u.location,
@@ -46,7 +58,7 @@ func (q *Queries) CountNearbyUsersForNotification(ctx context.Context, arg Count
 const createUserPartial = `-- name: CreateUserPartial :one
 INSERT INTO users (id, phone_number, country_dial_code, country, email)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled, post_count, likes_count, country_code, state_code
+RETURNING id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled, post_count, likes_count, country_code, state_code, deleted_at
 `
 
 type CreateUserPartialParams struct {
@@ -91,6 +103,7 @@ func (q *Queries) CreateUserPartial(ctx context.Context, arg CreateUserPartialPa
 		&i.LikesCount,
 		&i.CountryCode,
 		&i.StateCode,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -115,6 +128,81 @@ WHERE id = $1
 func (q *Queries) DecrementUserTrustedContactCount(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, decrementUserTrustedContactCount, id)
 	return err
+}
+
+const deleteUserDevices = `-- name: DeleteUserDevices :exec
+DELETE FROM user_devices
+WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserDevices(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteUserDevices, userID)
+	return err
+}
+
+const deleteUserFollows = `-- name: DeleteUserFollows :exec
+DELETE FROM follows
+WHERE follower_id = $1 OR followed_id = $1
+`
+
+func (q *Queries) DeleteUserFollows(ctx context.Context, followerID string) error {
+	_, err := q.db.Exec(ctx, deleteUserFollows, followerID)
+	return err
+}
+
+const deleteUserTrustedContacts = `-- name: DeleteUserTrustedContacts :many
+DELETE FROM trusted_contacts
+WHERE user_id = $1 OR contact_id = $1
+RETURNING user_id
+`
+
+// Removes the user's trusted-contact links in both directions and returns the
+// owners of the removed rows so their trusted_contact_count can be fixed.
+func (q *Queries) DeleteUserTrustedContacts(ctx context.Context, userID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteUserTrustedContacts, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const endUserLiveStreams = `-- name: EndUserLiveStreams :many
+UPDATE live_streams
+SET status = 'ended', end_time = now()
+WHERE host_id = $1 AND status IN ('live', 'scheduled') AND deleted_at IS NULL
+RETURNING id
+`
+
+func (q *Queries) EndUserLiveStreams(ctx context.Context, hostID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, endUserLiveStreams, hostID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getAnotherUserProfile = `-- name: GetAnotherUserProfile :one
@@ -145,7 +233,7 @@ SELECT
           AND tc.contact_id = u.id
     ) AS is_trusted_contact
 FROM users u
-WHERE u.id = $2
+WHERE u.id = $2 AND u.deleted_at IS NULL
 `
 
 type GetAnotherUserProfileParams struct {
@@ -194,6 +282,30 @@ func (q *Queries) GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserP
 	return i, err
 }
 
+const getCommentIDsLikedByUser = `-- name: GetCommentIDsLikedByUser :many
+SELECT comment_id FROM comment_likes WHERE user_id = $1
+`
+
+func (q *Queries) GetCommentIDsLikedByUser(ctx context.Context, userID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, getCommentIDsLikedByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var comment_id string
+		if err := rows.Scan(&comment_id); err != nil {
+			return nil, err
+		}
+		items = append(items, comment_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getLoggedInUserWithMedicalInfo = `-- name: GetLoggedInUserWithMedicalInfo :one
 SELECT
   u.id,
@@ -233,7 +345,7 @@ SELECT
   m.updated_at AS medical_updated_at
 FROM users u
 LEFT JOIN medical_info m ON m.user_id = u.id
-WHERE u.id = $1
+WHERE u.id = $1 AND u.deleted_at IS NULL
 LIMIT 1
 `
 
@@ -322,6 +434,7 @@ const getNearbyUserIDsNotification = `-- name: GetNearbyUserIDsNotification :man
 SELECT DISTINCT u.id
 FROM users u
 WHERE u.id != $2
+  AND u.deleted_at IS NULL
   AND u.location IS NOT NULL
   AND ST_DWithin(
       u.location,
@@ -383,8 +496,10 @@ SELECT
   u.profile_type,
   u.image_url,
   u.country,
-  COALESCE(ST_Y(location::geometry), 0)::float8 AS latitude,
-  COALESCE(ST_X(location::geometry), 0)::float8 AS longitude,
+  -- Other users' positions are rounded to 3 decimals (~110 m) so the API
+  -- can't be used to pinpoint someone (e.g. their home) by querying around them.
+  ROUND(COALESCE(ST_Y(location::geometry), 0)::numeric, 3)::float8 AS latitude,
+  ROUND(COALESCE(ST_X(location::geometry), 0)::numeric, 3)::float8 AS longitude,
   EXISTS (
     SELECT 1 FROM follows f
     WHERE f.follower_id = $3
@@ -393,6 +508,7 @@ SELECT
 FROM users u
 WHERE u.location IS NOT NULL
 AND u.location_enabled = true
+AND u.deleted_at IS NULL
 AND ST_DWithin(u.location, ST_MakePoint($4::float8, $5::float8)::geography, $6::float8)
 AND u.id != $3
 ORDER BY ST_Distance(u.location, ST_MakePoint($4::float8, $5::float8)::geography)
@@ -465,6 +581,7 @@ const getNearbyUsersCount = `-- name: GetNearbyUsersCount :one
 SELECT COUNT(*) FROM users
 WHERE location IS NOT NULL
 AND location_enabled = true
+AND deleted_at IS NULL
 AND ST_DWithin(location, ST_MakePoint($1::float8, $2::float8)::geography, $3::float8)
 AND id != $4
 `
@@ -486,6 +603,54 @@ func (q *Queries) GetNearbyUsersCount(ctx context.Context, arg GetNearbyUsersCou
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const getPostIDsCommentedByUser = `-- name: GetPostIDsCommentedByUser :many
+SELECT DISTINCT post_id FROM comments WHERE author_id = $1
+`
+
+func (q *Queries) GetPostIDsCommentedByUser(ctx context.Context, authorID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, getPostIDsCommentedByUser, authorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var post_id string
+		if err := rows.Scan(&post_id); err != nil {
+			return nil, err
+		}
+		items = append(items, post_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getPostIDsLikedByUser = `-- name: GetPostIDsLikedByUser :many
+SELECT post_id FROM post_likes WHERE user_id = $1
+`
+
+func (q *Queries) GetPostIDsLikedByUser(ctx context.Context, userID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, getPostIDsLikedByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var post_id string
+		if err := rows.Scan(&post_id); err != nil {
+			return nil, err
+		}
+		items = append(items, post_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
@@ -513,7 +678,7 @@ SELECT
   likes_count,
   created_at,
   updated_at FROM users
-WHERE email = $1
+WHERE email = $1 AND deleted_at IS NULL
 LIMIT 1
 `
 
@@ -575,7 +740,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUse
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled, post_count, likes_count, country_code, state_code FROM users
+SELECT id, first_name, last_name, name, username, phone_number, country_dial_code, country, is_account_verified, is_suspended, image_url, full_phone_number, email, profile_type, response_count, trusted_contact_count, created_at, updated_at, location, location_enabled, post_count, likes_count, country_code, state_code, deleted_at FROM users
 WHERE id = $1
 LIMIT 1
 `
@@ -608,6 +773,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.LikesCount,
 		&i.CountryCode,
 		&i.StateCode,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -637,7 +803,8 @@ SELECT
   likes_count,
   created_at,
   updated_at FROM users
-WHERE id = $1 OR email = $2 OR full_phone_number = $3
+WHERE (id = $1 OR email = $2 OR full_phone_number = $3)
+  AND deleted_at IS NULL
 LIMIT 1
 `
 
@@ -736,6 +903,56 @@ func (q *Queries) GetUserFeedLocation(ctx context.Context, id string) (GetUserFe
 	return i, err
 }
 
+const getUsersDueForHardDelete = `-- name: GetUsersDueForHardDelete :many
+SELECT id
+FROM users
+WHERE deleted_at IS NOT NULL
+  AND deleted_at < $2::timestamptz
+ORDER BY deleted_at ASC
+LIMIT $1
+`
+
+type GetUsersDueForHardDeleteParams struct {
+	Limit         int32     `json:"limit"`
+	DeletedBefore time.Time `json:"deletedBefore"`
+}
+
+func (q *Queries) GetUsersDueForHardDelete(ctx context.Context, arg GetUsersDueForHardDeleteParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, getUsersDueForHardDelete, arg.Limit, arg.DeletedBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const hardDeleteUser = `-- name: HardDeleteUser :execrows
+DELETE FROM users
+WHERE id = $1 AND deleted_at IS NOT NULL
+`
+
+// Permanently removes a soft-deleted account. Every foreign key to users is
+// ON DELETE CASCADE (or SET NULL for chats.created_by), so dependent rows go
+// with it. Guarded on deleted_at so an active account can never be removed.
+func (q *Queries) HardDeleteUser(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, hardDeleteUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const incrementUserPostCount = `-- name: IncrementUserPostCount :exec
 UPDATE users
 SET post_count = post_count + 1
@@ -788,6 +1005,55 @@ func (q *Queries) RecalculateAllUsersLikesCounts(ctx context.Context) error {
 	return err
 }
 
+const recalculateCommentLikeCounts = `-- name: RecalculateCommentLikeCounts :exec
+UPDATE comments c
+SET likes_count = (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id)
+WHERE c.id = ANY($1::text[])
+`
+
+func (q *Queries) RecalculateCommentLikeCounts(ctx context.Context, commentIds []string) error {
+	_, err := q.db.Exec(ctx, recalculateCommentLikeCounts, commentIds)
+	return err
+}
+
+const recalculatePostCommentCounts = `-- name: RecalculatePostCommentCounts :exec
+UPDATE posts p
+SET comments_count = (
+    SELECT COUNT(*) FROM comments c
+    WHERE c.post_id = p.id AND c.deleted_at IS NULL
+)
+WHERE p.id = ANY($1::text[])
+`
+
+func (q *Queries) RecalculatePostCommentCounts(ctx context.Context, postIds []string) error {
+	_, err := q.db.Exec(ctx, recalculatePostCommentCounts, postIds)
+	return err
+}
+
+const recalculatePostLikeCounts = `-- name: RecalculatePostLikeCounts :exec
+UPDATE posts p
+SET likes_count = (SELECT COUNT(*) FROM post_likes pl WHERE pl.post_id = p.id)
+WHERE p.id = ANY($1::text[])
+`
+
+func (q *Queries) RecalculatePostLikeCounts(ctx context.Context, postIds []string) error {
+	_, err := q.db.Exec(ctx, recalculatePostLikeCounts, postIds)
+	return err
+}
+
+const recalculateTrustedContactCounts = `-- name: RecalculateTrustedContactCounts :exec
+UPDATE users u
+SET trusted_contact_count = (
+    SELECT COUNT(*) FROM trusted_contacts tc WHERE tc.user_id = u.id
+)
+WHERE u.id = ANY($1::text[])
+`
+
+func (q *Queries) RecalculateTrustedContactCounts(ctx context.Context, userIds []string) error {
+	_, err := q.db.Exec(ctx, recalculateTrustedContactCounts, userIds)
+	return err
+}
+
 const recalculateUserLikesCount = `-- name: RecalculateUserLikesCount :exec
 UPDATE users u
 SET likes_count = (
@@ -802,6 +1068,22 @@ WHERE u.id = $1
 
 func (q *Queries) RecalculateUserLikesCount(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, recalculateUserLikesCount, id)
+	return err
+}
+
+const recalculateUserPostCount = `-- name: RecalculateUserPostCount :exec
+UPDATE users u
+SET post_count = (
+    SELECT COUNT(*) FROM posts p
+    WHERE p.author_id = u.id AND p.deleted_at IS NULL
+)
+WHERE u.id = $1
+`
+
+// Idempotent replacement for increment/decrement: safe under RabbitMQ
+// redelivery and concurrent creates/deletes.
+func (q *Queries) RecalculateUserPostCount(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, recalculateUserPostCount, id)
 	return err
 }
 
@@ -824,6 +1106,7 @@ SELECT
 FROM users u
 WHERE u.id != $3
   AND u.is_suspended = false
+  AND u.deleted_at IS NULL
   AND (
       u.username ILIKE $4 || '%'
       OR u.name ILIKE '%' || $4 || '%'
@@ -897,6 +1180,7 @@ SELECT COUNT(*)
 FROM users u
 WHERE u.id != $1
   AND u.is_suspended = false
+  AND u.deleted_at IS NULL
   AND (
       u.username ILIKE $2 || '%'
       OR u.name ILIKE '%' || $2 || '%'
@@ -917,6 +1201,81 @@ func (q *Queries) SearchUsersCount(ctx context.Context, arg SearchUsersCountPara
 	return count, err
 }
 
+const softDeleteUser = `-- name: SoftDeleteUser :execrows
+UPDATE users
+SET deleted_at = now(),
+    location_enabled = false,
+    updated_at = now()
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+// Marks the account deleted. The row (and its personal details) is kept for
+// the retention period, but the partial unique indexes on email, phone number
+// and username ignore deleted rows, so the same details can register again.
+func (q *Queries) SoftDeleteUser(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, softDeleteUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const softDeleteUserComments = `-- name: SoftDeleteUserComments :many
+UPDATE comments
+SET deleted_at = now()
+WHERE author_id = $1 AND deleted_at IS NULL
+RETURNING post_id
+`
+
+// Hides the user's comments and returns the posts they were on so the posts'
+// comments_count can be recalculated.
+func (q *Queries) SoftDeleteUserComments(ctx context.Context, authorID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, softDeleteUserComments, authorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var post_id string
+		if err := rows.Scan(&post_id); err != nil {
+			return nil, err
+		}
+		items = append(items, post_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const softDeleteUserPosts = `-- name: SoftDeleteUserPosts :many
+UPDATE posts
+SET deleted_at = now()
+WHERE author_id = $1 AND deleted_at IS NULL
+RETURNING id
+`
+
+func (q *Queries) SoftDeleteUserPosts(ctx context.Context, authorID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, softDeleteUserPosts, authorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const toggleUserLocationEnabled = `-- name: ToggleUserLocationEnabled :exec
 UPDATE users
 SET location_enabled = NOT location_enabled
@@ -925,6 +1284,26 @@ WHERE id = $1
 
 func (q *Queries) ToggleUserLocationEnabled(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, toggleUserLocationEnabled, id)
+	return err
+}
+
+const updateUserEmail = `-- name: UpdateUserEmail :exec
+
+UPDATE users
+SET email = $1, updated_at = now()
+WHERE id = $2 AND deleted_at IS NULL
+`
+
+type UpdateUserEmailParams struct {
+	Email pgtype.Text `json:"email"`
+	ID    string      `json:"id"`
+}
+
+// ============================================================
+// Account deletion
+// ============================================================
+func (q *Queries) UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) error {
+	_, err := q.db.Exec(ctx, updateUserEmail, arg.Email, arg.ID)
 	return err
 }
 
@@ -1084,7 +1463,7 @@ const userNameTaken = `-- name: UserNameTaken :one
 SELECT EXISTS (
     SELECT 1
     FROM users
-    WHERE username = $1 AND $1 IS NOT NULL
+    WHERE username = $1 AND $1 IS NOT NULL AND deleted_at IS NULL
 ) AS is_taken
 `
 
@@ -1098,7 +1477,7 @@ func (q *Queries) UserNameTaken(ctx context.Context, username pgtype.Text) (bool
 const verifyUserByEmail = `-- name: VerifyUserByEmail :one
 UPDATE users
 SET is_account_verified = true, updated_at = now()
-WHERE email = $1
+WHERE email = $1 AND deleted_at IS NULL
 RETURNING 
   id,
   first_name,

@@ -176,32 +176,23 @@ func (h *PostHandler) ViewPostHandler(c fiber.Ctx) error {
 	dedupeTTL := 24 * time.Hour
 	timestamp := time.Now().Unix()
 
-	// Check if already viewed (deduplication)
-	exists, err := h.Deps.RedisClient.Client.Exists(c.Context(), viewedKey).Result()
+	// Claim the view atomically (SET NX): concurrent requests from the same
+	// user can't both count it.
+	claimed, err := h.Deps.RedisClient.Client.SetNX(c.Context(), viewedKey, "1", dedupeTTL).Result()
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
-			"action":  "check_view_exists",
+			"action":  "claim_view",
 			"post_id": postID,
 			"user_id": userID,
 		})
-		// Continue anyway - better to allow duplicate than fail
+		claimed = true // better to allow a duplicate than fail
 	}
-
 	// If already viewed within dedupe window, return early
-	if exists > 0 {
+	if !claimed {
 		return responses.OKResponse(c, &ViewedPostResponse{
 			Message: "Already viewed",
 			PostID:  postID,
 			Viewed:  false,
-		})
-	}
-
-	// Set dedupe key with TTL
-	if err := h.Deps.RedisClient.Client.Set(c.Context(), viewedKey, "1", dedupeTTL).Err(); err != nil {
-		h.Deps.Logger.PrintError(err, map[string]string{
-			"action":  "set_view_dedupe",
-			"post_id": postID,
-			"user_id": userID,
 		})
 	}
 

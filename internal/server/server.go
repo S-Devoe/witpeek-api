@@ -29,9 +29,10 @@ import (
 
 type Server struct {
 	*deps.Dependencies
-	multiWorkerManager  *workers.MultiWorkerManager
-	cleanupScheduler    *workers.NotificationCleanupScheduler
-	likesCountScheduler *workers.LikesCountScheduler
+	multiWorkerManager       *workers.MultiWorkerManager
+	cleanupScheduler         *workers.NotificationCleanupScheduler
+	likesCountScheduler      *workers.LikesCountScheduler
+	accountDeletionScheduler *workers.AccountDeletionScheduler
 }
 
 // NewServer connects to all external services, starts background workers and
@@ -101,8 +102,18 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 
 	ctx, cancel := context.WithCancel(context.Background())
 	server := &deps.Dependencies{
-		Store:           store,
-		App:             fiber.New(),
+		Store: store,
+		// Timeouts stop slow or idle clients from holding connections open
+		// forever. Hijacked WebSocket connections are not subject to them.
+		App: fiber.New(fiber.Config{
+			// Strings from c.Params/c.Query/c.Get stay valid after the handler
+			// returns, so they're safe to use in background goroutines
+			// (fasthttp otherwise reuses the underlying buffers).
+			Immutable:    true,
+			ReadTimeout:  15 * time.Second,
+			WriteTimeout: 30 * time.Second,
+			IdleTimeout:  120 * time.Second,
+		}),
 		Config:          config,
 		Logger:          logger,
 		Cloudinary:      cld,
@@ -131,13 +142,18 @@ func NewServer(config config.Config, store db.Store, logger *jsonlog.Logger) (*S
 	likesCountScheduler := workers.NewLikesCountScheduler(server)
 	likesCountScheduler.Start()
 
+	// Permanently deletes accounts soft-deleted more than 2 years ago (daily).
+	accountDeletionScheduler := workers.NewAccountDeletionScheduler(server)
+	accountDeletionScheduler.Start()
+
 	router.SetUpRoutes(server)
 
 	return &Server{
-		Dependencies:        server,
-		multiWorkerManager:  multiWorkerManager,
-		cleanupScheduler:    cleanupScheduler,
-		likesCountScheduler: likesCountScheduler,
+		Dependencies:             server,
+		multiWorkerManager:       multiWorkerManager,
+		cleanupScheduler:         cleanupScheduler,
+		likesCountScheduler:      likesCountScheduler,
+		accountDeletionScheduler: accountDeletionScheduler,
 	}, nil
 }
 
@@ -161,6 +177,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 	s.cleanupScheduler.Stop()
 	s.likesCountScheduler.Stop()
+	s.accountDeletionScheduler.Stop()
 	if err := s.multiWorkerManager.StopAll(); err != nil {
 		s.Logger.PrintError(fmt.Errorf("error stopping worker managers: %w", err), nil)
 	}

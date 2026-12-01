@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Confirm your new NexPeek email</title>
+
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300..800&display=swap");
+
+      body,
+      table,
+      td {
+        font-family: "Plus Jakarta Sans", Arial, sans-serif;
+      }
+
+      @media only screen and (max-width: 600px) {
+        .wrapper {
+          padding: 16px !important;
+        }
+        .card {
+          width: 100% !important;
+        }
+        .content {
+          padding: 24px !important;
+        }
+        .otp {
+          font-size: 22px !important;
+          letter-spacing: 3px !important;
+        }
+      }
+    </style>
+  </head>
+
+  <body style="margin: 0; padding: 0; background-color: #f2f0ff">
+    <table width="100%" cellpadding="0" cellspacing="0" bgcolor="#f2f0ff">
+      <tr>
+        <td align="center" class="wrapper" style="padding: 40px 12px">
+          <table
+            class="card"
+            width="600"
+            cellpadding="0"
+            cellspacing="0"
+            style="
+              width: 100%;
+              max-width: 600px;
+              background-color: #ffffff;
+              border-radius: 14px;
+              overflow: hidden;
+              box-shadow: 0 12px 30px rgba(80, 70, 200, 0.15);
+            "
+          >
+            <!-- Header -->
+            <tr>
+              <td align="center" style="padding: 28px; background: #fafaff">
+                <img
+                  src="https://res.cloudinary.com/deverzv03/image/upload/v1767795561/nexpeek-logo_iclnxw.png"
+                  alt="NexPeek Logo"
+                  height="26"
+                  style="display: block"
+                />
+              </td>
+            </tr>
+
+            <!-- Content -->
+            <tr>
+              <td class="content" style="padding: 40px 36px; color: #2a2a2a">
+                <p style="font-size: 14px; line-height: 1.6; margin: 0 0 18px">
+                  Hello <strong>{{ .Email }}</strong>,
+                </p>
+
+                <p style="font-size: 14px; line-height: 1.6; margin: 0 0 26px">
+                  We received a request to use this email address for a
+                  <strong>NexPeek</strong> account. Use the One-Time Password
+                  (OTP) below to confirm it. If this wasn't you, you can ignore
+                  this email and nothing will change:
+                </p>
+
+                <!-- OTP -->
+                <div
+                  class="otp"
+                  style="
+                    text-align: center;
+                    font-size: 26px;
+                    font-weight: 800;
+                    color: #5f5bff;
+                    background-color: #f4f3ff;
+                    border-radius: 10px;
+                    padding: 18px;
+                    letter-spacing: 4px;
+                    margin: 30px 0;
+                    border: 1px dashed #c9c7ff;
+                  "
+                >
+                  {{ .OTP }}
+                </div>
+
+                <p
+                  style="
+                    font-size: 13px;
+                    line-height: 1.6;
+                    color: #555;
+                    margin: 0 0 16px;
+                  "
+                >
+                  This OTP is valid for the next
+                  <strong>15 minutes</strong>. For security reasons, do not
+                  share this code with anyone.
+                </p>
+
+                <p
+                  style="
+                    font-size: 13px;
+                    line-height: 1.6;
+                    color: #555;
+                    margin: 0;
+                  "
+                >
+                  If you did not attempt to log in, please ignore this email or
+                  secure your account immediately.
+                </p>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td
+                align="center"
+                style="
+                  padding: 22px;
+                  font-size: 12px;
+                  color: #888;
+                  background-color: #fafaff;
+                "
+              >
+                © {{ .Year }} NexPeek. All rights reserved.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

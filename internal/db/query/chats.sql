@@ -32,6 +32,16 @@ JOIN chat_participants cp2 ON c.id = cp2.chat_id AND cp2.user_id = $2 AND cp2.is
 WHERE c.type = 'personal'
 LIMIT 1;
 
+-- name: InsertPersonalChatIfAbsent :one
+-- Returns the new chat's id, or no row if the pair already has a chat.
+INSERT INTO chats (id, type, personal_key)
+VALUES ($1, 'personal', sqlc.arg(personal_key)::text)
+ON CONFLICT (personal_key) WHERE personal_key IS NOT NULL DO NOTHING
+RETURNING id;
+
+-- name: GetPersonalChatIDByKey :one
+SELECT id FROM chats WHERE personal_key = sqlc.arg(personal_key)::text;
+
 -- name: CreatePersonalChat :one
 -- Create a personal chat (use with AddChatParticipant for both users)
 INSERT INTO chats (id, type, created_by)
@@ -51,6 +61,11 @@ FROM chat_participants cp
 JOIN users u ON cp.user_id = u.id
 WHERE cp.chat_id = $1 AND cp.is_active = TRUE
 ORDER BY cp.joined_at;
+
+-- name: GetActiveParticipantsForChats :many
+-- Batched participant lookup for many chats in one query.
+SELECT chat_id, user_id FROM chat_participants
+WHERE chat_id = ANY(sqlc.arg(chat_ids)::text[]) AND is_active = TRUE;
 
 -- name: GetChatParticipantIDs :many
 SELECT user_id FROM chat_participants 

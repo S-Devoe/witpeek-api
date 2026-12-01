@@ -54,11 +54,34 @@ func (p *LikeProcessor) Process(ctx context.Context, job *Job) error {
 	}
 }
 
+// syncLikeSet makes the Redis like set agree with the DB for one user. It is
+// deferred inside the like/unlike transaction, so it runs while the
+// per-(post, user) advisory lock is still held.
+func (p *LikeProcessor) syncLikeSet(ctx context.Context, postID, userID string, liked bool) {
+	if p.deps.RedisClient == nil {
+		return
+	}
+	key := redisx.PostLikeKey(postID)
+	var err error
+	if liked {
+		err = p.deps.RedisClient.Client.SAdd(ctx, key, userID).Err()
+	} else {
+		err = p.deps.RedisClient.Client.SRem(ctx, key, userID).Err()
+	}
+	if err != nil {
+		p.deps.Logger.PrintError(err, map[string]string{
+			"action":  "redis_sync_like_set",
+			"post_id": postID,
+			"user_id": userID,
+		})
+	}
+}
+
 func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) error {
 	// Only count a like that was actually inserted, so a duplicate job (double
 	// tap, or a RabbitMQ redelivery) cannot inflate the count.
 	var inserted bool
-	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) (txErr error) {
 		exists, err := q.PostExists(ctx, postID)
 		if err != nil {
 			return fmt.Errorf("failed to check post existence: %w", err)
@@ -70,6 +93,18 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 			})
 			return nil
 		}
+
+		// Hold a per-(post, user) lock until commit and update the Redis like
+		// set inside it: a concurrent like/unlike for the same pair waits, so
+		// Redis ends up matching the DB even when two workers race.
+		if err := q.LockPostLike(ctx, db.LockPostLikeParams{PostID: postID, UserID: userID}); err != nil {
+			return fmt.Errorf("failed to lock post like: %w", err)
+		}
+		defer func() {
+			if txErr == nil {
+				p.syncLikeSet(ctx, postID, userID, true)
+			}
+		}()
 
 		// Insert into post_likes table (ON CONFLICT DO NOTHING ensures idempotency)
 		rows, err := q.LikePost(ctx, db.LikePostParams{
@@ -97,18 +132,8 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 
 	// Update Redis after successful DB operation
 	if p.deps.RedisClient != nil {
-		likesKey := redisx.PostLikeKey(postID)
 		metricsKey := redisx.PostMetricsKey(postID)
 		timestamp := time.Now().Unix()
-
-		// Add user to likes set
-		if err := p.deps.RedisClient.Client.SAdd(ctx, likesKey, userID).Err(); err != nil {
-			p.deps.Logger.PrintError(err, map[string]string{
-				"action":  "redis_sadd_like",
-				"post_id": postID,
-				"user_id": userID,
-			})
-		}
 
 		// Increment likes count in metrics hash
 		if !inserted {
@@ -139,7 +164,7 @@ func (p *LikeProcessor) processLike(ctx context.Context, postID, userID string) 
 
 func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string) error {
 	var removed bool
-	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+	err := p.deps.Store.ExecTx(ctx, func(q *db.Queries) (txErr error) {
 		exists, err := q.PostExists(ctx, postID)
 		if err != nil {
 			return fmt.Errorf("failed to check post existence: %w", err)
@@ -151,6 +176,18 @@ func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string
 			})
 			return nil
 		}
+
+		// Hold a per-(post, user) lock until commit and update the Redis like
+		// set inside it: a concurrent like/unlike for the same pair waits, so
+		// Redis ends up matching the DB even when two workers race.
+		if err := q.LockPostLike(ctx, db.LockPostLikeParams{PostID: postID, UserID: userID}); err != nil {
+			return fmt.Errorf("failed to lock post like: %w", err)
+		}
+		defer func() {
+			if txErr == nil {
+				p.syncLikeSet(ctx, postID, userID, false)
+			}
+		}()
 
 		rows, err := q.UnlikePost(ctx, db.UnlikePostParams{
 			PostID: postID,
@@ -177,18 +214,8 @@ func (p *LikeProcessor) processUnlike(ctx context.Context, postID, userID string
 
 	// Update Redis after successful DB operation
 	if p.deps.RedisClient != nil {
-		likesKey := redisx.PostLikeKey(postID)
 		metricsKey := redisx.PostMetricsKey(postID)
 		timestamp := time.Now().Unix()
-
-		// Remove user from likes set
-		if err := p.deps.RedisClient.Client.SRem(ctx, likesKey, userID).Err(); err != nil {
-			p.deps.Logger.PrintError(err, map[string]string{
-				"action":  "redis_srem_unlike",
-				"post_id": postID,
-				"user_id": userID,
-			})
-		}
 
 		// Decrement likes count in metrics hash
 		if !removed {
@@ -343,7 +370,8 @@ func (p *BatchProcessor) processBatchLikes(ctx context.Context, operations []Bat
 						"user_id":   op.UserID,
 						"action":    "batch_like",
 					})
-					continue
+					// The statement error aborted the transaction; retry the batch.
+					return err
 				}
 				if rows == 0 {
 					continue // already liked
@@ -352,15 +380,8 @@ func (p *BatchProcessor) processBatchLikes(ctx context.Context, operations []Bat
 			}
 
 			if likesAdded > 0 {
-				for i := 0; i < likesAdded; i++ {
-					err := q.IncrementPostLikeCount(ctx, postID)
-					if err != nil {
-						p.deps.Logger.PrintError(err, map[string]string{
-							"entity_id": postID,
-							"action":    "increment_likes",
-						})
-
-					}
+				if err := q.AddPostLikeCount(ctx, db.AddPostLikeCountParams{ID: postID, Delta: int32(likesAdded)}); err != nil {
+					return fmt.Errorf("failed to add post likes: %w", err)
 				}
 			}
 
@@ -414,7 +435,8 @@ func (p *BatchProcessor) processBatchUnlikes(ctx context.Context, operations []B
 						"user_id":   op.UserID,
 						"action":    "batch_unlike",
 					})
-					continue
+					// The statement error aborted the transaction; retry the batch.
+					return err
 				}
 				if rows == 0 {
 					continue // was not liked
@@ -423,15 +445,8 @@ func (p *BatchProcessor) processBatchUnlikes(ctx context.Context, operations []B
 			}
 
 			if unlikesRemoved > 0 {
-				for i := 0; i < unlikesRemoved; i++ {
-					err := q.DecrementPostLikeCount(ctx, postID)
-					if err != nil {
-						p.deps.Logger.PrintError(err, map[string]string{
-							"entity_id": postID,
-							"action":    "decrement_likes",
-						})
-						// Don't fail the transaction for count errors
-					}
+				if err := q.AddPostLikeCount(ctx, db.AddPostLikeCountParams{ID: postID, Delta: -int32(unlikesRemoved)}); err != nil {
+					return fmt.Errorf("failed to remove post likes: %w", err)
 				}
 			}
 

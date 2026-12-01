@@ -58,7 +58,7 @@ func (h *PostHandler) DeletePostHandler(ctx fiber.Ctx) error {
 		return responses.ForbiddenRequest(ctx, "you are not authorized to perform this action on this post")
 	}
 
-	err = h.Deps.Store.DeletePost(goCtx, postID)
+	deleted, err := h.Deps.Store.DeletePost(goCtx, postID)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":   err.Error(),
@@ -67,7 +67,12 @@ func (h *PostHandler) DeletePostHandler(ctx fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	// Decrement author's post count via RabbitMQ
+	// A concurrent delete of the same post already did the rest.
+	if deleted == 0 {
+		return responses.NotFound(ctx, "Post not found")
+	}
+
+	// Update author's post count via RabbitMQ
 	h.enqueuePostCountUpdate(goCtx, found_post.AuthorID, "user_post_count_decrement")
 
 	// Invalidate author's posts cache (post deleted)

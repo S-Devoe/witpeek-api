@@ -13,6 +13,8 @@ func (h *Handler) RegisterRoutes(router fiber.Router) {
 
 	// Discovery routes that must come BEFORE /:streamId to avoid param conflict
 	livestreamRouter.Get("/live-users", h.GetLiveUsersHandler)
+	// The host's own ongoing stream, to rejoin after leaving/crashing.
+	livestreamRouter.Get("/me/active", h.GetMyActiveLiveStreamHandler)
 
 	// Stream lifecycle
 	livestreamRouter.Post("/", h.CreateLiveStreamHandler)

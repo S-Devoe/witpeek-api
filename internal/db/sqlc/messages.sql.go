@@ -91,6 +91,7 @@ INSERT INTO message_status (message_id, user_id, state)
 VALUES ($1, $2, $3)
 ON CONFLICT (message_id, user_id) 
 DO UPDATE SET state = EXCLUDED.state, at = NOW()
+WHERE message_status.state < EXCLUDED.state
 RETURNING message_id, user_id, state, at, created_at
 `
 
@@ -101,6 +102,8 @@ type CreateMessageStatusParams struct {
 }
 
 // Message Status Queries
+// Never downgrade (sent < delivered < read): a late "delivered" write must
+// not overwrite a "read" receipt that landed first.
 func (q *Queries) CreateMessageStatus(ctx context.Context, arg CreateMessageStatusParams) (MessageStatus, error) {
 	row := q.db.QueryRow(ctx, createMessageStatus, arg.MessageID, arg.UserID, arg.State)
 	var i MessageStatus
@@ -122,6 +125,7 @@ SELECT
   unnest($3::text[])::message_state
 ON CONFLICT (message_id, user_id)
 DO UPDATE SET state = EXCLUDED.state, at = NOW()
+WHERE message_status.state < EXCLUDED.state
 `
 
 type CreateMessageStatusesParams struct {
@@ -843,6 +847,77 @@ func (q *Queries) GetUndeliveredMessagesCount(ctx context.Context, userID string
 	return count, err
 }
 
+const getUndeliveredMessagesPage = `-- name: GetUndeliveredMessagesPage :many
+SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
+FROM messages m
+JOIN users u ON m.sender_id = u.id
+JOIN chat_participants cp ON m.chat_id = cp.chat_id AND cp.user_id = $1 AND cp.is_active = TRUE
+LEFT JOIN message_status ms ON m.id = ms.message_id AND ms.user_id = $1
+WHERE m.sender_id != $1
+  AND (ms.state IS NULL OR ms.state = 'sent')
+  AND ($2::text = '' OR m.id > $2::text)
+ORDER BY m.id ASC
+LIMIT $3
+`
+
+type GetUndeliveredMessagesPageParams struct {
+	UserID   string `json:"userId"`
+	AfterID  string `json:"afterId"`
+	PageSize int32  `json:"pageSize"`
+}
+
+type GetUndeliveredMessagesPageRow struct {
+	ID               string             `json:"id"`
+	ChatID           string             `json:"chatId"`
+	SenderID         string             `json:"senderId"`
+	Content          pgtype.Text        `json:"content"`
+	MessageType      MType              `json:"messageType"`
+	FileData         []byte             `json:"fileData"`
+	ReplyToMessageID pgtype.Text        `json:"replyToMessageId"`
+	IsEdited         bool               `json:"isEdited"`
+	EditedAt         pgtype.Timestamptz `json:"editedAt"`
+	CreatedAt        time.Time          `json:"createdAt"`
+	UpdatedAt        time.Time          `json:"updatedAt"`
+	SenderName       pgtype.Text        `json:"senderName"`
+	SenderImageUrl   pgtype.Text        `json:"senderImageUrl"`
+}
+
+// One page of a user's undelivered messages, oldest first. Page with after_id
+// (message ids are ULIDs, so they sort by creation time).
+func (q *Queries) GetUndeliveredMessagesPage(ctx context.Context, arg GetUndeliveredMessagesPageParams) ([]GetUndeliveredMessagesPageRow, error) {
+	rows, err := q.db.Query(ctx, getUndeliveredMessagesPage, arg.UserID, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetUndeliveredMessagesPageRow{}
+	for rows.Next() {
+		var i GetUndeliveredMessagesPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ChatID,
+			&i.SenderID,
+			&i.Content,
+			&i.MessageType,
+			&i.FileData,
+			&i.ReplyToMessageID,
+			&i.IsEdited,
+			&i.EditedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SenderName,
+			&i.SenderImageUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getUnreadMessagesByChat = `-- name: GetUnreadMessagesByChat :many
 SELECT m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.file_data, m.reply_to_message_id, m.is_edited, m.edited_at, m.created_at, m.updated_at, u.name as sender_name, u.image_url as sender_image_url
 FROM messages m
@@ -986,6 +1061,7 @@ WHERE m.sender_id != $1
 AND (ms.state IS NULL OR ms.state = 'sent')
 ON CONFLICT (message_id, user_id) 
 DO UPDATE SET state = 'delivered'::message_state, at = NOW()
+WHERE message_status.state < 'delivered'::message_state
 `
 
 // Mark all undelivered messages as delivered when user comes online
@@ -1025,6 +1101,25 @@ type MarkMessagesAsReadUpToMessageParams struct {
 // Mark messages as read for a specific user in a chat up to and including a specific message
 func (q *Queries) MarkMessagesAsReadUpToMessage(ctx context.Context, arg MarkMessagesAsReadUpToMessageParams) error {
 	_, err := q.db.Exec(ctx, markMessagesAsReadUpToMessage, arg.UserID, arg.ChatID, arg.ID)
+	return err
+}
+
+const markMessagesDeliveredByIDs = `-- name: MarkMessagesDeliveredByIDs :exec
+INSERT INTO message_status (message_id, user_id, state)
+SELECT unnest($1::text[]), $2, 'delivered'::message_state
+ON CONFLICT (message_id, user_id)
+DO UPDATE SET state = 'delivered'::message_state, at = NOW()
+WHERE message_status.state < 'delivered'::message_state
+`
+
+type MarkMessagesDeliveredByIDsParams struct {
+	MessageIds []string `json:"messageIds"`
+	UserID     string   `json:"userId"`
+}
+
+// Marks exactly the given messages as delivered to the user (never downgrades).
+func (q *Queries) MarkMessagesDeliveredByIDs(ctx context.Context, arg MarkMessagesDeliveredByIDsParams) error {
+	_, err := q.db.Exec(ctx, markMessagesDeliveredByIDs, arg.MessageIds, arg.UserID)
 	return err
 }
 

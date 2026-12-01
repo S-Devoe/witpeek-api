@@ -1,7 +1,8 @@
--- name: FollowUser :exec
+-- name: FollowUser :execrows
+-- Returns 0 when the follow already exists.
 INSERT INTO follows (id, follower_id, followed_id)
 VALUES ($1, $2, $3)
-ON CONFLICT DO NOTHING;
+ON CONFLICT (follower_id, followed_id) DO NOTHING;
 
 -- name: UnfollowUser :exec
 DELETE FROM follows

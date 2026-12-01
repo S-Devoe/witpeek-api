@@ -172,6 +172,10 @@ func (h *Handler) RespondToIncidentHandler(c fiber.Ctx) error {
 		ResponseMessage: message,
 	})
 	if err != nil {
+		// A concurrent request already responded (UNIQUE(incident_id, responder_id)).
+		if db.ErrorCode(err) == db.UniqueViolation {
+			return responses.BadRequest(c, fmt.Errorf("you have already responded to this incident"))
+		}
 		return responses.ServerError(c, err)
 	}
 

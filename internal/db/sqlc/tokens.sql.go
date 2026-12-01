@@ -21,7 +21,7 @@ INSERT INTO tokens (
 VALUES (
     $1, $2, $3, $4, $5
 )
-RETURNING id, scope, expiration_date, hash, user_id, created_at
+RETURNING id, scope, expiration_date, hash, user_id, created_at, attempts
 `
 
 type CreateTokenParams struct {
@@ -48,6 +48,7 @@ func (q *Queries) CreateToken(ctx context.Context, arg CreateTokenParams) (Token
 		&i.Hash,
 		&i.UserID,
 		&i.CreatedAt,
+		&i.Attempts,
 	)
 	return i, err
 }
@@ -62,7 +63,7 @@ func (q *Queries) DeleteTokenByUserId(ctx context.Context, userID string) error 
 }
 
 const getLatestTokenByUserID = `-- name: GetLatestTokenByUserID :one
-SELECT id, scope, expiration_date, hash, user_id, created_at
+SELECT id, scope, expiration_date, hash, user_id, created_at, attempts
 FROM tokens
 WHERE scope = $1 AND user_id = $2
 ORDER BY created_at DESC
@@ -84,6 +85,21 @@ func (q *Queries) GetLatestTokenByUserID(ctx context.Context, arg GetLatestToken
 		&i.Hash,
 		&i.UserID,
 		&i.CreatedAt,
+		&i.Attempts,
 	)
 	return i, err
+}
+
+const incrementTokenAttempts = `-- name: IncrementTokenAttempts :one
+UPDATE tokens
+SET attempts = attempts + 1
+WHERE id = $1
+RETURNING attempts
+`
+
+func (q *Queries) IncrementTokenAttempts(ctx context.Context, id string) (int32, error) {
+	row := q.db.QueryRow(ctx, incrementTokenAttempts, id)
+	var attempts int32
+	err := row.Scan(&attempts)
+	return attempts, err
 }

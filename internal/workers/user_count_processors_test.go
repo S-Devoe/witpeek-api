@@ -44,7 +44,7 @@ func TestPostCountProcessor_Increment(t *testing.T) {
 	userID := "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
 	mockStore.EXPECT().
-		IncrementUserPostCount(gomock.Any(), userID).
+		RecalculateUserPostCount(gomock.Any(), userID).
 		Times(1).
 		Return(nil)
 
@@ -70,7 +70,7 @@ func TestPostCountProcessor_Decrement(t *testing.T) {
 	userID := "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
 	mockStore.EXPECT().
-		DecrementUserPostCount(gomock.Any(), userID).
+		RecalculateUserPostCount(gomock.Any(), userID).
 		Times(1).
 		Return(nil)
 

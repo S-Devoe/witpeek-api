@@ -17,7 +17,7 @@ UPDATE incident_responders
 SET 
     status = 'cancelled',
     cancelled_at = NOW()
-WHERE id = $1 AND responder_id = $2
+WHERE id = $1 AND responder_id = $2 AND status = 'active'
 RETURNING id, incident_id, responder_id, status, response_message, responded_at, completed_at, cancelled_at
 `
 
@@ -26,6 +26,8 @@ type CancelResponderByUserParams struct {
 	ResponderID string `json:"responderId"`
 }
 
+// Only an active response can be cancelled/completed (no completing a
+// cancelled one, or flipping a finished one).
 func (q *Queries) CancelResponderByUser(ctx context.Context, arg CancelResponderByUserParams) (IncidentResponder, error) {
 	row := q.db.QueryRow(ctx, cancelResponderByUser, arg.ID, arg.ResponderID)
 	var i IncidentResponder
@@ -47,7 +49,7 @@ UPDATE incident_responders
 SET 
     status = 'completed',
     completed_at = NOW()
-WHERE id = $1 AND responder_id = $2
+WHERE id = $1 AND responder_id = $2 AND status = 'active'
 RETURNING id, incident_id, responder_id, status, response_message, responded_at, completed_at, cancelled_at
 `
 
@@ -56,6 +58,8 @@ type CompleteResponderByUserParams struct {
 	ResponderID string `json:"responderId"`
 }
 
+// Only an active response can be cancelled/completed (no completing a
+// cancelled one, or flipping a finished one).
 func (q *Queries) CompleteResponderByUser(ctx context.Context, arg CompleteResponderByUserParams) (IncidentResponder, error) {
 	row := q.db.QueryRow(ctx, completeResponderByUser, arg.ID, arg.ResponderID)
 	var i IncidentResponder

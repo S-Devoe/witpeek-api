@@ -19,12 +19,19 @@ import (
 )
 
 // @Accept json
-// @Summary Update logged-in user's name and image
-// @Description Updates the profile of the currently logged-in user
+// @Summary Update logged-in user's profile
+// @Description Updates the profile of the currently logged-in user. All fields are optional.
+// @Description Email changes are verified: sending a different email does NOT change it yet. A 4-digit code is
+// @Description emailed to the new address and the response's pendingEmail is set; the current email stays until
+// @Description POST /users/me/email/verify confirms the code (valid 15 minutes). Other fields in the same request are
+// @Description applied immediately.
 // @Tags users
 // @Produce json
 // @Param body body UpdateUserRequest true "User details for profile update"
-// @Success 200 {object} UserResponseWithLocation "User profile updated successfully"
+// @Success 200 {object} responses.Envelope{data=users.UserResponseWithLocation} "User profile updated successfully (pendingEmail set if an email change is waiting for verification)"
+// @Failure 409 {object} responses.ErrorResponse "Username or email already in use"
+// @Failure 422 {object} responses.ErrorResponse "Validation failed"
+// @Failure 429 {object} responses.ErrorResponse "A verification code was requested less than a minute ago"
 // @Security BearerAuth
 // @Router /users/me [patch]
 func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {
@@ -49,7 +56,7 @@ func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	if req.Username != nil && *req.Username != "" && req.Username != found_user.Username {
+	if req.Username != nil && *req.Username != "" && (found_user.Username == nil || *req.Username != *found_user.Username) {
 		usernameTaken, err := h.Deps.Store.UserNameTaken(context.Background(), pgtype.Text{String: *req.Username, Valid: true})
 		if err != nil {
 			return responses.ServerError(ctx, err)
@@ -58,6 +65,21 @@ func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {
 			return responses.BadRequest(ctx, fmt.Errorf("username is already taken"))
 		}
 	}
+	// A new email is not applied directly: the user must prove they own it.
+	// Send an OTP to the new address and keep the current email until
+	// POST /users/me/email/verify confirms it.
+	var pendingEmail *string
+	if req.Email != nil {
+		newEmail := strings.TrimSpace(*req.Email)
+		if found_user.Email == nil || !strings.EqualFold(newEmail, *found_user.Email) {
+			if ok, err := h.startEmailChange(ctx, found_user.ID, newEmail); !ok {
+				return err
+			}
+			pendingEmail = &newEmail
+		}
+		req.Email = nil
+	}
+
 	var nullProfileType db.NullUserProfileType
 	if req.ProfileType != nil {
 		nullProfileType = db.NullUserProfileType{
@@ -85,6 +107,11 @@ func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {
 
 	updatedUser, err := h.Deps.Store.UpdateUserProfile(goCtx, arg)
 	if err != nil {
+		// The UserNameTaken check above can race with another request; the
+		// unique indexes are the real guard.
+		if db.ErrorCode(err) == db.UniqueViolation {
+			return responses.Conflict(ctx, "username or email is already taken")
+		}
 		return responses.ServerError(ctx, err)
 	}
 
@@ -175,6 +202,7 @@ func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {
 		CreatedAt:           updatedUser.CreatedAt,
 		UpdatedAt:           updatedUser.UpdatedAt,
 		MedicalInfo:         medicalInfoResp,
+		PendingEmail:        pendingEmail,
 	})
 }
 

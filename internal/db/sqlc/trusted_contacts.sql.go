@@ -167,7 +167,7 @@ func (q *Queries) IsTrustedContact(ctx context.Context, arg IsTrustedContactPara
 	return is_trusted, err
 }
 
-const removeTrustedContact = `-- name: RemoveTrustedContact :exec
+const removeTrustedContact = `-- name: RemoveTrustedContact :execrows
 DELETE FROM trusted_contacts
 WHERE user_id = $1 AND contact_id = $2
 `
@@ -177,7 +177,10 @@ type RemoveTrustedContactParams struct {
 	ContactID string `json:"contactId"`
 }
 
-func (q *Queries) RemoveTrustedContact(ctx context.Context, arg RemoveTrustedContactParams) error {
-	_, err := q.db.Exec(ctx, removeTrustedContact, arg.UserID, arg.ContactID)
-	return err
+func (q *Queries) RemoveTrustedContact(ctx context.Context, arg RemoveTrustedContactParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeTrustedContact, arg.UserID, arg.ContactID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

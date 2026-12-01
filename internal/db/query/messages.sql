@@ -108,6 +108,9 @@ INSERT INTO message_status (message_id, user_id, state)
 VALUES ($1, $2, $3)
 ON CONFLICT (message_id, user_id) 
 DO UPDATE SET state = EXCLUDED.state, at = NOW()
+-- Never downgrade (sent < delivered < read): a late "delivered" write must
+-- not overwrite a "read" receipt that landed first.
+WHERE message_status.state < EXCLUDED.state
 RETURNING *;
 
 -- name: GetMessageStatus :many
@@ -204,6 +207,28 @@ WHERE m.sender_id != $1
 AND (ms.state IS NULL OR ms.state = 'sent')
 ORDER BY m.created_at ASC;
 
+-- name: GetUndeliveredMessagesPage :many
+-- One page of a user's undelivered messages, oldest first. Page with after_id
+-- (message ids are ULIDs, so they sort by creation time).
+SELECT m.*, u.name as sender_name, u.image_url as sender_image_url
+FROM messages m
+JOIN users u ON m.sender_id = u.id
+JOIN chat_participants cp ON m.chat_id = cp.chat_id AND cp.user_id = sqlc.arg(user_id) AND cp.is_active = TRUE
+LEFT JOIN message_status ms ON m.id = ms.message_id AND ms.user_id = sqlc.arg(user_id)
+WHERE m.sender_id != sqlc.arg(user_id)
+  AND (ms.state IS NULL OR ms.state = 'sent')
+  AND (sqlc.arg(after_id)::text = '' OR m.id > sqlc.arg(after_id)::text)
+ORDER BY m.id ASC
+LIMIT sqlc.arg(page_size);
+
+-- name: MarkMessagesDeliveredByIDs :exec
+-- Marks exactly the given messages as delivered to the user (never downgrades).
+INSERT INTO message_status (message_id, user_id, state)
+SELECT unnest(sqlc.arg(message_ids)::text[]), sqlc.arg(user_id), 'delivered'::message_state
+ON CONFLICT (message_id, user_id)
+DO UPDATE SET state = 'delivered'::message_state, at = NOW()
+WHERE message_status.state < 'delivered'::message_state;
+
 -- name: MarkMessagesAsDeliveredForUser :exec
 -- Mark all undelivered messages as delivered when user comes online
 INSERT INTO message_status (message_id, user_id, state)
@@ -214,7 +239,8 @@ LEFT JOIN message_status ms ON m.id = ms.message_id AND ms.user_id = $1
 WHERE m.sender_id != $1 
 AND (ms.state IS NULL OR ms.state = 'sent')
 ON CONFLICT (message_id, user_id) 
-DO UPDATE SET state = 'delivered'::message_state, at = NOW();
+DO UPDATE SET state = 'delivered'::message_state, at = NOW()
+WHERE message_status.state < 'delivered'::message_state;
 
 -- name: GetUndeliveredMessagesCount :one
 SELECT COUNT(*)
@@ -281,4 +307,5 @@ SELECT
   unnest(sqlc.arg(user_ids)::text[]),
   unnest(sqlc.arg(states)::text[])::message_state
 ON CONFLICT (message_id, user_id)
-DO UPDATE SET state = EXCLUDED.state, at = NOW();
+DO UPDATE SET state = EXCLUDED.state, at = NOW()
+WHERE message_status.state < EXCLUDED.state;

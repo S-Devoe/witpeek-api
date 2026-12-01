@@ -380,7 +380,7 @@ func TestDeletePostHandler(t *testing.T) {
 				// Then DeletePost is called
 				ts.MockStore.EXPECT().
 					DeletePost(gomock.Any(), postID).
-					Return(nil)
+					Return(int64(1), nil)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusNoContent, resp.Code)

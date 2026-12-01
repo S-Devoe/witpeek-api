@@ -14,6 +14,7 @@ import (
 	"github.com/witpeek/helpers/validations"
 	redisx "github.com/witpeek/infra/redis"
 	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/middleware"
 )
 
 const (
@@ -31,11 +32,13 @@ type LiveUsersResponse struct {
 
 // GetLiveUsersHandler returns all users who are currently hosting an active live stream.
 // @Summary      Get Live Users
-// @Description  Returns users who are currently live (stream not ended), with host name, image, latitude, longitude and streamId. Results are cached for 30 s and the cache is invalidated whenever a stream is created or ended. Uses cursor-based pagination.
+// @Description  Returns users who are currently live (stream not ended), with host name, image, latitude, longitude and streamId. Public alerts are cached for 30 s (invalidated whenever a stream is created or ended) and paginated by cursor. Private alerts are only returned to the host and the host's trusted contacts; they are included on the first page (no cursor) with isPrivate=true.
 // @Tags         livestreams
 // @Produce      json
 // @Param        cursor query  string false "Cursor for pagination (ID of last item from previous page)"
-// @Success      200    {object} LiveUsersResponse
+// @Success      200    {object} responses.Envelope{data=livestream.LiveUsersResponse} "Live users; private alerts the viewer may see are first, with isPrivate=true"
+// @Failure      400    {object} responses.ErrorResponse "Invalid cursor"
+// @Failure      401    {object} responses.ErrorResponse "Missing or invalid token"
 // @Security     BearerAuth
 // @Router       /livestreams/live-users [get]
 func (h *Handler) GetLiveUsersHandler(ctx fiber.Ctx) error {
@@ -47,10 +50,16 @@ func (h *Handler) GetLiveUsersHandler(ctx fiber.Ctx) error {
 		return responses.BadRequest(ctx, fmt.Errorf("invalid cursor"))
 	}
 
+	viewerID, ok := getUserIDFromContext(ctx.Locals(middleware.AuthorizationPayloadKey))
+	if !ok {
+		return responses.AuthRequired(ctx)
+	}
+
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	// Only cache the first page (no cursor) to keep things simple.
+	// Only cache the first page (no cursor) to keep things simple. The cached
+	// payload holds public alerts only, so it is the same for every viewer.
 	isFirstPage := cursor == ""
 
 	if isFirstPage && h.Deps.RedisClient != nil {
@@ -58,7 +67,7 @@ func (h *Handler) GetLiveUsersHandler(ctx fiber.Ctx) error {
 		if err == nil && cached != "" {
 			var cachedResp LiveUsersResponse
 			if jsonErr := json.Unmarshal([]byte(cached), &cachedResp); jsonErr == nil {
-				return responses.OKResponse(ctx, cachedResp)
+				return responses.OKResponse(ctx, h.withPrivateLiveUsers(goCtx, viewerID, cachedResp))
 			}
 		}
 	}
@@ -114,7 +123,48 @@ func (h *Handler) GetLiveUsersHandler(ctx fiber.Ctx) error {
 		}
 	}
 
+	if isFirstPage {
+		resp = h.withPrivateLiveUsers(goCtx, viewerID, resp)
+	}
+
 	return responses.OKResponse(ctx, resp)
+}
+
+// withPrivateLiveUsers prepends the private alerts the viewer is allowed to
+// see (their own, and those of hosts who have them as a trusted contact) to
+// the shared public list. On error it returns the public list unchanged, so
+// private alerts are never shown to the wrong people.
+func (h *Handler) withPrivateLiveUsers(ctx context.Context, viewerID string, resp LiveUsersResponse) LiveUsersResponse {
+	rows, err := h.Deps.Store.GetPrivateLiveUsersForViewer(ctx, viewerID)
+	if err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"error":   err.Error(),
+			"message": "failed to get private live users for viewer",
+		})
+		return resp
+	}
+	if len(rows) == 0 {
+		return resp
+	}
+
+	results := make([]LiveUserResponse, 0, len(rows)+len(resp.Results))
+	for _, row := range rows {
+		results = append(results, LiveUserResponse{
+			ID:           row.ID,
+			HostID:       row.HostID,
+			StreamID:     row.StreamID,
+			HostName:     helpers.PGTextToString(row.HostName),
+			HostUsername: helpers.PGTextToString(row.HostUsername),
+			HostImageURL: helpers.PGTextToStringOrNil(row.HostImageUrl),
+			LocationCode: row.LocationCode,
+			Latitude:     row.Latitude,
+			Longitude:    row.Longitude,
+			ViewerCount:  row.ViewerCount,
+			IsPrivate:    true,
+		})
+	}
+	resp.Results = append(results, resp.Results...)
+	return resp
 }
 
 // invalidateLiveUsersCache removes the cached live-users list so the next

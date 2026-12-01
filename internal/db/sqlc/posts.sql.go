@@ -12,6 +12,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addPostLikeCount = `-- name: AddPostLikeCount :exec
+UPDATE posts
+SET likes_count = GREATEST(likes_count + $1::int, 0)
+WHERE id = $2
+`
+
+type AddPostLikeCountParams struct {
+	Delta int32  `json:"delta"`
+	ID    string `json:"id"`
+}
+
+// Applies a whole batch of likes (+n) or unlikes (-n) in one statement.
+func (q *Queries) AddPostLikeCount(ctx context.Context, arg AddPostLikeCountParams) error {
+	_, err := q.db.Exec(ctx, addPostLikeCount, arg.Delta, arg.ID)
+	return err
+}
+
 const commentExists = `-- name: CommentExists :one
 SELECT EXISTS(
   SELECT 1 FROM comments 
@@ -70,6 +87,36 @@ func (q *Queries) CreateComment(ctx context.Context, arg CreateCommentParams) (C
 		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const createCommentIfAbsent = `-- name: CreateCommentIfAbsent :execrows
+INSERT INTO comments (id, post_id, author_id, content, media_data)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (id) DO NOTHING
+`
+
+type CreateCommentIfAbsentParams struct {
+	ID        string `json:"id"`
+	PostID    string `json:"postId"`
+	AuthorID  string `json:"authorId"`
+	Content   string `json:"content"`
+	MediaData []byte `json:"mediaData"`
+}
+
+// Idempotent insert for the comment worker: a redelivered job finds the row
+// already there and returns 0 instead of failing on the primary key.
+func (q *Queries) CreateCommentIfAbsent(ctx context.Context, arg CreateCommentIfAbsentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createCommentIfAbsent,
+		arg.ID,
+		arg.PostID,
+		arg.AuthorID,
+		arg.Content,
+		arg.MediaData,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const createPost = `-- name: CreatePost :one
@@ -210,15 +257,18 @@ func (q *Queries) DecrementPostLikeCount(ctx context.Context, id string) error {
 	return err
 }
 
-const deletePost = `-- name: DeletePost :exec
+const deletePost = `-- name: DeletePost :execrows
 UPDATE posts
 SET deleted_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL
 `
 
-func (q *Queries) DeletePost(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, deletePost, id)
-	return err
+func (q *Queries) DeletePost(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePost, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const editPost = `-- name: EditPost :exec
@@ -253,7 +303,7 @@ SELECT c.id, c.post_id, c.author_id, c.content, c.media_data, c.parent_comment_i
   ) AS is_liked
 FROM comments c
 JOIN users u ON c.author_id = u.id
-WHERE post_id = $3 AND deleted_at IS NULL
+WHERE c.post_id = $3 AND c.deleted_at IS NULL
   AND (
     ($4::text IS NULL OR $4::text = '' OR c.id < $4)
   )
@@ -1140,6 +1190,22 @@ func (q *Queries) LikePost(ctx context.Context, arg LikePostParams) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const lockPostLike = `-- name: LockPostLike :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))
+`
+
+type LockPostLikeParams struct {
+	PostID string `json:"postId"`
+	UserID string `json:"userId"`
+}
+
+// Serializes like/unlike processing for one (post, user) pair until the
+// transaction ends, so DB and Redis see them in the same order.
+func (q *Queries) LockPostLike(ctx context.Context, arg LockPostLikeParams) error {
+	_, err := q.db.Exec(ctx, lockPostLike, arg.PostID, arg.UserID)
+	return err
 }
 
 const postExists = `-- name: PostExists :one

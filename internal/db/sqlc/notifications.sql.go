@@ -282,6 +282,54 @@ func (q *Queries) DeactivateDevice(ctx context.Context, deviceToken string) erro
 	return err
 }
 
+const deactivateDeviceTokens = `-- name: DeactivateDeviceTokens :many
+UPDATE user_devices
+SET is_active = false, updated_at = now()
+WHERE device_token = ANY($1::text[]) AND is_active = true
+RETURNING user_id
+`
+
+// Batch-deactivates tokens FCM reported as invalid; returns the affected
+// users so their device caches can be invalidated.
+func (q *Queries) DeactivateDeviceTokens(ctx context.Context, deviceTokens []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, deactivateDeviceTokens, deviceTokens)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deactivateUserDeviceToken = `-- name: DeactivateUserDeviceToken :execrows
+UPDATE user_devices
+SET is_active = false, updated_at = now()
+WHERE device_token = $1 AND user_id = $2
+`
+
+type DeactivateUserDeviceTokenParams struct {
+	DeviceToken string `json:"deviceToken"`
+	UserID      string `json:"userId"`
+}
+
+func (q *Queries) DeactivateUserDeviceToken(ctx context.Context, arg DeactivateUserDeviceTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deactivateUserDeviceToken, arg.DeviceToken, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deactivateUserDevices = `-- name: DeactivateUserDevices :exec
 UPDATE user_devices 
 SET is_active = false, updated_at = now()

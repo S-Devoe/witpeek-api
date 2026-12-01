@@ -72,7 +72,7 @@ func (c *CreateCommentProcessor) processCreateComment(ctx context.Context, postI
 			return nil // Don't fail the job, just skip it
 		}
 
-		_, err = q.CreateComment(ctx, db.CreateCommentParams{
+		inserted, err := q.CreateCommentIfAbsent(ctx, db.CreateCommentIfAbsentParams{
 			ID:        commentID,
 			PostID:    postID,
 			AuthorID:  userID,
@@ -81,6 +81,9 @@ func (c *CreateCommentProcessor) processCreateComment(ctx context.Context, postI
 		})
 		if err != nil {
 			return fmt.Errorf("failed to create post comment: %w", err)
+		}
+		if inserted == 0 {
+			return nil // redelivered job: already created and counted
 		}
 
 		err = q.IncrementPostCommentCount(ctx, postID)

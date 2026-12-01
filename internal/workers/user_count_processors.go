@@ -33,13 +33,11 @@ func (p *PostCountProcessor) Process(ctx context.Context, job *Job) error {
 	}
 
 	switch action {
-	case string(JobTypeUserPostCountIncrement):
-		if err := p.deps.Store.IncrementUserPostCount(ctx, userID); err != nil {
-			return fmt.Errorf("failed to increment user post count: %w", err)
-		}
-	case string(JobTypeUserPostCountDecrement):
-		if err := p.deps.Store.DecrementUserPostCount(ctx, userID); err != nil {
-			return fmt.Errorf("failed to decrement user post count: %w", err)
+	case string(JobTypeUserPostCountIncrement), string(JobTypeUserPostCountDecrement):
+		// Recount rather than +/-1 so a redelivered job (or concurrent
+		// creates/deletes) can't make the count drift.
+		if err := p.deps.Store.RecalculateUserPostCount(ctx, userID); err != nil {
+			return fmt.Errorf("failed to update user post count: %w", err)
 		}
 	default:
 		return fmt.Errorf("unknown post count action: %s", action)

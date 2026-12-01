@@ -49,7 +49,7 @@ func (h *Handler) ResendActivationTokenHandler(ctx fiber.Ctx) error {
 			"error":   err.Error(),
 			"message": "error generating resend activation token",
 		})
-		return responses.RateLimitExceeded(ctx, err.Error())
+		return otpIssueError(ctx, err)
 	}
 
 	h.Deps.BackgroundRoutine(func() {

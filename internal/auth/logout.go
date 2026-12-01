@@ -8,6 +8,7 @@ import (
 	"github.com/witpeek/helpers/responses"
 	tokenizer "github.com/witpeek/internal/auth_token"
 	"github.com/witpeek/internal/middleware"
+	"github.com/witpeek/internal/tokens"
 )
 
 // LogoutHandler handles user logout and cleans up device tokens
@@ -44,6 +45,17 @@ func (h *Handler) LogoutHandler(ctx fiber.Ctx) error {
 		h.Deps.Logger.PrintWarn("Notification service not available during logout - skipping device cleanup", map[string]string{
 			"user_id": userID,
 		})
+	}
+
+	// Logout signs the user out of every device, so revoke all refresh tokens
+	// too; otherwise a copied refresh token could keep minting access tokens.
+	if h.Deps.RedisClient != nil {
+		if err := tokens.RevokeAllRefreshTokensForUser(h.Deps.RedisClient, userID); err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"user_id": userID,
+				"action":  "logout_revoke_refresh_tokens",
+			})
+		}
 	}
 
 	return responses.OKResponse(ctx, LogoutResponse{

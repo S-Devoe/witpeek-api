@@ -73,6 +73,7 @@ ON CONFLICT (message_id, user_id)
 DO UPDATE SET 
   state = EXCLUDED.state,
   created_at = EXCLUDED.created_at
+WHERE message_status.state < EXCLUDED.state
 `
 
 type BulkCreateMessageStatusParams struct {

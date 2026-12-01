@@ -39,6 +39,14 @@ func createNewToken(dbStore db.Store, userId string, ttl time.Duration, scope he
 	return token, nil
 }
 
+// CooldownError is returned by ResendToken when a new OTP was requested too
+// soon after the previous one. Its message is safe to show to the user.
+type CooldownError struct{ Minutes int }
+
+func (e *CooldownError) Error() string {
+	return fmt.Sprintf("please wait %d minute(s) before requesting a new OTP", e.Minutes)
+}
+
 func ResendToken(dbStore db.Store, userId string, ttl time.Duration, scope helpers.TokenScope, tokenLength int) (*helpers.Token, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
@@ -58,7 +66,7 @@ func ResendToken(dbStore db.Store, userId string, ttl time.Duration, scope helpe
 		if elapsed < waitingTime {
 			remaining := waitingTime - elapsed
 			waitTime := int(remaining.Minutes()) + 1
-			return nil, fmt.Errorf("please wait %d minute(s) before requesting a new OTP", waitTime)
+			return nil, &CooldownError{Minutes: waitTime}
 		}
 
 		if err := dbStore.DeleteTokenByUserId(ctx, userId); err != nil {
@@ -72,6 +80,10 @@ func ResendToken(dbStore db.Store, userId string, ttl time.Duration, scope helpe
 	}
 	return token, nil
 }
+
+// ErrTooManyTokenAttempts is returned once a code has been tried
+// helpers.MaxTokenAttempts times; the code is deleted and a new one is needed.
+var ErrTooManyTokenAttempts = errors.New("too many invalid attempts, please request a new OTP")
 
 func IsTokenValid(dbStore db.Store, userID string, scope helpers.TokenScope, otpPlaintext string, deleteAfterUse ...bool) (bool, error) {
 
@@ -90,7 +102,26 @@ func IsTokenValid(dbStore db.Store, userID string, scope helpers.TokenScope, otp
 		return false, fmt.Errorf("token expired")
 	}
 
+	// Count the attempt before comparing. The increment is atomic, so parallel
+	// guesses can't get more than MaxTokenAttempts tries at one code.
+	attempts, err := dbStore.IncrementTokenAttempts(ctx, token.ID)
+	if err != nil {
+		return false, fmt.Errorf("failed to record token attempt: %w", err)
+	}
+	if attempts > helpers.MaxTokenAttempts {
+		if err := dbStore.DeleteTokenByUserId(ctx, userID); err != nil {
+			log.Printf("failed to delete token for user %s: %v", userID, err)
+		}
+		return false, ErrTooManyTokenAttempts
+	}
+
 	if !helpers.CompareToken(otpPlaintext, token.Hash) {
+		if attempts == helpers.MaxTokenAttempts {
+			if err := dbStore.DeleteTokenByUserId(ctx, userID); err != nil {
+				log.Printf("failed to delete token for user %s: %v", userID, err)
+			}
+			return false, ErrTooManyTokenAttempts
+		}
 		return false, fmt.Errorf("invalid token provided")
 	}
 
@@ -100,18 +131,12 @@ func IsTokenValid(dbStore db.Store, userID string, scope helpers.TokenScope, otp
 		shouldDelete = deleteAfterUse[0]
 	}
 
+	// Delete before returning so the same code can't be replayed.
 	if shouldDelete {
-		go func() {
-
-			bgCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-
-			if err := dbStore.DeleteTokenByUserId(bgCtx, userID); err != nil {
-				log.Printf("failed to delete token for user %s: %v", userID, err)
-			}
-		}()
+		if err := dbStore.DeleteTokenByUserId(ctx, userID); err != nil {
+			return false, fmt.Errorf("failed to consume token: %w", err)
+		}
 	}
 
 	return true, nil
-
 }

@@ -5,6 +5,7 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
+	redisx "github.com/witpeek/infra/redis"
 	"github.com/witpeek/internal/tokens"
 )
 
@@ -45,17 +46,17 @@ func (h *Handler) RefreshTokenHandler(ctx fiber.Ctx) error {
 		return responses.InvalidToken(ctx)
 	}
 
-	// Look up and validate the refresh token (must exist, belong to this user,
-	// and not be revoked/expired).
-	refreshToken, err := tokens.GetRefreshTokenByID(h.Deps.RedisClient, req.RefreshToken, payload.Sub)
-	if err != nil {
+	// Consume the refresh token atomically: it must exist, belong to this user
+	// and not be revoked/expired. It is single-use, and because the read and
+	// delete are one Redis operation, a replay (even a concurrent one) fails.
+	if _, err := tokens.ConsumeRefreshToken(h.Deps.RedisClient, req.RefreshToken, payload.Sub); err != nil {
 		return responses.InvalidToken(ctx)
 	}
 
-	// Rotate: the refresh token is single-use, so delete it before issuing a new
-	// pair. A replay of the same refresh token will now fail the lookup above.
-	if err := tokens.DeleteRefreshTokenByTokenID(h.Deps.RedisClient, refreshToken.Token); err != nil {
-		return responses.ServerError(ctx, err)
+	// Defense in depth: a deleted account can't refresh (its refresh tokens
+	// are revoked at deletion, but check the marker too).
+	if redisx.IsUserDeleted(ctx.Context(), h.Deps.RedisClient.Client, payload.Sub) {
+		return responses.InvalidToken(ctx)
 	}
 
 	newRefreshToken, err := tokens.CreateRefreshToken(h.Deps.RedisClient, payload.Sub, h.Deps.Config.RefreshTokenTTL)

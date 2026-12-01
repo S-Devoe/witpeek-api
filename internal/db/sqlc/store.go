@@ -15,6 +15,8 @@ type SQLStore struct {
 type Store interface {
 	Querier
 	ExecTx(ctx context.Context, fn func(*Queries) error) error
+	SoftDeleteUserTx(ctx context.Context, userID string) (SoftDeleteUserResult, error)
+	HardDeleteUserTx(ctx context.Context, userID string) (HardDeleteUserResult, error)
 }
 
 func NewStore(connPool *pgxpool.Pool) Store {

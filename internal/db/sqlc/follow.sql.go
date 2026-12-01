@@ -12,10 +12,10 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const followUser = `-- name: FollowUser :exec
+const followUser = `-- name: FollowUser :execrows
 INSERT INTO follows (id, follower_id, followed_id)
 VALUES ($1, $2, $3)
-ON CONFLICT DO NOTHING
+ON CONFLICT (follower_id, followed_id) DO NOTHING
 `
 
 type FollowUserParams struct {
@@ -24,9 +24,13 @@ type FollowUserParams struct {
 	FollowedID string `json:"followedId"`
 }
 
-func (q *Queries) FollowUser(ctx context.Context, arg FollowUserParams) error {
-	_, err := q.db.Exec(ctx, followUser, arg.ID, arg.FollowerID, arg.FollowedID)
-	return err
+// Returns 0 when the follow already exists.
+func (q *Queries) FollowUser(ctx context.Context, arg FollowUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, followUser, arg.ID, arg.FollowerID, arg.FollowedID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getFollowerCountByUserID = `-- name: GetFollowerCountByUserID :one

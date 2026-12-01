@@ -216,6 +216,19 @@ func (h *Handler) GetMessagesInChatHandler(c fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(c.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
+	// Only active participants may read a chat. Respond 404 so chat IDs can't
+	// be probed.
+	inChat, err := h.Deps.Store.IsUserInChat(goCtx, db.IsUserInChatParams{
+		ChatID: chatID,
+		UserID: accessTokenPayload.Sub,
+	})
+	if err != nil {
+		return responses.ServerError(c, err)
+	}
+	if !inChat {
+		return responses.NotFound(c, "chat not found")
+	}
+
 	// Get messages using the same logic as WebSocket handler
 	messages, err := h.Deps.Store.GetChatMessages(goCtx, db.GetChatMessagesParams{
 		ChatID: chatID,

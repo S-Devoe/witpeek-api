@@ -13,6 +13,8 @@ type RegisterDeviceRequestNoUserID struct {
 	OSVersion   string        `json:"osVersion"`
 }
 type RegisterDeviceRequest struct {
+	// UserID is ignored: the device is always registered to the authenticated
+	// user. Kept so existing clients that still send it are not rejected.
 	UserID      string        `json:"userId"`
 	DeviceID    string        `json:"deviceId"`
 	DeviceToken string        `json:"deviceToken"`

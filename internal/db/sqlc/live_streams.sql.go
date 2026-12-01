@@ -60,7 +60,8 @@ INSERT INTO live_streams (
     room_id,
     status,
     location_code,
-    location
+    location,
+    is_public
 ) VALUES (
     $1,
     $2,
@@ -68,7 +69,8 @@ INSERT INTO live_streams (
     $4,
     $5,
     $6,
-    ST_SetSRID(ST_MakePoint($7::float8, $8::float8), 4326)::geography
+    ST_SetSRID(ST_MakePoint($7::float8, $8::float8), 4326)::geography,
+    $9
 )
 RETURNING 
     id, 
@@ -98,6 +100,7 @@ type CreateLiveStreamParams struct {
 	LocationCode string           `json:"locationCode"`
 	Longitude    float64          `json:"longitude"`
 	Latitude     float64          `json:"latitude"`
+	IsPublic     bool             `json:"isPublic"`
 }
 
 type CreateLiveStreamRow struct {
@@ -129,6 +132,7 @@ func (q *Queries) CreateLiveStream(ctx context.Context, arg CreateLiveStreamPara
 		arg.LocationCode,
 		arg.Longitude,
 		arg.Latitude,
+		arg.IsPublic,
 	)
 	var i CreateLiveStreamRow
 	err := row.Scan(
@@ -183,12 +187,13 @@ SELECT id,
     actual_start_time,
     end_time,
     location_code,
-    ST_Y(location::geometry) as latitude,
-    ST_X(location::geometry) as longitude,
+    ST_Y(location::geometry)::float8 as latitude,
+    ST_X(location::geometry)::float8 as longitude,
     viewer_count,
     peak_viewer_count,
     total_views,
     comment_count,
+    is_public,
     created_at,
     updated_at,
     deleted_at
@@ -209,12 +214,13 @@ type GetActiveLiveStreamByHostIDRow struct {
 	ActualStartTime pgtype.Timestamptz `json:"actualStartTime"`
 	EndTime         pgtype.Timestamptz `json:"endTime"`
 	LocationCode    string             `json:"locationCode"`
-	Latitude        interface{}        `json:"latitude"`
-	Longitude       interface{}        `json:"longitude"`
+	Latitude        float64            `json:"latitude"`
+	Longitude       float64            `json:"longitude"`
 	ViewerCount     int32              `json:"viewerCount"`
 	PeakViewerCount int32              `json:"peakViewerCount"`
 	TotalViews      int32              `json:"totalViews"`
 	CommentCount    int32              `json:"commentCount"`
+	IsPublic        bool               `json:"isPublic"`
 	CreatedAt       time.Time          `json:"createdAt"`
 	UpdatedAt       time.Time          `json:"updatedAt"`
 	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
@@ -238,6 +244,7 @@ func (q *Queries) GetActiveLiveStreamByHostID(ctx context.Context, hostID string
 		&i.PeakViewerCount,
 		&i.TotalViews,
 		&i.CommentCount,
+		&i.IsPublic,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -260,11 +267,10 @@ SELECT
     u.image_url AS host_image_url
 FROM live_streams ls
 JOIN users u ON ls.host_id = u.id
-LEFT JOIN alert_settings als ON als.user_id = ls.host_id
 WHERE ls.status = 'live'
   AND ls.deleted_at IS NULL
-  -- Exclude private alert users from the public live users list
-  AND (als.alert_type IS NULL OR als.alert_type != 'private')
+  AND ls.is_public = true
+  AND u.deleted_at IS NULL
   AND ($2::text IS NULL OR $2::text = '' OR ls.id < $2)
 ORDER BY ls.viewer_count DESC, ls.created_at DESC
 LIMIT $1
@@ -289,6 +295,9 @@ type GetActiveLiveUsersRow struct {
 	HostImageUrl pgtype.Text `json:"hostImageUrl"`
 }
 
+// Public alerts only. The result is identical for every viewer, so it is
+// cached under one global key. Private alerts are fetched per viewer with
+// GetPrivateLiveUsersForViewer.
 func (q *Queries) GetActiveLiveUsers(ctx context.Context, arg GetActiveLiveUsersParams) ([]GetActiveLiveUsersRow, error) {
 	rows, err := q.db.Query(ctx, getActiveLiveUsers, arg.Limit, arg.Cursor)
 	if err != nil {
@@ -321,6 +330,39 @@ func (q *Queries) GetActiveLiveUsers(ctx context.Context, arg GetActiveLiveUsers
 	return items, nil
 }
 
+const getHostsTrustingViewer = `-- name: GetHostsTrustingViewer :many
+SELECT tc.user_id
+FROM trusted_contacts tc
+WHERE tc.contact_id = $1
+  AND tc.user_id = ANY($2::text[])
+`
+
+type GetHostsTrustingViewerParams struct {
+	ViewerID string   `json:"viewerId"`
+	HostIds  []string `json:"hostIds"`
+}
+
+// Of the given host IDs, returns those who have the viewer as a trusted contact.
+func (q *Queries) GetHostsTrustingViewer(ctx context.Context, arg GetHostsTrustingViewerParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, getHostsTrustingViewer, arg.ViewerID, arg.HostIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getLiveStreamByID = `-- name: GetLiveStreamByID :one
 SELECT 
     ls.id,
@@ -340,6 +382,7 @@ SELECT
     ls.created_at,
     ls.updated_at,
     ls.deleted_at,
+    ls.is_public,
     u.name as host_name,
     u.username as host_username,
     u.image_url as host_image_url
@@ -366,6 +409,7 @@ type GetLiveStreamByIDRow struct {
 	CreatedAt       time.Time          `json:"createdAt"`
 	UpdatedAt       time.Time          `json:"updatedAt"`
 	DeletedAt       pgtype.Timestamptz `json:"deletedAt"`
+	IsPublic        bool               `json:"isPublic"`
 	HostName        pgtype.Text        `json:"hostName"`
 	HostUsername    pgtype.Text        `json:"hostUsername"`
 	HostImageUrl    pgtype.Text        `json:"hostImageUrl"`
@@ -392,6 +436,7 @@ func (q *Queries) GetLiveStreamByID(ctx context.Context, id string) (GetLiveStre
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.IsPublic,
 		&i.HostName,
 		&i.HostUsername,
 		&i.HostImageUrl,
@@ -541,6 +586,23 @@ func (q *Queries) GetLiveStreamComments(ctx context.Context, arg GetLiveStreamCo
 		return nil, err
 	}
 	return items, nil
+}
+
+const getLiveStreamViewerID = `-- name: GetLiveStreamViewerID :one
+SELECT id FROM live_stream_viewers
+WHERE stream_id = $1 AND user_id = $2
+`
+
+type GetLiveStreamViewerIDParams struct {
+	StreamID string `json:"streamId"`
+	UserID   string `json:"userId"`
+}
+
+func (q *Queries) GetLiveStreamViewerID(ctx context.Context, arg GetLiveStreamViewerIDParams) (string, error) {
+	row := q.db.QueryRow(ctx, getLiveStreamViewerID, arg.StreamID, arg.UserID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getLiveStreamsByLocationCode = `-- name: GetLiveStreamsByLocationCode :many
@@ -863,6 +925,85 @@ func (q *Queries) GetNearbyLiveStreams(ctx context.Context, arg GetNearbyLiveStr
 	return items, nil
 }
 
+const getPrivateLiveUsersForViewer = `-- name: GetPrivateLiveUsersForViewer :many
+SELECT
+    ls.id,
+    ls.host_id,
+    ls.stream_id,
+    ls.location_code,
+    ST_Y(ls.location::geometry)::float8 AS latitude,
+    ST_X(ls.location::geometry)::float8 AS longitude,
+    ls.viewer_count,
+    ls.created_at,
+    u.name AS host_name,
+    u.username AS host_username,
+    u.image_url AS host_image_url
+FROM live_streams ls
+JOIN users u ON ls.host_id = u.id
+WHERE ls.status = 'live'
+  AND ls.deleted_at IS NULL
+  AND ls.is_public = false
+  AND u.deleted_at IS NULL
+  AND (
+      ls.host_id = $1
+      OR EXISTS (
+          SELECT 1 FROM trusted_contacts tc
+          WHERE tc.user_id = ls.host_id
+            AND tc.contact_id = $1
+      )
+  )
+ORDER BY ls.created_at DESC
+LIMIT 200
+`
+
+type GetPrivateLiveUsersForViewerRow struct {
+	ID           string      `json:"id"`
+	HostID       string      `json:"hostId"`
+	StreamID     string      `json:"streamId"`
+	LocationCode string      `json:"locationCode"`
+	Latitude     float64     `json:"latitude"`
+	Longitude    float64     `json:"longitude"`
+	ViewerCount  int32       `json:"viewerCount"`
+	CreatedAt    time.Time   `json:"createdAt"`
+	HostName     pgtype.Text `json:"hostName"`
+	HostUsername pgtype.Text `json:"hostUsername"`
+	HostImageUrl pgtype.Text `json:"hostImageUrl"`
+}
+
+// Private alerts the viewer is allowed to see: their own, and those of hosts
+// who have added the viewer as a trusted contact.
+func (q *Queries) GetPrivateLiveUsersForViewer(ctx context.Context, viewerID string) ([]GetPrivateLiveUsersForViewerRow, error) {
+	rows, err := q.db.Query(ctx, getPrivateLiveUsersForViewer, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetPrivateLiveUsersForViewerRow{}
+	for rows.Next() {
+		var i GetPrivateLiveUsersForViewerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HostID,
+			&i.StreamID,
+			&i.LocationCode,
+			&i.Latitude,
+			&i.Longitude,
+			&i.ViewerCount,
+			&i.CreatedAt,
+			&i.HostName,
+			&i.HostUsername,
+			&i.HostImageUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getStreamViewers = `-- name: GetStreamViewers :many
 SELECT 
     lsv.id, lsv.stream_id, lsv.user_id, lsv.joined_at, lsv.left_at, lsv.watch_duration_seconds, lsv.has_liked, lsv.has_commented, lsv.comment_count, lsv.created_at, lsv.updated_at,
@@ -1119,6 +1260,18 @@ func (q *Queries) GetUserViewHistory(ctx context.Context, arg GetUserViewHistory
 	return items, nil
 }
 
+const incrementLiveStreamActiveViewers = `-- name: IncrementLiveStreamActiveViewers :exec
+UPDATE live_streams
+SET viewer_count = viewer_count + 1
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+// A returning viewer: counts as currently watching but not as a new view.
+func (q *Queries) IncrementLiveStreamActiveViewers(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, incrementLiveStreamActiveViewers, id)
+	return err
+}
+
 const incrementLiveStreamViewerCount = `-- name: IncrementLiveStreamViewerCount :exec
 UPDATE live_streams
 SET viewer_count = viewer_count + 1,
@@ -1129,6 +1282,77 @@ WHERE id = $1 AND deleted_at IS NULL
 func (q *Queries) IncrementLiveStreamViewerCount(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, incrementLiveStreamViewerCount, id)
 	return err
+}
+
+const insertLiveStreamViewerIfAbsent = `-- name: InsertLiveStreamViewerIfAbsent :one
+INSERT INTO live_stream_viewers (id, stream_id, user_id)
+VALUES ($1, $2, $3)
+ON CONFLICT (stream_id, user_id) DO NOTHING
+RETURNING id
+`
+
+type InsertLiveStreamViewerIfAbsentParams struct {
+	ID       string `json:"id"`
+	StreamID string `json:"streamId"`
+	UserID   string `json:"userId"`
+}
+
+// First join: returns the new row id. Returns no row if the user already has
+// a viewer row for this stream (a concurrent or repeated join).
+func (q *Queries) InsertLiveStreamViewerIfAbsent(ctx context.Context, arg InsertLiveStreamViewerIfAbsentParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertLiveStreamViewerIfAbsent, arg.ID, arg.StreamID, arg.UserID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const markLiveStreamViewerLeft = `-- name: MarkLiveStreamViewerLeft :execrows
+UPDATE live_stream_viewers
+SET left_at = NOW(),
+    updated_at = NOW(),
+    watch_duration_seconds = COALESCE(watch_duration_seconds, 0)
+        + GREATEST(0, EXTRACT(EPOCH FROM (NOW() - joined_at)))::int
+WHERE stream_id = $1
+  AND (user_id = $2 OR id = $2)
+  AND left_at IS NULL
+`
+
+type MarkLiveStreamViewerLeftParams struct {
+	StreamID string `json:"streamId"`
+	Viewer   string `json:"viewer"`
+}
+
+// Marks a watching viewer as left and accumulates watch time. Matches by user
+// id (leave endpoint) or viewer row id (the id GetStream knows the viewer by,
+// used by the viewer-left webhook). Returns 0 if they already left, so the
+// endpoint and the webhook can't both decrement the viewer count.
+func (q *Queries) MarkLiveStreamViewerLeft(ctx context.Context, arg MarkLiveStreamViewerLeftParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markLiveStreamViewerLeft, arg.StreamID, arg.Viewer)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const rejoinLiveStreamViewer = `-- name: RejoinLiveStreamViewer :one
+UPDATE live_stream_viewers
+SET left_at = NULL, joined_at = NOW(), updated_at = NOW()
+WHERE stream_id = $1 AND user_id = $2 AND left_at IS NOT NULL
+RETURNING id
+`
+
+type RejoinLiveStreamViewerParams struct {
+	StreamID string `json:"streamId"`
+	UserID   string `json:"userId"`
+}
+
+// Re-join after leaving. Only matches a viewer who has left, so a repeated
+// join while still watching returns no row and isn't counted twice.
+func (q *Queries) RejoinLiveStreamViewer(ctx context.Context, arg RejoinLiveStreamViewerParams) (string, error) {
+	row := q.db.QueryRow(ctx, rejoinLiveStreamViewer, arg.StreamID, arg.UserID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const updateLiveStreamMetrics = `-- name: UpdateLiveStreamMetrics :exec

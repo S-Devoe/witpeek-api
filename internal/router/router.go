@@ -42,19 +42,32 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 
 	appDeps.App.Get("/api/docs/*", swagger.HandlerDefault)
 
-	api := appDeps.App.Group("/api/v1")
+	// Rate limits: generous per-IP limit on the whole API, a tighter one on
+	// the public auth routes, and a per-email limit on routes that send or
+	// check emailed OTPs (not bypassable by switching IPs).
+	limits := middleware.NewRateLimiters(appDeps.Config, appDeps.RedisClient)
+	api := appDeps.App.Group("/api/v1", limits.Global)
+	api.Use("/auth", limits.Auth)
+	for _, p := range []string{
+		"/auth/register-user",
+		"/auth/resend-activation-token",
+		"/auth/verify",
+		"/auth/request-login-otp",
+		"/auth/verify-login-otp",
+	} {
+		api.Use(p, limits.OTPByEmail)
+	}
 
 	api.Get("/", func(c fiber.Ctx) error {
-		return c.SendString("Welcome to Witpeek API!")
+		return c.SendString("Welcome to NexPeek API!")
 	})
 
 	// Public routes
 	auth.NewHandler(appDeps).RegisterRoutes(api)
-	notifications.NewNotificationHandler(appDeps).RegisterRoutes(api)
 	livestream.NewHandler(appDeps).RegisterUnguaredRoutes(api)
 
 	// Auth. Guarded routes
-	guardedRoutes := api.Group("", middleware.AuthMiddleware(appDeps.TokenMaker))
+	guardedRoutes := api.Group("", middleware.AuthMiddleware(appDeps.TokenMaker), middleware.RejectDeletedUsers(appDeps.RedisClient))
 	upload.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	users.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	follow.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
@@ -66,6 +79,8 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 	incidents.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	alertsettings.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
 	trustedcontacts.NewHandler(appDeps).RegisterRoutes(guardedRoutes)
+	// Device registration must be authenticated: the device is bound to the caller.
+	notifications.NewNotificationHandler(appDeps).RegisterRoutes(guardedRoutes)
 
 	setupWebSocketRoutes(appDeps)
 
@@ -83,6 +98,9 @@ func SetUpRoutes(appDeps *deps.Dependencies) {
 func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 	// 64 shards / 16 workers keeps lock contention low for large connection counts.
 	hub := ws.NewScalableHub(64, 16, appDeps.RedisClient.Client, fmt.Sprintf("node-%d", time.Now().Unix()))
+	// NewWSServer wires itself into the hub (SetWSServer); do that before the
+	// hub's workers start reading it.
+	wsServer := ws.NewWSServer(hub, appDeps)
 	hub.Start()
 	appDeps.Wg.Add(1)
 	go func() {
@@ -90,8 +108,6 @@ func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 		<-appDeps.Ctx.Done()
 		hub.Stop()
 	}()
-
-	wsServer := ws.NewWSServer(hub, appDeps)
 
 	// Start RabbitMQ subscriber for WebSocket broadcasts (if RabbitMQ is available)
 	if appDeps.RabbitMQClient != nil {
@@ -117,6 +133,6 @@ func setupWebSocketRoutes(appDeps *deps.Dependencies) {
 
 	// Add test REST endpoints for Postman testing
 	api := appDeps.App.Group("/api/v1")
-	chatAPI := api.Group("", middleware.AuthMiddleware(appDeps.TokenMaker))
+	chatAPI := api.Group("", middleware.AuthMiddleware(appDeps.TokenMaker), middleware.RejectDeletedUsers(appDeps.RedisClient))
 	chats.NewHandler(appDeps, wsServer).RegisterRoutes(chatAPI)
 }

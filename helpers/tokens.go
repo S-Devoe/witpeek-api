@@ -1,11 +1,11 @@
 package helpers
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
-	"math"
-	"math/rand"
+	"math/big"
 	"time"
 )
 
@@ -22,8 +22,14 @@ type TokenScope string
 const (
 	TokenScopeActivation TokenScope = "activation"
 	TokenScopeLogin      TokenScope = "login"
-	DefaultTokenTTL                 = 15 * time.Minute
-	DefaultTokenLength              = 4
+	// TokenScopeEmailChange confirms a new email address before it replaces
+	// the account's current one.
+	TokenScopeEmailChange TokenScope = "email_change"
+	DefaultTokenTTL                  = 15 * time.Minute
+	DefaultTokenLength               = 4
+	// MaxTokenAttempts is how many times a code may be tried before it is
+	// invalidated and the user must request a new one.
+	MaxTokenAttempts = 5
 )
 
 func GenerateToken(userId string, ttl time.Duration, scope TokenScope, tokenLength ...int) (*Token, error) {
@@ -38,8 +44,13 @@ func GenerateToken(userId string, ttl time.Duration, scope TokenScope, tokenLeng
 		Scope:  string(scope),
 	}
 
-	maxNum := int(math.Pow10(length)) - 1
-	numToken := rand.Intn(maxNum + 1)
+	// OTPs must be unpredictable: use crypto/rand, not math/rand.
+	upper := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(length)), nil)
+	n, err := rand.Int(rand.Reader, upper)
+	if err != nil {
+		return nil, fmt.Errorf("generate token: %w", err)
+	}
+	numToken := n.Int64()
 
 	// Format to fixed length with leading zeros (e.g., 0001)
 	token.Plaintext = fmt.Sprintf("%0*d", length, numToken)

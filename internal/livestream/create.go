@@ -16,13 +16,17 @@ import (
 
 // CreateLiveStreamHandler creates a new live stream
 // @Summary Create Live Stream
-// @Description Creates a new live stream and sends notifications to followers and nearby users
+// @Description Starts a live stream (alert). Who is notified and who can see it on the map follows the host's alert
+// @Description settings at the moment it starts: public alerts notify followers, trusted contacts and nearby users and
+// @Description show on the map for everyone; private alerts notify and are visible only to the host's trusted contacts.
 // @Tags livestreams
 // @Accept json
 // @Produce json
 // @Security BearerAuth
 // @Param body body CreateLiveStreamRequest true "Live stream details"
-// @Success 201 {object} LiveStreamResponse
+// @Success 200 {object} responses.Envelope{data=livestream.LiveStreamResponse} "Stream created with host credentials"
+// @Failure 409 {object} responses.ErrorResponse "You already have an ongoing stream; call GET /livestreams/me/active to rejoin or end it"
+// @Failure 422 {object} responses.ErrorResponse "Validation failed"
 // @Router /livestreams [post]
 func (h *Handler) CreateLiveStreamHandler(ctx fiber.Ctx) error {
 	var req CreateLiveStreamRequest
@@ -50,7 +54,7 @@ func (h *Handler) CreateLiveStreamHandler(ctx fiber.Ctx) error {
 
 	existingStream, err := h.Deps.Store.GetActiveLiveStreamByHostID(goCtx, hostID)
 	if err == nil && existingStream.ID != "" {
-		return responses.Conflict(ctx, "you already have an active live stream")
+		return responses.Conflict(ctx, "you already have an active live stream; use GET /livestreams/me/active to rejoin or end it")
 	}
 
 	// Generate IDs
@@ -62,6 +66,17 @@ func (h *Handler) CreateLiveStreamHandler(ctx fiber.Ctx) error {
 	roomULID, _ := helpers.GenerateULID()
 	roomID := fmt.Sprintf("room_%s", roomULID.String())
 
+	// The host's alert settings decide who is notified and who can see the
+	// stream on the map. Snapshot the visibility on the stream so changing the
+	// setting mid-stream doesn't expose (or hide) an alert that already started.
+	alertType := string(db.AlertTypePublic)
+	alertRadius := float64(10000) // default 10km
+	if alertSettings, alertErr := h.Deps.Store.GetAlertSettingsByUserID(goCtx, hostID); alertErr == nil {
+		alertType = string(alertSettings.AlertType)
+		alertRadius = alertSettings.AlertRadius
+	}
+	isPublic := alertType != string(db.AlertTypePrivate)
+
 	// Create live stream
 	arg := db.CreateLiveStreamParams{
 		ID:           streamULID.String(),
@@ -72,10 +87,15 @@ func (h *Handler) CreateLiveStreamHandler(ctx fiber.Ctx) error {
 		Latitude:     req.Latitude,
 		Longitude:    req.Longitude,
 		Status:       db.LiveStreamStatusLive,
+		IsPublic:     isPublic,
 	}
 
 	stream, err := h.Deps.Store.CreateLiveStream(goCtx, arg)
 	if err != nil {
+		// A concurrent request created a stream after the check above.
+		if db.ErrorCode(err) == db.UniqueViolation {
+			return responses.Conflict(ctx, "you already have an active live stream; use GET /livestreams/me/active to rejoin or end it")
+		}
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":   err.Error(),
 			"message": "failed to create live stream",
@@ -85,7 +105,7 @@ func (h *Handler) CreateLiveStreamHandler(ctx fiber.Ctx) error {
 
 	// Set user live status in Redis
 	if h.Deps.RedisClient != nil {
-		if err := SetUserLiveStatus(goCtx, h.Deps.RedisClient.Client, hostID, stream.ID); err != nil {
+		if err := SetUserLiveStatus(goCtx, h.Deps.RedisClient.Client, hostID, stream.ID, isPublic); err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":     err.Error(),
 				"host_id":   hostID,
@@ -113,15 +133,6 @@ func (h *Handler) CreateLiveStreamHandler(ctx fiber.Ctx) error {
 			"message": "failed to get host info for notification",
 		})
 	} else {
-		// Get the host's alert settings to determine notification behavior
-		alertType := "public"         // default
-		alertRadius := float64(10000) // default 10km
-		alertSettings, alertErr := h.Deps.Store.GetAlertSettingsByUserID(goCtx, hostID)
-		if alertErr == nil {
-			alertType = string(alertSettings.AlertType)
-			alertRadius = alertSettings.AlertRadius
-		}
-
 		err = h.NotificationEnqueuer.EnqueueLiveStreamNotification(
 			goCtx,
 			stream.ID,

@@ -88,7 +88,7 @@ func (h *Handler) SearchUsersHandler(c fiber.Ctx) error {
 	liveUsers := make(map[string]string)
 	if h.Deps.RedisClient != nil && len(userIDs) > 0 {
 		var liveErr error
-		liveUsers, liveErr = livestream.GetUsersLiveStatus(goCtx, h.Deps.RedisClient.Client, userIDs)
+		liveUsers, liveErr = livestream.GetUsersLiveStatusForViewer(goCtx, h.Deps.RedisClient.Client, h.Deps.Store, currentUserID, userIDs)
 		if liveErr != nil {
 			h.Deps.Logger.PrintError(liveErr, map[string]string{
 				"error":   liveErr.Error(),

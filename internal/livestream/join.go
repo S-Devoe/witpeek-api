@@ -2,11 +2,11 @@ package livestream
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/witpeek/helpers"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
@@ -60,6 +60,21 @@ func (h *Handler) JoinLiveStreamHandler(ctx fiber.Ctx) error {
 		return responses.NotFound(ctx, "live stream not found")
 	}
 
+	// A private alert is only open to the host and the host's trusted contacts.
+	// Respond with 404 so the stream's existence isn't revealed to others.
+	if !stream.IsPublic && stream.HostID != userID {
+		isTrusted, err := h.Deps.Store.IsTrustedContact(goCtx, db.IsTrustedContactParams{
+			UserID:    stream.HostID,
+			ContactID: userID,
+		})
+		if err != nil {
+			return responses.ServerError(ctx, err)
+		}
+		if !isTrusted {
+			return responses.NotFound(ctx, "live stream not found")
+		}
+	}
+
 	// Check if stream is live or scheduled to start soon
 	if stream.Status != db.LiveStreamStatusLive {
 		if stream.Status == db.LiveStreamStatusScheduled {
@@ -77,42 +92,21 @@ func (h *Handler) JoinLiveStreamHandler(ctx fiber.Ctx) error {
 		}
 	}
 
-	// Upsert viewer record (creates or updates last activity)
-	viewerULID, err := helpers.GenerateULID()
-	if err != nil {
-		return responses.ServerError(ctx, err)
-	}
-
-	viewer, err := h.Deps.Store.UpsertLiveStreamViewer(goCtx, db.UpsertLiveStreamViewerParams{
-		ID:       viewerULID.String(),
-		StreamID: streamID,
-		UserID:   userID,
-	})
+	viewerID, err := h.registerViewer(goCtx, streamID, userID)
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":     err.Error(),
 			"stream_id": streamID,
 			"user_id":   userID,
-			"action":    "upsert_viewer",
+			"action":    "register_viewer",
 		})
 		return responses.ServerError(ctx, err)
 	}
 
-	viewerID := viewer.ID
 	viewerName := fmt.Sprintf("%s %s", userDetails.FirstName.String, userDetails.LastName.String)
 	viewerImage := userDetails.ImageUrl.String
 	if viewerName == " " {
 		viewerName = userDetails.Username.String
-	}
-
-	// Increment viewer count and total views
-	err = h.Deps.Store.IncrementLiveStreamViewerCount(goCtx, streamID)
-	if err != nil {
-		h.Deps.Logger.PrintError(err, map[string]string{
-			"error":     err.Error(),
-			"stream_id": streamID,
-			"action":    "increment_viewer_count",
-		})
 	}
 
 	var streamCredentials *StreamCredentials
@@ -195,32 +189,15 @@ func (h *Handler) LeaveLiveStreamHandler(ctx fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	// Update viewer's watch duration
-	// Calculate watch duration based on current time (joined_at is tracked in DB)
-	watchDuration := int32(time.Now().Unix()) // This will be calculated in the query
-
-	err := h.Deps.Store.UpdateViewerWatchDuration(goCtx, db.UpdateViewerWatchDurationParams{
-		StreamID:             streamID,
-		UserID:               userID,
-		WatchDurationSeconds: pgtype.Int4{Int32: watchDuration, Valid: true},
-	})
-	if err != nil {
+	// Only a viewer who is currently watching is marked as left and
+	// decremented, so repeated calls (or the GetStream viewer-left webhook for
+	// the same departure) don't push the count down twice.
+	if err := h.unregisterViewer(goCtx, streamID, userID); err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":     err.Error(),
 			"stream_id": streamID,
 			"user_id":   userID,
-			"action":    "update_watch_duration",
-		})
-		// Don't return error, continue with decrement
-	}
-
-	// Decrement viewer count
-	err = h.Deps.Store.DecrementLiveStreamViewerCount(goCtx, streamID)
-	if err != nil {
-		h.Deps.Logger.PrintError(err, map[string]string{
-			"error":     err.Error(),
-			"stream_id": streamID,
-			"action":    "decrement_viewer_count",
+			"action":    "unregister_viewer",
 		})
 	}
 
@@ -232,4 +209,58 @@ func (h *Handler) LeaveLiveStreamHandler(ctx fiber.Ctx) error {
 	return responses.OKResponse(ctx, map[string]string{
 		"message": "Successfully left live stream",
 	})
+}
+
+// registerViewer records that userID is watching streamID and returns the
+// viewer row id. The viewer count goes up only when the user wasn't already
+// watching, so repeated or concurrent joins are counted once: a first join
+// adds a view and an active viewer, a re-join after leaving adds an active
+// viewer only.
+func (h *Handler) registerViewer(ctx context.Context, streamID, userID string) (string, error) {
+	newID, err := helpers.GenerateULID()
+	if err != nil {
+		return "", err
+	}
+
+	viewerID, err := h.Deps.Store.InsertLiveStreamViewerIfAbsent(ctx, db.InsertLiveStreamViewerIfAbsentParams{
+		ID:       newID.String(),
+		StreamID: streamID,
+		UserID:   userID,
+	})
+	switch {
+	case err == nil:
+		return viewerID, h.Deps.Store.IncrementLiveStreamViewerCount(ctx, streamID)
+	case !errors.Is(err, db.ErrRecordNotFound):
+		return "", err
+	}
+
+	viewerID, err = h.Deps.Store.RejoinLiveStreamViewer(ctx, db.RejoinLiveStreamViewerParams{
+		StreamID: streamID,
+		UserID:   userID,
+	})
+	switch {
+	case err == nil:
+		return viewerID, h.Deps.Store.IncrementLiveStreamActiveViewers(ctx, streamID)
+	case !errors.Is(err, db.ErrRecordNotFound):
+		return "", err
+	}
+
+	// Already watching: nothing to count.
+	return h.Deps.Store.GetLiveStreamViewerID(ctx, db.GetLiveStreamViewerIDParams{
+		StreamID: streamID,
+		UserID:   userID,
+	})
+}
+
+// unregisterViewer marks the viewer (by user id or viewer row id) as having
+// left and decrements the viewer count only if they were still watching.
+func (h *Handler) unregisterViewer(ctx context.Context, streamID, viewer string) error {
+	left, err := h.Deps.Store.MarkLiveStreamViewerLeft(ctx, db.MarkLiveStreamViewerLeftParams{
+		StreamID: streamID,
+		Viewer:   viewer,
+	})
+	if err != nil || left == 0 {
+		return err
+	}
+	return h.Deps.Store.DecrementLiveStreamViewerCount(ctx, streamID)
 }
