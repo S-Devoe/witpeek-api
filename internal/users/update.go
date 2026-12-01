@@ -49,7 +49,7 @@ func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {
 		return responses.ServerError(ctx, err)
 	}
 
-	if req.Username != nil && *req.Username != "" && req.Username != found_user.Username {
+	if req.Username != nil && *req.Username != "" && (found_user.Username == nil || *req.Username != *found_user.Username) {
 		usernameTaken, err := h.Deps.Store.UserNameTaken(context.Background(), pgtype.Text{String: *req.Username, Valid: true})
 		if err != nil {
 			return responses.ServerError(ctx, err)
@@ -58,6 +58,21 @@ func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {
 			return responses.BadRequest(ctx, fmt.Errorf("username is already taken"))
 		}
 	}
+	// A new email is not applied directly: the user must prove they own it.
+	// Send an OTP to the new address and keep the current email until
+	// POST /users/me/email/verify confirms it.
+	var pendingEmail *string
+	if req.Email != nil {
+		newEmail := strings.TrimSpace(*req.Email)
+		if found_user.Email == nil || !strings.EqualFold(newEmail, *found_user.Email) {
+			if ok, err := h.startEmailChange(ctx, found_user.ID, newEmail); !ok {
+				return err
+			}
+			pendingEmail = &newEmail
+		}
+		req.Email = nil
+	}
+
 	var nullProfileType db.NullUserProfileType
 	if req.ProfileType != nil {
 		nullProfileType = db.NullUserProfileType{
@@ -85,6 +100,11 @@ func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {
 
 	updatedUser, err := h.Deps.Store.UpdateUserProfile(goCtx, arg)
 	if err != nil {
+		// The UserNameTaken check above can race with another request; the
+		// unique indexes are the real guard.
+		if db.ErrorCode(err) == db.UniqueViolation {
+			return responses.Conflict(ctx, "username or email is already taken")
+		}
 		return responses.ServerError(ctx, err)
 	}
 
@@ -175,6 +195,7 @@ func (h *Handler) UpdateUserHandler(ctx fiber.Ctx) error {
 		CreatedAt:           updatedUser.CreatedAt,
 		UpdatedAt:           updatedUser.UpdatedAt,
 		MedicalInfo:         medicalInfoResp,
+		PendingEmail:        pendingEmail,
 	})
 }
 

@@ -16,9 +16,9 @@ import (
 	"github.com/witpeek/internal/server"
 )
 
-// @title        Witpeek API
+// @title        NexPeek API
 // @version      1.0
-// @description  Welcome to Witpeek API, Happy Coding 😎
+// @description  Welcome to NexPeek API, Happy Coding 😎
 // @BasePath     /api/v1
 // @securityDefinitions.apikey BearerAuth
 // @in header

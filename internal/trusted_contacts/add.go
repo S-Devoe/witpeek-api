@@ -2,6 +2,7 @@ package trustedcontacts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -72,7 +73,9 @@ func (h *Handler) AddTrustedContactHandler(c fiber.Ctx) error {
 		UserID:    userID,
 		ContactID: contactID,
 	})
-	if err != nil {
+	// ON CONFLICT DO NOTHING returns no row when the contact already exists.
+	inserted := err == nil && result.ID != ""
+	if err != nil && !errors.Is(err, db.ErrRecordNotFound) {
 		h.Deps.Logger.PrintError(err, map[string]string{
 			"error":   err.Error(),
 			"message": "failed to add trusted contact",
@@ -80,13 +83,14 @@ func (h *Handler) AddTrustedContactHandler(c fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	// If the insert actually happened (not a conflict), increment the count
-	if result.ID != "" {
-		err = h.Deps.Store.IncrementUserTrustedContactCount(goCtx, userID)
+	if inserted {
+		// Recount instead of incrementing so concurrent adds/removes can't
+		// make the stored count drift.
+		err = h.Deps.Store.RecalculateTrustedContactCounts(goCtx, []string{userID})
 		if err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{
 				"error":   err.Error(),
-				"message": "failed to increment trusted contact count",
+				"message": "failed to update trusted contact count",
 			})
 		}
 

@@ -62,9 +62,16 @@ func (h *Handler) ValidateLoginOtpHandler(ctx fiber.Ctx) error {
 		}
 		h.Deps.Logger.PrintInfo("Error validating OTP", map[string]string{
 			"error":   errMsg,
-			"message": fmt.Sprintf("%s provided an invalid or expired OTP for login", user.FullPhoneNumber),
+			"message": fmt.Sprintf("user %s provided an invalid or expired OTP for login", user.ID),
 		})
+		if errors.Is(err, tokens.ErrTooManyTokenAttempts) {
+			return responses.BadRequest(ctx, err)
+		}
 		return responses.BadRequest(ctx, errors.New("invalid or expired OTP"))
+	}
+
+	if user.IsSuspended {
+		return responses.ForbiddenRequest(ctx, "your account has been suspended, please contact support")
 	}
 
 	return h.completeLogin(ctx, user, req.DeviceInfo)
@@ -110,7 +117,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx fiber.Ctx) error {
 				"error":   err.Error(),
 				"message": "error generating activation OTP token",
 			})
-			return responses.RateLimitExceeded(ctx, err.Error())
+			return otpIssueError(ctx, err)
 		}
 
 		err = users.SendActivationOtpEmail(h.Deps, existingUser.Email, token.Plaintext)
@@ -132,7 +139,7 @@ func (h *Handler) RequestLoginOtpHandler(ctx fiber.Ctx) error {
 			"error":   err.Error(),
 			"message": "error generating login OTP token",
 		})
-		return responses.RateLimitExceeded(ctx, err.Error())
+		return otpIssueError(ctx, err)
 	}
 
 	err = users.SendLoginOtpEmail(h.Deps, &req.Email, token.Plaintext)
@@ -198,6 +205,9 @@ func (h *Handler) VerifyUserByEmailHandler(ctx fiber.Ctx) error {
 			"error":   errMsg,
 			"message": fmt.Sprintf("user %s provided an invalid or expired OTP for account activation", existingUser.ID),
 		})
+		if errors.Is(err, tokens.ErrTooManyTokenAttempts) {
+			return responses.BadRequest(ctx, err)
+		}
 		return responses.BadRequest(ctx, errors.New("invalid or expired OTP provided"))
 	}
 

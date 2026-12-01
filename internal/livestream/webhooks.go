@@ -325,7 +325,8 @@ func (h *Handler) HandleViewerLeftWebhook(ctx fiber.Ctx) error {
 	defer cancel()
 
 	// Update viewer metrics (handles abrupt disconnections)
-	err := h.Deps.Store.DecrementLiveStreamViewerCount(goCtx, streamID)
+	// Idempotent: a no-op if the app already called /leave for this viewer.
+	err := h.unregisterViewer(goCtx, streamID, userID)
 	if err != nil {
 		if errors.Is(err, db.ErrRecordNotFound) {
 			h.Deps.Logger.PrintWarn("Stream not found when decrementing viewer count, likely due to stream already ended", map[string]string{

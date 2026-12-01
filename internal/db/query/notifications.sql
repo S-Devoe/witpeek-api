@@ -33,6 +33,19 @@ UPDATE user_devices
 SET is_active = false, updated_at = now()
 WHERE device_token = $1;
 
+-- name: DeactivateDeviceTokens :many
+-- Batch-deactivates tokens FCM reported as invalid; returns the affected
+-- users so their device caches can be invalidated.
+UPDATE user_devices
+SET is_active = false, updated_at = now()
+WHERE device_token = ANY(sqlc.arg(device_tokens)::text[]) AND is_active = true
+RETURNING user_id;
+
+-- name: DeactivateUserDeviceToken :execrows
+UPDATE user_devices
+SET is_active = false, updated_at = now()
+WHERE device_token = $1 AND user_id = $2;
+
 -- name: GetActiveDevicesByUserID :many
 SELECT * FROM user_devices 
 WHERE user_id = $1 AND is_active = true

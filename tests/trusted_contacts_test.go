@@ -49,8 +49,35 @@ func TestAddTrustedContactHandler(t *testing.T) {
 					}, nil)
 
 				ts.MockStore.EXPECT().
-					IncrementUserTrustedContactCount(gomock.Any(), userID).
+					RecalculateTrustedContactCounts(gomock.Any(), []string{userID}).
 					Return(nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusCreated, resp.Code)
+			},
+		},
+		{
+			// Re-adding an existing contact hits ON CONFLICT DO NOTHING (no row
+			// returned); it must succeed without touching the count.
+			name:      "OK - Add Existing Contact Is Idempotent",
+			contactID: RandomULID(),
+			setupAuth: func(ts *TestSuite) (string, string) {
+				user := RandomVerifiedUser()
+				return ts.CreateToken(user.ID), user.ID
+			},
+			buildStubs: func(ts *TestSuite, userID, contactID string) {
+				ts.MockStore.EXPECT().
+					GetUserByIdOrEmailorFullPhoneNumber(gomock.Any(), gomock.Any()).
+					Return(db.GetUserByIdOrEmailorFullPhoneNumberRow{ID: contactID}, nil)
+				ts.MockStore.EXPECT().
+					GetTrustedContactCount(gomock.Any(), userID).
+					Return(int64(1), nil)
+				ts.MockStore.EXPECT().
+					AddTrustedContact(gomock.Any(), gomock.Any()).
+					Return(db.TrustedContact{}, db.ErrRecordNotFound)
+				ts.MockStore.EXPECT().
+					RecalculateTrustedContactCounts(gomock.Any(), gomock.Any()).
+					Times(0)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusCreated, resp.Code)
@@ -163,11 +190,30 @@ func TestRemoveTrustedContactHandler(t *testing.T) {
 						UserID:    userID,
 						ContactID: contactID,
 					}).
-					Return(nil)
+					Return(int64(1), nil)
 
 				ts.MockStore.EXPECT().
-					DecrementUserTrustedContactCount(gomock.Any(), userID).
+					RecalculateTrustedContactCounts(gomock.Any(), []string{userID}).
 					Return(nil)
+			},
+			checkResponse: func(t *testing.T, resp *TestResponse) {
+				require.Equal(t, http.StatusOK, resp.Code)
+			},
+		},
+		{
+			name:      "OK - Remove Non-Contact Leaves Count Alone",
+			contactID: RandomULID(),
+			setupAuth: func(ts *TestSuite) (string, string) {
+				user := RandomVerifiedUser()
+				return ts.CreateToken(user.ID), user.ID
+			},
+			buildStubs: func(ts *TestSuite, userID, contactID string) {
+				ts.MockStore.EXPECT().
+					RemoveTrustedContact(gomock.Any(), gomock.Any()).
+					Return(int64(0), nil)
+				ts.MockStore.EXPECT().
+					RecalculateTrustedContactCounts(gomock.Any(), gomock.Any()).
+					Times(0)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusOK, resp.Code)

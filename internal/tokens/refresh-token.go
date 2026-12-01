@@ -238,3 +238,36 @@ func RevokeAllRefreshTokensForUser(redisClient *redisx.RedisClient, userID strin
 
 	return nil
 }
+
+// ConsumeRefreshToken atomically takes a refresh token out of Redis (GETDEL)
+// and validates it. Only one caller can ever consume a given token, so
+// concurrent refreshes with the same token can't both mint new tokens.
+func ConsumeRefreshToken(redisClient *redisx.RedisClient, tokenID string, userID string) (*RefreshToken, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	jsonData, err := redisClient.Client.GetDel(ctx, getTokenKey(tokenID)).Bytes()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return nil, ErrRefreshTokenNotFound
+		}
+		return nil, fmt.Errorf("failed to consume refresh token: %w", err)
+	}
+
+	var token RefreshToken
+	if err := json.Unmarshal(jsonData, &token); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal refresh token: %w", err)
+	}
+	redisClient.Client.SRem(ctx, getUserTokensKey(token.UserID), tokenID)
+
+	if token.UserID != userID {
+		return nil, ErrRefreshTokenNotFound
+	}
+	if token.Revoked {
+		return nil, ErrRefreshTokenRevoked
+	}
+	if time.Now().After(token.ExpiresAt) {
+		return nil, ErrRefreshTokenExpired
+	}
+	return &token, nil
+}

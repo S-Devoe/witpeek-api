@@ -8,6 +8,8 @@ import (
 	"github.com/witpeek/helpers/responses"
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
+	tokenizer "github.com/witpeek/internal/auth_token"
+	"github.com/witpeek/internal/middleware"
 )
 
 // @Summary Register device token
@@ -25,6 +27,12 @@ func (h *NotificationHandler) RegisterDeviceHandler(ctx fiber.Ctx) error {
 	if err := validations.ReadJSON(ctx, &req); err != nil {
 		return responses.BadRequest(ctx, err)
 	}
+
+	payload, ok := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	if !ok || payload == nil {
+		return responses.AuthRequired(ctx)
+	}
+	req.UserID = payload.Sub
 
 	v := validator.New()
 	validateRegisterDeviceRequest(v, &req)

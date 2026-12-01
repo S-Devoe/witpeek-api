@@ -138,6 +138,10 @@ func (h *ScalableHub) Start() {
 	// Start message dispatcher
 	h.wg.Add(1)
 	go h.dispatchMessages()
+
+	// Keep this node's connections visible to other nodes.
+	h.wg.Add(1)
+	go h.runPresenceHeartbeat()
 }
 
 // Stop gracefully shuts down the hub. Queues are left open: client read loops
@@ -471,11 +475,14 @@ func (h *ScalableHub) notifyBatchReadStatusUpdates(batch []ReadReceiptJob) {
 		notifications[chatReader{job.ChatID, job.UserID}] = struct{}{}
 	}
 
-	for n := range notifications {
-		if h.wsServer != nil {
-			go h.wsServer.notifyMessageStatusUpdate(n.userID, n.chatID, "read")
-		}
+	if h.wsServer == nil {
+		return
 	}
+	readersByChat := make(map[string][]ulid.ULID, len(notifications))
+	for n := range notifications {
+		readersByChat[n.chatID] = append(readersByChat[n.chatID], n.userID)
+	}
+	go h.wsServer.notifyReadStatusBatch(readersByChat)
 }
 
 // AddReadReceiptJob - Queue read receipt for batch processing
@@ -613,27 +620,30 @@ func (h *ScalableHub) SetWSServer(server *WSServer) {
 // RegisterClient adds a client to the appropriate shard. It returns false if
 // the connection was rejected because of connection limits.
 func (h *ScalableHub) RegisterClient(client *Client) bool {
-	if !h.connectionManager.CanAcceptConnection(client.UserID) {
-		log.Printf("Connection rejected for user %s due to limits", client.UserID)
-		return false
-	}
-
 	shardIndex := h.GetUserShard(client.UserID)
 	shard := h.clientShards[shardIndex]
 
+	// Check and add under the shard lock: a user always maps to the same
+	// shard, so concurrent connects by one user can't both pass the limit.
 	shard.mu.Lock()
-	defer shard.mu.Unlock()
-
+	if !h.connectionManager.CanAcceptConnection(client.UserID) {
+		shard.mu.Unlock()
+		log.Printf("Connection rejected for user %s due to limits", client.UserID)
+		return false
+	}
 	shard.clients[client] = struct{}{}
 	shard.clientsByUser[client.UserID] = append(shard.clientsByUser[client.UserID], client)
-
 	h.connectionManager.AddConnection(client.UserID)
+	shard.mu.Unlock()
+
+	h.publishPresence(client)
 	return true
 }
 
 // UnregisterClient removes a client from its shard
 func (h *ScalableHub) UnregisterClient(client *Client) {
 	h.removeClient(client)
+	h.clearPresence(client)
 }
 
 // HandleMessage routes messages based on chat type and saves to database
@@ -651,11 +661,25 @@ func (h *ScalableHub) HandleMessage(message Message, sender *Client) {
 		Client:   sender,
 	}
 
+	// If the queue is full, wait briefly (backpressure on this client's read
+	// loop) rather than processing inline, which could overtake this user's
+	// earlier queued messages and reorder them.
 	select {
 	case h.messageQueue <- job:
 	default:
-		// Queue full, process synchronously as fallback
-		h.processMessage(message, sender)
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
+		select {
+		case h.messageQueue <- job:
+		case <-timer.C:
+			log.Printf("ScalableHub: message queue full, dropping message from user %s", sender.UserID)
+			h.deliver(sender, Message{
+				Type:      MessageTypeError,
+				Content:   "server busy, message not sent; please retry",
+				Timestamp: time.Now(),
+			})
+		case <-h.ctx.Done():
+		}
 	}
 }
 
@@ -669,9 +693,11 @@ func (h *ScalableHub) processMessage(message Message, sender *Client) {
 			return
 		}
 		sender.setActiveChat(message.ChatID.String())
+		h.publishPresence(sender)
 
 	case MessageTypeChatBlur:
 		sender.setActiveChat("")
+		h.publishPresence(sender)
 	case MessageTypeReadReceipt:
 		h.handleReadReceipt(message, sender)
 	case MessageTypeTypingStart, MessageTypeTypingStop:
@@ -857,10 +883,14 @@ func (h *ScalableHub) IsUserOnline(userID ulid.ULID) bool {
 	shard := h.clientShards[shardIndex]
 
 	shard.mu.RLock()
-	defer shard.mu.RUnlock()
-
 	clients, exists := shard.clientsByUser[userID]
-	return exists && len(clients) > 0
+	local := exists && len(clients) > 0
+	shard.mu.RUnlock()
+	if local {
+		return true
+	}
+	// Not connected here: check other nodes via Redis presence.
+	return len(h.liveRemoteConnections(userID)) > 0
 }
 
 // GetOnlineUsers returns a list of all currently online users
@@ -911,14 +941,17 @@ func (h *ScalableHub) IsUserActivelyViewingChat(userID ulid.ULID, chatID string)
 	shard := h.clientShards[shardIndex]
 
 	shard.mu.RLock()
-	defer shard.mu.RUnlock()
-
-	if clients, exists := shard.clientsByUser[userID]; exists {
-		for _, client := range clients {
-			if client.ActiveChat() == chatID {
-				return true
-			}
+	viewing := false
+	for _, client := range shard.clientsByUser[userID] {
+		if client.ActiveChat() == chatID {
+			viewing = true
+			break
 		}
 	}
-	return false
+	shard.mu.RUnlock()
+	if viewing {
+		return true
+	}
+	// The user may be viewing the chat on a connection to another node.
+	return h.remoteUserViewingChat(userID, chatID)
 }

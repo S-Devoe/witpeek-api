@@ -6,6 +6,8 @@ import (
 	"github.com/witpeek/helpers/validations"
 	"github.com/witpeek/helpers/validator"
 	"github.com/witpeek/infra/cloudinary"
+	tokenizer "github.com/witpeek/internal/auth_token"
+	"github.com/witpeek/internal/middleware"
 )
 
 // @Accept json
@@ -29,9 +31,16 @@ func (h *Handler) UploadFile(ctx fiber.Ctx) error {
 		return responses.ValidationFailed(ctx, v.Errors)
 	}
 
+	payload, ok := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	if !ok || payload == nil {
+		return responses.AuthRequired(ctx)
+	}
+
 	arg := cloudinary.UploadParams{
-		FileName:     req.FileName,
-		ResourceType: req.FileType,
+		OwnerID:         payload.Sub,
+		FileName:        req.FileName,
+		ResourceType:    req.FileType,
+		RestrictFormats: h.Deps.Config.UploadRestrictFormats,
 	}
 
 	signedUpload, err := h.Deps.Cloudinary.GenerateSignedUpload(arg)

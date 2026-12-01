@@ -58,7 +58,7 @@ const createChat = `-- name: CreateChat :one
 
 INSERT INTO chats (id, type, name, description, image_url, created_by)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, type, name, description, image_url, created_by, created_at, updated_at
+RETURNING id, type, name, description, image_url, created_by, created_at, updated_at, personal_key
 `
 
 type CreateChatParams struct {
@@ -90,6 +90,7 @@ func (q *Queries) CreateChat(ctx context.Context, arg CreateChatParams) (Chat, e
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PersonalKey,
 	)
 	return i, err
 }
@@ -97,7 +98,7 @@ func (q *Queries) CreateChat(ctx context.Context, arg CreateChatParams) (Chat, e
 const createPersonalChat = `-- name: CreatePersonalChat :one
 INSERT INTO chats (id, type, created_by)
 VALUES ($1, 'personal', $2)
-RETURNING id, type, name, description, image_url, created_by, created_at, updated_at
+RETURNING id, type, name, description, image_url, created_by, created_at, updated_at, personal_key
 `
 
 type CreatePersonalChatParams struct {
@@ -118,6 +119,7 @@ func (q *Queries) CreatePersonalChat(ctx context.Context, arg CreatePersonalChat
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PersonalKey,
 	)
 	return i, err
 }
@@ -131,8 +133,39 @@ func (q *Queries) DeleteChat(ctx context.Context, id string) error {
 	return err
 }
 
+const getActiveParticipantsForChats = `-- name: GetActiveParticipantsForChats :many
+SELECT chat_id, user_id FROM chat_participants
+WHERE chat_id = ANY($1::text[]) AND is_active = TRUE
+`
+
+type GetActiveParticipantsForChatsRow struct {
+	ChatID string `json:"chatId"`
+	UserID string `json:"userId"`
+}
+
+// Batched participant lookup for many chats in one query.
+func (q *Queries) GetActiveParticipantsForChats(ctx context.Context, chatIds []string) ([]GetActiveParticipantsForChatsRow, error) {
+	rows, err := q.db.Query(ctx, getActiveParticipantsForChats, chatIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetActiveParticipantsForChatsRow{}
+	for rows.Next() {
+		var i GetActiveParticipantsForChatsRow
+		if err := rows.Scan(&i.ChatID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getChatByID = `-- name: GetChatByID :one
-SELECT id, type, name, description, image_url, created_by, created_at, updated_at FROM chats WHERE id = $1 LIMIT 1
+SELECT id, type, name, description, image_url, created_by, created_at, updated_at, personal_key FROM chats WHERE id = $1 LIMIT 1
 `
 
 func (q *Queries) GetChatByID(ctx context.Context, id string) (Chat, error) {
@@ -147,6 +180,7 @@ func (q *Queries) GetChatByID(ctx context.Context, id string) (Chat, error) {
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PersonalKey,
 	)
 	return i, err
 }
@@ -316,7 +350,7 @@ func (q *Queries) GetChatPartnerIDs(ctx context.Context, userID string) ([]strin
 
 const getChatWithParticipants = `-- name: GetChatWithParticipants :one
 SELECT 
-    c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.created_at, c.updated_at,
+    c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.created_at, c.updated_at, c.personal_key,
     ARRAY_AGG(
         JSON_BUILD_OBJECT(
             'user_id', cp.user_id,
@@ -342,6 +376,7 @@ type GetChatWithParticipantsRow struct {
 	CreatedBy    pgtype.Text `json:"createdBy"`
 	CreatedAt    time.Time   `json:"createdAt"`
 	UpdatedAt    time.Time   `json:"updatedAt"`
+	PersonalKey  pgtype.Text `json:"personalKey"`
 	Participants interface{} `json:"participants"`
 }
 
@@ -357,13 +392,14 @@ func (q *Queries) GetChatWithParticipants(ctx context.Context, id string) (GetCh
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PersonalKey,
 		&i.Participants,
 	)
 	return i, err
 }
 
 const getChatsByType = `-- name: GetChatsByType :many
-SELECT id, type, name, description, image_url, created_by, created_at, updated_at FROM chats 
+SELECT id, type, name, description, image_url, created_by, created_at, updated_at, personal_key FROM chats 
 WHERE type = $1 
 ORDER BY updated_at DESC
 `
@@ -386,6 +422,7 @@ func (q *Queries) GetChatsByType(ctx context.Context, type_ string) ([]Chat, err
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PersonalKey,
 		); err != nil {
 			return nil, err
 		}
@@ -399,7 +436,7 @@ func (q *Queries) GetChatsByType(ctx context.Context, type_ string) ([]Chat, err
 
 const getPersonalChatBetweenUsers = `-- name: GetPersonalChatBetweenUsers :one
 
-SELECT c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.created_at, c.updated_at 
+SELECT c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.created_at, c.updated_at, c.personal_key 
 FROM chats c
 JOIN chat_participants cp1 ON c.id = cp1.chat_id AND cp1.user_id = $1 AND cp1.is_active = TRUE
 JOIN chat_participants cp2 ON c.id = cp2.chat_id AND cp2.user_id = $2 AND cp2.is_active = TRUE
@@ -425,12 +462,24 @@ func (q *Queries) GetPersonalChatBetweenUsers(ctx context.Context, arg GetPerson
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PersonalKey,
 	)
 	return i, err
 }
 
+const getPersonalChatIDByKey = `-- name: GetPersonalChatIDByKey :one
+SELECT id FROM chats WHERE personal_key = $1::text
+`
+
+func (q *Queries) GetPersonalChatIDByKey(ctx context.Context, personalKey string) (string, error) {
+	row := q.db.QueryRow(ctx, getPersonalChatIDByKey, personalKey)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getRecentChatsForUser = `-- name: GetRecentChatsForUser :many
-SELECT c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.created_at, c.updated_at, 
+SELECT c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.created_at, c.updated_at, c.personal_key, 
        lm.content as last_message_content,
        lm.message_type as last_message_type,
        lm.created_at as last_message_at,
@@ -464,6 +513,7 @@ type GetRecentChatsForUserRow struct {
 	CreatedBy             pgtype.Text `json:"createdBy"`
 	CreatedAt             time.Time   `json:"createdAt"`
 	UpdatedAt             time.Time   `json:"updatedAt"`
+	PersonalKey           pgtype.Text `json:"personalKey"`
 	LastMessageContent    pgtype.Text `json:"lastMessageContent"`
 	LastMessageType       MType       `json:"lastMessageType"`
 	LastMessageAt         time.Time   `json:"lastMessageAt"`
@@ -489,6 +539,7 @@ func (q *Queries) GetRecentChatsForUser(ctx context.Context, arg GetRecentChatsF
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PersonalKey,
 			&i.LastMessageContent,
 			&i.LastMessageType,
 			&i.LastMessageAt,
@@ -506,7 +557,7 @@ func (q *Queries) GetRecentChatsForUser(ctx context.Context, arg GetRecentChatsF
 }
 
 const getUserActiveChats = `-- name: GetUserActiveChats :many
-SELECT DISTINCT c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.created_at, c.updated_at
+SELECT DISTINCT c.id, c.type, c.name, c.description, c.image_url, c.created_by, c.created_at, c.updated_at, c.personal_key
 FROM chats c
 JOIN chat_participants cp ON c.id = cp.chat_id
 WHERE cp.user_id = $1 AND cp.is_active = TRUE
@@ -531,6 +582,7 @@ func (q *Queries) GetUserActiveChats(ctx context.Context, userID string) ([]Chat
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PersonalKey,
 		); err != nil {
 			return nil, err
 		}
@@ -753,6 +805,26 @@ func (q *Queries) GetUserChatsWithLastMessage(ctx context.Context, userID string
 	return items, nil
 }
 
+const insertPersonalChatIfAbsent = `-- name: InsertPersonalChatIfAbsent :one
+INSERT INTO chats (id, type, personal_key)
+VALUES ($1, 'personal', $2::text)
+ON CONFLICT (personal_key) WHERE personal_key IS NOT NULL DO NOTHING
+RETURNING id
+`
+
+type InsertPersonalChatIfAbsentParams struct {
+	ID          string `json:"id"`
+	PersonalKey string `json:"personalKey"`
+}
+
+// Returns the new chat's id, or no row if the pair already has a chat.
+func (q *Queries) InsertPersonalChatIfAbsent(ctx context.Context, arg InsertPersonalChatIfAbsentParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertPersonalChatIfAbsent, arg.ID, arg.PersonalKey)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const isUserInChat = `-- name: IsUserInChat :one
 SELECT EXISTS(
     SELECT 1 FROM chat_participants 
@@ -804,7 +876,7 @@ const updateChat = `-- name: UpdateChat :one
 UPDATE chats 
 SET name = $2, description = $3, image_url = $4
 WHERE id = $1
-RETURNING id, type, name, description, image_url, created_by, created_at, updated_at
+RETURNING id, type, name, description, image_url, created_by, created_at, updated_at, personal_key
 `
 
 type UpdateChatParams struct {
@@ -831,6 +903,7 @@ func (q *Queries) UpdateChat(ctx context.Context, arg UpdateChatParams) (Chat, e
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PersonalKey,
 	)
 	return i, err
 }

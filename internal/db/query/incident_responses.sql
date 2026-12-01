@@ -117,7 +117,9 @@ UPDATE incident_responders
 SET 
     status = 'cancelled',
     cancelled_at = NOW()
-WHERE id = $1 AND responder_id = $2
+-- Only an active response can be cancelled/completed (no completing a
+-- cancelled one, or flipping a finished one).
+WHERE id = $1 AND responder_id = $2 AND status = 'active'
 RETURNING *;
 
 -- name: CompleteResponderByUser :one
@@ -125,7 +127,9 @@ UPDATE incident_responders
 SET 
     status = 'completed',
     completed_at = NOW()
-WHERE id = $1 AND responder_id = $2
+-- Only an active response can be cancelled/completed (no completing a
+-- cancelled one, or flipping a finished one).
+WHERE id = $1 AND responder_id = $2 AND status = 'active'
 RETURNING *;
 
 -- name: DeleteIncidentResponder :exec

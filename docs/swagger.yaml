@@ -621,6 +621,11 @@ definitions:
         type: string
       id:
         type: string
+      isPrivate:
+        description: |-
+          IsPrivate is true for a private alert, which is only returned to the
+          host and the host's trusted contacts.
+        type: boolean
       latitude:
         type: number
       locationCode:
@@ -642,6 +647,51 @@ definitions:
         items:
           $ref: '#/definitions/livestream.LiveUserResponse'
         type: array
+    type: object
+  livestream.MyActiveLiveStreamResponse:
+    properties:
+      actualStartTime:
+        type: string
+      commentCount:
+        type: integer
+      createdAt:
+        type: string
+      endTime:
+        type: string
+      host:
+        $ref: '#/definitions/livestream.LiveStreamHostInfo'
+      hostId:
+        type: string
+      id:
+        type: string
+      isPrivate:
+        type: boolean
+      latitude:
+        type: number
+      locationCode:
+        type: string
+      longitude:
+        type: number
+      peakViewerCount:
+        type: integer
+      roomId:
+        type: string
+      shareCount:
+        type: integer
+      status:
+        $ref: '#/definitions/db.LiveStreamStatus'
+      streamCredentials:
+        allOf:
+        - $ref: '#/definitions/livestream.StreamCredentials'
+        description: GetStream authentication
+      streamId:
+        type: string
+      totalViews:
+        type: integer
+      updatedAt:
+        type: string
+      viewerCount:
+        type: integer
     type: object
   livestream.StreamCredentials:
     properties:
@@ -714,6 +764,9 @@ definitions:
       osVersion:
         type: string
       userId:
+        description: |-
+          UserID is ignored: the device is always registered to the authenticated
+          user. Kept so existing clients that still send it are not rejected.
         type: string
     required:
     - deviceType
@@ -890,6 +943,19 @@ definitions:
       viewed:
         type: boolean
     type: object
+  responses.ErrorResponse:
+    properties:
+      data:
+        description: Always null
+      message:
+        description: string or []string
+      statusCode:
+        description: HTTP status
+        type: integer
+      success:
+        description: Always false
+        type: boolean
+    type: object
   trustedcontacts.MessageResponse:
     properties:
       message:
@@ -942,6 +1008,11 @@ definitions:
       email:
         type: string
       phoneNumber:
+        type: string
+    type: object
+  users.DeleteAccountResponse:
+    properties:
+      message:
         type: string
     type: object
   users.MedicalInfoResponse:
@@ -1135,6 +1206,12 @@ definitions:
         $ref: '#/definitions/users.MedicalInfoResponse'
       name:
         type: string
+      pendingEmail:
+        description: |-
+          PendingEmail is set when an email change is waiting for the OTP sent to
+          the new address (POST /users/me/email/verify). Email stays unchanged
+          until then.
+        type: string
       phoneNumber:
         type: string
       postCount:
@@ -1148,6 +1225,12 @@ definitions:
       updatedAt:
         type: string
       username:
+        type: string
+    type: object
+  users.VerifyEmailChangeRequest:
+    properties:
+      otp:
+        example: "1234"
         type: string
     type: object
   ws.FileAttachment:
@@ -1167,8 +1250,8 @@ definitions:
     type: object
 info:
   contact: {}
-  description: "Welcome to Witpeek API, Happy Coding \U0001F60E"
-  title: Witpeek API
+  description: "Welcome to NexPeek API, Happy Coding \U0001F60E"
+  title: NexPeek API
   version: "1.0"
 paths:
   /alert-settings:
@@ -1238,7 +1321,7 @@ paths:
       consumes:
       - application/json
       description: 'Signs in an existing user with an Apple identity token. Sign-in
-        only: the Apple ID''s email must belong to a registered Witpeek user.'
+        only: the Apple ID''s email must belong to a registered NexPeek user.'
       parameters:
       - description: Apple identity token and optional device info
         in: body
@@ -1261,7 +1344,7 @@ paths:
       consumes:
       - application/json
       description: 'Signs in an existing user with a Google ID token. Sign-in only:
-        the Google account''s email must belong to a registered Witpeek user.'
+        the Google account''s email must belong to a registered NexPeek user.'
       parameters:
       - description: Google ID token and optional device info
         in: body
@@ -2010,9 +2093,10 @@ paths:
   /livestreams/live-users:
     get:
       description: Returns users who are currently live (stream not ended), with host
-        name, image, latitude, longitude and streamId. Results are cached for 30 s
-        and the cache is invalidated whenever a stream is created or ended. Uses cursor-based
-        pagination.
+        name, image, latitude, longitude and streamId. Public alerts are cached for
+        30 s (invalidated whenever a stream is created or ended) and paginated by
+        cursor. Private alerts are only returned to the host and the host's trusted
+        contacts; they are included on the first page (no cursor) with isPrivate=true.
       parameters:
       - description: Cursor for pagination (ID of last item from previous page)
         in: query
@@ -2028,6 +2112,29 @@ paths:
       security:
       - BearerAuth: []
       summary: Get Live Users
+      tags:
+      - livestreams
+  /livestreams/me/active:
+    get:
+      description: |-
+        Returns the live stream the logged-in user is still hosting (status live or scheduled), with fresh
+        host credentials so the app can rejoin it after leaving, crashing or losing connection, then continue
+        streaming or end it with POST /livestreams/{streamId}/end. Creating a new stream fails with 409
+        while one is ongoing, so call this first when that happens. Returns 404 when there is no ongoing stream.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/livestream.MyActiveLiveStreamResponse'
+        "404":
+          description: No ongoing live stream
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get my ongoing live stream
       tags:
       - livestreams
   /livestreams/webhooks/stream-ended:
@@ -2605,6 +2712,28 @@ paths:
       tags:
       - users
   /users/me:
+    delete:
+      description: |-
+        Deletes the logged-in user's account. The account is soft-deleted at once: the user is signed out
+        everywhere, their posts, comments and running alert are removed from the app, follow and trusted-contact
+        links are removed, and the same email, phone number and username can be used to register again.
+        The remaining data is permanently deleted after 2 years.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Account deleted
+          schema:
+            $ref: '#/definitions/users.DeleteAccountResponse'
+        "404":
+          description: Account not found or already deleted
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete my account
+      tags:
+      - users
     get:
       consumes:
       - application/json
@@ -2642,6 +2771,40 @@ paths:
       security:
       - BearerAuth: []
       summary: Update logged-in user's name and image
+      tags:
+      - users
+  /users/me/email/verify:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Completes an email change started with PATCH /users/me. The OTP was sent to the new address; once it is
+        confirmed, the account's email is replaced. Returns the updated profile.
+      parameters:
+      - description: OTP sent to the new email
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/users.VerifyEmailChangeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Email updated
+          schema:
+            $ref: '#/definitions/users.UserResponseWithLocation'
+        "400":
+          description: No pending change, or invalid/expired OTP
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "409":
+          description: Email taken by another account in the meantime
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Confirm a new email address
       tags:
       - users
   /users/nearby:

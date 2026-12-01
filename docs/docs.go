@@ -116,7 +116,7 @@ const docTemplate = `{
         },
         "/auth/apple": {
             "post": {
-                "description": "Signs in an existing user with an Apple identity token. Sign-in only: the Apple ID's email must belong to a registered Witpeek user.",
+                "description": "Signs in an existing user with an Apple identity token. Sign-in only: the Apple ID's email must belong to a registered NexPeek user.",
                 "consumes": [
                     "application/json"
                 ],
@@ -150,7 +150,7 @@ const docTemplate = `{
         },
         "/auth/google": {
             "post": {
-                "description": "Signs in an existing user with a Google ID token. Sign-in only: the Google account's email must belong to a registered Witpeek user.",
+                "description": "Signs in an existing user with a Google ID token. Sign-in only: the Google account's email must belong to a registered NexPeek user.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1219,7 +1219,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns users who are currently live (stream not ended), with host name, image, latitude, longitude and streamId. Results are cached for 30 s and the cache is invalidated whenever a stream is created or ended. Uses cursor-based pagination.",
+                "description": "Returns users who are currently live (stream not ended), with host name, image, latitude, longitude and streamId. Public alerts are cached for 30 s (invalidated whenever a stream is created or ended) and paginated by cursor. Private alerts are only returned to the host and the host's trusted contacts; they are included on the first page (no cursor) with isPrivate=true.",
                 "produces": [
                     "application/json"
                 ],
@@ -1240,6 +1240,37 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/livestream.LiveUsersResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/livestreams/me/active": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the live stream the logged-in user is still hosting (status live or scheduled), with fresh\nhost credentials so the app can rejoin it after leaving, crashing or losing connection, then continue\nstreaming or end it with POST /livestreams/{streamId}/end. Creating a new stream fails with 409\nwhile one is ongoing, so call this first when that happens. Returns 404 when there is no ongoing stream.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "livestreams"
+                ],
+                "summary": "Get my ongoing live stream",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/livestream.MyActiveLiveStreamResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No ongoing live stream",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     }
                 }
@@ -2245,6 +2276,35 @@ const docTemplate = `{
                     }
                 }
             },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Deletes the logged-in user's account. The account is soft-deleted at once: the user is signed out\neverywhere, their posts, comments and running alert are removed from the app, follow and trusted-contact\nlinks are removed, and the same email, phone number and username can be used to register again.\nThe remaining data is permanently deleted after 2 years.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Delete my account",
+                "responses": {
+                    "200": {
+                        "description": "Account deleted",
+                        "schema": {
+                            "$ref": "#/definitions/users.DeleteAccountResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Account not found or already deleted",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    }
+                }
+            },
             "patch": {
                 "security": [
                     {
@@ -2278,6 +2338,57 @@ const docTemplate = `{
                         "description": "User profile updated successfully",
                         "schema": {
                             "$ref": "#/definitions/users.UserResponseWithLocation"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/me/email/verify": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Completes an email change started with PATCH /users/me. The OTP was sent to the new address; once it is\nconfirmed, the account's email is replaced. Returns the updated profile.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Confirm a new email address",
+                "parameters": [
+                    {
+                        "description": "OTP sent to the new email",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/users.VerifyEmailChangeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Email updated",
+                        "schema": {
+                            "$ref": "#/definitions/users.UserResponseWithLocation"
+                        }
+                    },
+                    "400": {
+                        "description": "No pending change, or invalid/expired OTP",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Email taken by another account in the meantime",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
                         }
                     }
                 }
@@ -3354,6 +3465,10 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "isPrivate": {
+                    "description": "IsPrivate is true for a private alert, which is only returned to the\nhost and the host's trusted contacts.",
+                    "type": "boolean"
+                },
                 "latitude": {
                     "type": "number"
                 },
@@ -3385,6 +3500,76 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/livestream.LiveUserResponse"
                     }
+                }
+            }
+        },
+        "livestream.MyActiveLiveStreamResponse": {
+            "type": "object",
+            "properties": {
+                "actualStartTime": {
+                    "type": "string"
+                },
+                "commentCount": {
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "endTime": {
+                    "type": "string"
+                },
+                "host": {
+                    "$ref": "#/definitions/livestream.LiveStreamHostInfo"
+                },
+                "hostId": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isPrivate": {
+                    "type": "boolean"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "locationCode": {
+                    "type": "string"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "peakViewerCount": {
+                    "type": "integer"
+                },
+                "roomId": {
+                    "type": "string"
+                },
+                "shareCount": {
+                    "type": "integer"
+                },
+                "status": {
+                    "$ref": "#/definitions/db.LiveStreamStatus"
+                },
+                "streamCredentials": {
+                    "description": "GetStream authentication",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/livestream.StreamCredentials"
+                        }
+                    ]
+                },
+                "streamId": {
+                    "type": "string"
+                },
+                "totalViews": {
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "viewerCount": {
+                    "type": "integer"
                 }
             }
         },
@@ -3500,6 +3685,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "userId": {
+                    "description": "UserID is ignored: the device is always registered to the authenticated\nuser. Kept so existing clients that still send it are not rejected.",
                     "type": "string"
                 }
             }
@@ -3765,6 +3951,25 @@ const docTemplate = `{
                 }
             }
         },
+        "responses.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Always null"
+                },
+                "message": {
+                    "description": "string or []string"
+                },
+                "statusCode": {
+                    "description": "HTTP status",
+                    "type": "integer"
+                },
+                "success": {
+                    "description": "Always false",
+                    "type": "boolean"
+                }
+            }
+        },
         "trustedcontacts.MessageResponse": {
             "type": "object",
             "properties": {
@@ -3845,6 +4050,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "phoneNumber": {
+                    "type": "string"
+                }
+            }
+        },
+        "users.DeleteAccountResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
                     "type": "string"
                 }
             }
@@ -4131,6 +4344,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "pendingEmail": {
+                    "description": "PendingEmail is set when an email change is waiting for the OTP sent to\nthe new address (POST /users/me/email/verify). Email stays unchanged\nuntil then.",
+                    "type": "string"
+                },
                 "phoneNumber": {
                     "type": "string"
                 },
@@ -4151,6 +4368,15 @@ const docTemplate = `{
                 },
                 "username": {
                     "type": "string"
+                }
+            }
+        },
+        "users.VerifyEmailChangeRequest": {
+            "type": "object",
+            "properties": {
+                "otp": {
+                    "type": "string",
+                    "example": "1234"
                 }
             }
         },
@@ -4192,8 +4418,8 @@ var SwaggerInfo = &swag.Spec{
 	Host:             "",
 	BasePath:         "/api/v1",
 	Schemes:          []string{},
-	Title:            "Witpeek API",
-	Description:      "Welcome to Witpeek API, Happy Coding 😎",
+	Title:            "NexPeek API",
+	Description:      "Welcome to NexPeek API, Happy Coding 😎",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

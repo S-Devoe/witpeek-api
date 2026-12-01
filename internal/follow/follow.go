@@ -60,7 +60,7 @@ func (h *Handler) FollowUserHandler(c fiber.Ctx) error {
 		FollowedID: followedID,
 		ID:         id.String(),
 	}
-	err := h.Deps.Store.FollowUser(goCtx, arg)
+	inserted, err := h.Deps.Store.FollowUser(goCtx, arg)
 	if err != nil {
 
 		if db.ErrorCode(err) == db.CheckViolation {
@@ -80,6 +80,13 @@ func (h *Handler) FollowUserHandler(c fiber.Ctx) error {
 				"follower_id": followerID,
 			})
 		}
+	}
+
+	// Already following: nothing changed, so don't notify again.
+	if inserted == 0 {
+		return responses.OKResponse(c, &FollowUserResponse{
+			Message: "User followed successfully",
+		})
 	}
 
 	// Send push notification to the followed user

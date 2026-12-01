@@ -22,6 +22,16 @@ type Config struct {
 	LimiterRPS     int  `env:"LIMITER_RPS"`
 	LimiterBurst   int  `env:"LIMITER_BURST"`
 	LimiterEnabled bool `env:"LIMITER_ENABLED"`
+	// Requests per minute per client IP across the API (generous: many mobile
+	// users can share one carrier IP).
+	RateLimitGlobalPerMin int `env:"RATE_LIMIT_GLOBAL_PER_MIN"`
+	// Requests per minute per client IP on the public /auth routes.
+	RateLimitAuthPerMin int `env:"RATE_LIMIT_AUTH_PER_MIN"`
+	// OTP requests/verifications per email address per 10 minutes.
+	RateLimitOTPPerEmail int `env:"RATE_LIMIT_OTP_PER_EMAIL"`
+	// Comma-separated headers to read the client IP from, in order, when the
+	// API is behind a proxy/CDN. The first X-Forwarded-For entry is used.
+	RateLimitIPHeaders string `env:"RATE_LIMIT_IP_HEADERS"`
 	// JWT Configs
 	AccessTokenSecret string        `env:"ACCESS_TOKEN_SECRET"`
 	AccessTokenTTL    time.Duration `env:"ACCESS_TOKEN_TTL"`
@@ -31,6 +41,9 @@ type Config struct {
 	CloudinaryCloudName string `env:"CLOUDINARY_CLOUD_NAME"`
 	CloudinaryAPIKey    string `env:"CLOUDINARY_API_KEY"`
 	CloudinaryAPISecret string `env:"CLOUDINARY_API_SECRET"`
+	// UploadRestrictFormats signs allowed_formats into upload signatures.
+	// Enable only once the app sends the returned "params" to Cloudinary.
+	UploadRestrictFormats bool `env:"UPLOAD_RESTRICT_FORMATS"`
 
 	// Redis
 	RedisPassword string `env:"REDIS_PASSWORD"`
@@ -101,17 +114,22 @@ func LoadConfig() Config {
 		DBPassword: getEnv("DB_PASSWORD", ""),
 		DBSource:   getEnv("DB_SOURCE", ""),
 		//Rate limiting configs
-		LimiterRPS:     getEnvInt("LIMITER_RPS", 2),
-		LimiterBurst:   getEnvInt("LIMITER_BURST", 4),
-		LimiterEnabled: getEnvBool("LIMITER_ENABLED", true),
+		LimiterRPS:            getEnvInt("LIMITER_RPS", 2),
+		LimiterBurst:          getEnvInt("LIMITER_BURST", 4),
+		RateLimitGlobalPerMin: getEnvInt("RATE_LIMIT_GLOBAL_PER_MIN", 600),
+		RateLimitAuthPerMin:   getEnvInt("RATE_LIMIT_AUTH_PER_MIN", 30),
+		RateLimitOTPPerEmail:  getEnvInt("RATE_LIMIT_OTP_PER_EMAIL", 10),
+		RateLimitIPHeaders:    getEnv("RATE_LIMIT_IP_HEADERS", "CF-Connecting-IP,True-Client-IP,X-Forwarded-For"),
+		LimiterEnabled:        getEnvBool("LIMITER_ENABLED", true),
 		// Token Configs
 		AccessTokenSecret: getEnv("ACCESS_TOKEN_SECRET", ""),
 		AccessTokenTTL:    getEnvDuration("ACCESS_TOKEN_TTL", 24*time.Hour),
 		RefreshTokenTTL:   getEnvDuration("REFRESH_TOKEN_TTL", 168*time.Hour),
 		// Cloudinary configs
-		CloudinaryCloudName: getEnv("CLOUDINARY_CLOUD_NAME", ""),
-		CloudinaryAPIKey:    getEnv("CLOUDINARY_API_KEY", ""),
-		CloudinaryAPISecret: getEnv("CLOUDINARY_API_SECRET", ""),
+		CloudinaryCloudName:   getEnv("CLOUDINARY_CLOUD_NAME", ""),
+		CloudinaryAPIKey:      getEnv("CLOUDINARY_API_KEY", ""),
+		CloudinaryAPISecret:   getEnv("CLOUDINARY_API_SECRET", ""),
+		UploadRestrictFormats: getEnvBool("UPLOAD_RESTRICT_FORMATS", false),
 		// Redis configs
 		RedisAddress:  getEnv("REDIS_ADDRESS", ""),
 		RedisUsername: getEnv("REDIS_USERNAME", "default"),

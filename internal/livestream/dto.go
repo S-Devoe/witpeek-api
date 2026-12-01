@@ -136,4 +136,7 @@ type LiveUserResponse struct {
 	Latitude     float64 `json:"latitude"`
 	Longitude    float64 `json:"longitude"`
 	ViewerCount  int32   `json:"viewerCount"`
+	// IsPrivate is true for a private alert, which is only returned to the
+	// host and the host's trusted contacts.
+	IsPrivate bool `json:"isPrivate"`
 }

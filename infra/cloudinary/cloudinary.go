@@ -4,6 +4,8 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -24,8 +26,40 @@ type Cloudinary struct {
 }
 
 type UploadParams struct {
+	// OwnerID namespaces the upload under users/<OwnerID>/ so one user can't
+	// pick a path that overwrites or collides with someone else's file.
+	OwnerID      string
 	FileName     string
 	ResourceType ResourceType // "image", "video", "raw"
+	// RestrictFormats also signs allowed_formats. The client must then send
+	// every entry of SignedUpload.Params to Cloudinary, or the upload fails.
+	RestrictFormats bool
+}
+
+// AllowedFormats lists the file extensions accepted per resource type when
+// format restrictions are enabled. Audio is uploaded as "video" in Cloudinary.
+var AllowedFormats = map[ResourceType]string{
+	ResourceImage: "jpg,jpeg,png,webp,gif,heic,heif",
+	ResourceVideo: "mp4,mov,m4v,webm,3gp,mp3,m4a,aac,wav,ogg",
+	ResourceRaw:   "pdf,doc,docx,xls,xlsx,ppt,pptx,txt,csv",
+}
+
+var unsafeNameChars = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+
+// sanitizeFileName keeps a short, path-free, signature-safe base name: no "/"
+// (folders), "&" or "=" (extra signed params), or extension.
+func sanitizeFileName(name string) string {
+	name = path.Base(strings.ReplaceAll(name, "\\", "/"))
+	name = strings.TrimSuffix(name, path.Ext(name))
+	name = unsafeNameChars.ReplaceAllString(name, "_")
+	name = strings.Trim(name, "_")
+	if len(name) > 60 {
+		name = name[:60]
+	}
+	if name == "" {
+		name = "file"
+	}
+	return name
 }
 
 type SignedUpload struct {
@@ -36,6 +70,9 @@ type SignedUpload struct {
 	Signature    string `json:"signature"`
 	CloudName    string `json:"cloudName"`
 	ResourceType string `json:"resourceType"`
+	// Params are extra signed parameters the client must send to Cloudinary
+	// unchanged (empty unless format restrictions are enabled).
+	Params map[string]string `json:"params,omitempty"`
 }
 
 func SetUpCloudinary(cloudName, apiKey, apiSecret string) (*Cloudinary, error) {
@@ -55,10 +92,17 @@ func (c *Cloudinary) GenerateSignedUpload(params UploadParams) (*SignedUpload, e
 		resourceType = "image"
 	}
 
-	publicID := fmt.Sprintf("%s_%d", params.FileName, timestamp)
+	publicID := fmt.Sprintf("users/%s/%s_%d", params.OwnerID, sanitizeFileName(params.FileName), timestamp)
 	toSign := map[string]string{
 		"public_id": publicID,
 		"timestamp": fmt.Sprintf("%d", timestamp),
+	}
+	var extra map[string]string
+	if params.RestrictFormats {
+		if formats, ok := AllowedFormats[resourceType]; ok {
+			extra = map[string]string{"allowed_formats": formats}
+			toSign["allowed_formats"] = formats
+		}
 	}
 
 	sig := generateSignature(toSign, c.cld.Config.Cloud.APISecret)
@@ -71,6 +115,7 @@ func (c *Cloudinary) GenerateSignedUpload(params UploadParams) (*SignedUpload, e
 		Signature:    sig,
 		CloudName:    c.cld.Config.Cloud.CloudName,
 		ResourceType: string(resourceType),
+		Params:       extra,
 	}
 
 	return result, nil

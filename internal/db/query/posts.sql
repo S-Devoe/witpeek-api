@@ -287,6 +287,13 @@ $1, $2, $3, $4, $5
 )
 RETURNING *;
 
+-- name: CreateCommentIfAbsent :execrows
+-- Idempotent insert for the comment worker: a redelivered job finds the row
+-- already there and returns 0 instead of failing on the primary key.
+INSERT INTO comments (id, post_id, author_id, content, media_data)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (id) DO NOTHING;
+
 -- name: GetCommentsByPostID :many
 SELECT c.*,
   u.name AS author_name,
@@ -299,12 +306,17 @@ SELECT c.*,
   ) AS is_liked
 FROM comments c
 JOIN users u ON c.author_id = u.id
-WHERE post_id = sqlc.arg(post_id) AND deleted_at IS NULL
+WHERE c.post_id = sqlc.arg(post_id) AND c.deleted_at IS NULL
   AND (
     (sqlc.arg(cursor_id)::text IS NULL OR sqlc.arg(cursor_id)::text = '' OR c.id < sqlc.arg(cursor_id))
   )
 ORDER BY c.created_at ASC
 LIMIT $1;
+
+-- name: LockPostLike :exec
+-- Serializes like/unlike processing for one (post, user) pair until the
+-- transaction ends, so DB and Redis see them in the same order.
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(post_id)::text || ':' || sqlc.arg(user_id)::text, 0));
 
 -- name: LikePost :execrows
 INSERT INTO post_likes (post_id, user_id)
@@ -324,6 +336,12 @@ ON CONFLICT DO NOTHING;
 -- name: UnlikeComment :execrows
 DELETE FROM comment_likes
 WHERE comment_id = $1 AND user_id = $2;
+
+-- name: AddPostLikeCount :exec
+-- Applies a whole batch of likes (+n) or unlikes (-n) in one statement.
+UPDATE posts
+SET likes_count = GREATEST(likes_count + sqlc.arg(delta)::int, 0)
+WHERE id = sqlc.arg(id);
 
 -- name: IncrementPostLikeCount :exec
 UPDATE posts
@@ -380,7 +398,7 @@ SET content = COALESCE($2, content),
     edited_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL;
 
--- name: DeletePost :exec
+-- name: DeletePost :execrows
 UPDATE posts
 SET deleted_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL;

@@ -66,7 +66,7 @@ type socialUserInfo struct {
 
 // @Accept json
 // @Summary Sign in with Google
-// @Description Signs in an existing user with a Google ID token. Sign-in only: the Google account's email must belong to a registered Witpeek user.
+// @Description Signs in an existing user with a Google ID token. Sign-in only: the Google account's email must belong to a registered NexPeek user.
 // @Tags auth
 // @Produce json
 // @Param body body SocialLoginRequest true "Google ID token and optional device info"
@@ -78,7 +78,7 @@ func (h *Handler) GoogleLoginHandler(ctx fiber.Ctx) error {
 
 // @Accept json
 // @Summary Sign in with Apple
-// @Description Signs in an existing user with an Apple identity token. Sign-in only: the Apple ID's email must belong to a registered Witpeek user.
+// @Description Signs in an existing user with an Apple identity token. Sign-in only: the Apple ID's email must belong to a registered NexPeek user.
 // @Tags auth
 // @Produce json
 // @Param body body SocialLoginRequest true "Apple identity token and optional device info"
@@ -124,7 +124,7 @@ func (h *Handler) socialLogin(ctx fiber.Ctx, provider SocialAuthProvider, verify
 	user, err := users.GetUserByEmailHelper(h.Deps.Store, info.Email)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), users.UserNotFoundConst) {
-			return responses.NotFound(ctx, fmt.Sprintf("No Witpeek account uses %s. Create an account first, then you can continue with %s.", maskEmail(info.Email), providerName(provider)))
+			return responses.NotFound(ctx, fmt.Sprintf("No NexPeek account uses %s. Create an account first, then you can continue with %s.", maskEmail(info.Email), providerName(provider)))
 		}
 		return responses.ServerError(ctx, err)
 	}
@@ -140,7 +140,7 @@ func (h *Handler) socialLogin(ctx fiber.Ctx, provider SocialAuthProvider, verify
 				"error":   err.Error(),
 				"message": "error generating activation OTP token",
 			})
-			return responses.RateLimitExceeded(ctx, err.Error())
+			return otpIssueError(ctx, err)
 		}
 		if err := users.SendActivationOtpEmail(h.Deps, user.Email, token.Plaintext); err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{

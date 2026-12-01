@@ -6,6 +6,9 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/witpeek/helpers/constants"
 	"github.com/witpeek/helpers/responses"
+	tokenizer "github.com/witpeek/internal/auth_token"
+	db "github.com/witpeek/internal/db/sqlc"
+	"github.com/witpeek/internal/middleware"
 )
 
 // @Summary Deactivate device token
@@ -26,13 +29,31 @@ func (h *NotificationHandler) DeactivateDeviceHandler(ctx fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	err := h.DeactivateDevice(goCtx, deviceToken)
+	payload, ok := ctx.Locals(middleware.AuthorizationPayloadKey).(*tokenizer.Payload)
+	if !ok || payload == nil {
+		return responses.AuthRequired(ctx)
+	}
+
+	// Only the owner of a device token may deactivate it.
+	affected, err := h.Deps.Store.DeactivateUserDeviceToken(goCtx, db.DeactivateUserDeviceTokenParams{
+		DeviceToken: deviceToken,
+		UserID:      payload.Sub,
+	})
 	if err != nil {
 		h.Deps.Logger.PrintError(err, map[string]string{
-			"device_token": deviceToken,
-			"action":       "deactivate_device",
+			"user_id": payload.Sub,
+			"action":  "deactivate_device",
 		})
 		return responses.ServerError(ctx, err)
+	}
+	if affected == 0 {
+		return responses.NotFound(ctx, "device not found")
+	}
+	if err := h.invalidateUserDeviceCache(goCtx, payload.Sub); err != nil {
+		h.Deps.Logger.PrintError(err, map[string]string{
+			"user_id": payload.Sub,
+			"action":  "invalidate_device_cache",
+		})
 	}
 
 	return responses.OKResponse(ctx, DeleteDeviceTokenResponse{

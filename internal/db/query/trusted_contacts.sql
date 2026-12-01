@@ -4,7 +4,7 @@ VALUES ($1, $2, $3)
 ON CONFLICT (user_id, contact_id) DO NOTHING
 RETURNING *;
 
--- name: RemoveTrustedContact :exec
+-- name: RemoveTrustedContact :execrows
 DELETE FROM trusted_contacts
 WHERE user_id = $1 AND contact_id = $2;
 

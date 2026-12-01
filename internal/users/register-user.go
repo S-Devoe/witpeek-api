@@ -54,7 +54,7 @@ func (h *Handler) RegisterUserHandler(ctx fiber.Ctx) error {
 	user, err := h.Deps.Store.CreateUserPartial(goCtx, arg)
 	if err != nil {
 		if db.ErrorCode(err) == db.UniqueViolation {
-			return responses.Conflict(ctx, "This phone number or email is already already registered")
+			return responses.Conflict(ctx, "This phone number or email is already registered")
 		}
 		return responses.ServerError(ctx, err)
 	}

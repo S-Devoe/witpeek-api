@@ -3,9 +3,11 @@ package news
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -35,7 +37,8 @@ func (h *Handler) GetNewsHandler(c fiber.Ctx) error {
 		return responses.ValidationFailed(c, v.Errors)
 	}
 
-	cacheKey := fmt.Sprintf("news:theft_or_robbery:%s", query.Country)
+	country := strings.ToLower(query.Country)
+	cacheKey := fmt.Sprintf("news:theft_or_robbery:%s", country)
 	ttl := 15 * time.Minute
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
@@ -46,17 +49,34 @@ func (h *Handler) GetNewsHandler(c fiber.Ctx) error {
 		return responses.OKResponse(c, raw, "News fetched successfully")
 	}
 
-	url := fmt.Sprintf("%s?&apiKey=%s&country=%s&q=theft%%20OR%%20robbery%%20crime", h.Deps.Config.NewsApiURL, h.Deps.Config.NewsApiKey, strings.ToLower(query.Country))
-	resp, err := http.Get(url)
+	// Build the query with url.Values so user input can't add parameters.
+	params := url.Values{}
+	params.Set("apiKey", h.Deps.Config.NewsApiKey)
+	params.Set("country", country)
+	params.Set("q", "theft OR robbery crime")
+	req, err := http.NewRequestWithContext(goCtx, http.MethodGet, h.Deps.Config.NewsApiURL+"?"+params.Encode(), nil)
 	if err != nil {
-		return responses.ServerError(c, fmt.Errorf("Failed to fetch news: %v", err))
+		return responses.ServerError(c, errors.New("failed to build news request"))
+	}
+	resp, err := newsHTTPClient.Do(req)
+	if err != nil {
+		// Don't wrap err: it contains the request URL, which carries the API key.
+		return responses.ServerError(c, errors.New("failed to fetch news"))
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
 	if err != nil {
-		return responses.ServerError(c, fmt.Errorf("Failed to read response body: %v", err))
+		return responses.ServerError(c, errors.New("failed to read news response"))
 	}
+	if resp.StatusCode != http.StatusOK || !json.Valid(body) {
+		h.Deps.Logger.PrintError(fmt.Errorf("news API returned status %d", resp.StatusCode), map[string]string{
+			"country": country,
+		})
+		return responses.ServerError(c, errors.New("news provider unavailable"))
+	}
+
+	// Only cache successful responses.
 	if err := h.Deps.RedisClient.Client.Set(goCtx, cacheKey, body, ttl).Err(); err != nil {
 		h.Deps.Logger.PrintError(fmt.Errorf("Failed to set cache"), map[string]string{
 			"cacheKey": cacheKey,
@@ -67,3 +87,5 @@ func (h *Handler) GetNewsHandler(c fiber.Ctx) error {
 
 	return responses.OKResponse(c, raw, "News fetched successfully")
 }
+
+var newsHTTPClient = &http.Client{Timeout: 8 * time.Second}

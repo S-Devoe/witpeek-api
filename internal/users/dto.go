@@ -106,8 +106,12 @@ type UserResponseWithLocation struct {
 	PostCount           int32                `json:"postCount"`
 	LikesCount          int32                `json:"likesCount"`
 	MedicalInfo         *MedicalInfoResponse `json:"medicalInfo,omitempty"`
-	CreatedAt           time.Time            `json:"createdAt"`
-	UpdatedAt           time.Time            `json:"updatedAt"`
+	// PendingEmail is set when an email change is waiting for the OTP sent to
+	// the new address (POST /users/me/email/verify). Email stays unchanged
+	// until then.
+	PendingEmail *string   `json:"pendingEmail,omitempty"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 // Struct shown to other users — phone number info is removed

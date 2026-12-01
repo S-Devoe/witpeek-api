@@ -33,6 +33,7 @@ func createRandomLiveStream(t *testing.T) CreateLiveStreamRow {
 		LocationCode: "NG-LA",
 		Longitude:    3.3792,
 		Latitude:     6.5244,
+		IsPublic:     true,
 	}
 
 	stream, err := testStore.CreateLiveStream(context.Background(), arg)
@@ -524,7 +525,7 @@ func TestGetFollowerIDsForLiveStreamNotification(t *testing.T) {
 	id, err := helpers.GenerateULID()
 	require.NoError(t, err)
 
-	err = testStore.FollowUser(context.Background(), FollowUserParams{
+	_, err = testStore.FollowUser(context.Background(), FollowUserParams{
 		ID:         id.String(),
 		FollowerID: follower.ID,
 		FollowedID: host.ID,

@@ -23,7 +23,7 @@ func TestFollowUser(t *testing.T) {
 		ID:         id.String(),
 	}
 
-	err = testStore.FollowUser(context.Background(), arg)
+	_, err = testStore.FollowUser(context.Background(), arg)
 	require.NoError(t, err)
 
 }
@@ -41,7 +41,7 @@ func TestGetFollowerCountByUserID(t *testing.T) {
 		ID:         id.String(),
 	}
 
-	err = testStore.FollowUser(context.Background(), arg)
+	_, err = testStore.FollowUser(context.Background(), arg)
 	require.NoError(t, err)
 
 	count, err := testStore.GetFollowerCountByUserID(context.Background(), followedUser.ID)
@@ -95,7 +95,7 @@ func createFollowers(t *testing.T, store Store, followedUserID string, count int
 			FollowedID: followedUserID,
 		}
 
-		err = store.FollowUser(context.Background(), arg)
+		_, err = store.FollowUser(context.Background(), arg)
 		require.NoError(t, err)
 
 		followerIDs = append(followerIDs, user.ID)
@@ -125,7 +125,7 @@ func TestGetUserFollowersDetailsByUserID(t *testing.T) {
 			FollowerID: user.ID,
 			FollowedID: followedUser.ID,
 		}
-		err = testStore.FollowUser(context.Background(), arg)
+		_, err = testStore.FollowUser(context.Background(), arg)
 		require.NoError(t, err)
 
 		expectedFollowers = append(expectedFollowers, followerInfo{
@@ -188,7 +188,7 @@ func TestGetUserFollowingDetailsByUserID(t *testing.T) {
 			FollowerID: followerUser.ID,
 			FollowedID: user.ID,
 		}
-		err = testStore.FollowUser(context.Background(), arg)
+		_, err = testStore.FollowUser(context.Background(), arg)
 		require.NoError(t, err)
 
 		expectedFollowing = append(expectedFollowing, followingInfo{
@@ -247,7 +247,7 @@ func TestGetUserFollowersDetailsByUserIDWithCursorPagination(t *testing.T) {
 			FollowerID: user.ID,
 			FollowedID: followedUser.ID,
 		}
-		err = testStore.FollowUser(context.Background(), arg)
+		_, err = testStore.FollowUser(context.Background(), arg)
 		require.NoError(t, err)
 
 		allFollowers = append(allFollowers, followerInfo{

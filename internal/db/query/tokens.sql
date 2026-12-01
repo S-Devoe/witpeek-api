@@ -20,3 +20,8 @@ FROM tokens
 WHERE scope = $1 AND user_id = $2
 ORDER BY created_at DESC
 LIMIT 1;
+-- name: IncrementTokenAttempts :one
+UPDATE tokens
+SET attempts = attempts + 1
+WHERE id = $1
+RETURNING attempts;

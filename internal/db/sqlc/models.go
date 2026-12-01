@@ -570,6 +570,7 @@ type Chat struct {
 	CreatedBy   pgtype.Text `json:"createdBy"`
 	CreatedAt   time.Time   `json:"createdAt"`
 	UpdatedAt   time.Time   `json:"updatedAt"`
+	PersonalKey pgtype.Text `json:"personalKey"`
 }
 
 type ChatParticipant struct {
@@ -781,6 +782,7 @@ type Token struct {
 	Hash           []byte    `json:"hash"`
 	UserID         string    `json:"userId"`
 	CreatedAt      time.Time `json:"createdAt"`
+	Attempts       int32     `json:"attempts"`
 }
 
 type TrustedContact struct {
@@ -815,6 +817,7 @@ type User struct {
 	LikesCount          int32                `json:"likesCount"`
 	CountryCode         string               `json:"countryCode"`
 	StateCode           string               `json:"stateCode"`
+	DeletedAt           pgtype.Timestamptz   `json:"deletedAt"`
 }
 
 type UserDevice struct {

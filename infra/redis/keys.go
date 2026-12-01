@@ -87,3 +87,29 @@ func AlertSettingsKey(userID string) string {
 
 // livestreams
 const LiveUsersCacheKey = "livestream:live_users:v1"
+
+// account deletion
+
+// DeletedUserKey marks an account as deleted so access tokens issued before the
+// deletion are rejected until they expire. Set with a TTL of at least the
+// access-token lifetime.
+func DeletedUserKey(userID string) string {
+	return "user:deleted:" + userID
+}
+
+// IsUserDeleted reports whether the account carries the deleted marker. It
+// fails open on Redis errors: refresh tokens are revoked at deletion, so a
+// stale access token can live at most one access-token TTL.
+func IsUserDeleted(ctx context.Context, client *redis.Client, userID string) bool {
+	if client == nil || userID == "" {
+		return false
+	}
+	n, err := client.Exists(ctx, DeletedUserKey(userID)).Result()
+	return err == nil && n > 0
+}
+
+// PendingEmailChangeKey holds the new email a user asked to switch to until
+// they confirm it with the OTP sent to that address.
+func PendingEmailChangeKey(userID string) string {
+	return "user:email_change:" + userID
+}

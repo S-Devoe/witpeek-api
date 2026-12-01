@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/gofiber/contrib/v3/websocket"
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oklog/ulid/v2"
 	"github.com/witpeek/helpers"
+	redisx "github.com/witpeek/infra/redis"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/deps"
 	"github.com/witpeek/internal/notifications"
@@ -23,7 +25,19 @@ type WSServer struct {
 	Hub                  HubInterface
 	ServerID             string // Unique server ID to prevent RabbitMQ echo
 	NotificationEnqueuer *notifications.NotificationEnqueuer
+
+	// senderInfoCache holds recently looked-up sender names/avatars
+	// (userID -> cachedSenderInfo) so busy chats don't re-query the same user
+	// for every message, typing event and read receipt.
+	senderInfoCache sync.Map
 }
+
+type cachedSenderInfo struct {
+	info    *SenderInfo
+	expires time.Time
+}
+
+const senderInfoCacheTTL = time.Minute
 
 func NewWSServer(h HubInterface, deps *deps.Dependencies) *WSServer {
 	// Generate unique server ID
@@ -54,14 +68,19 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 		payload, err := s.Deps.TokenMaker.VerifyToken(tokenStr)
 		if err != nil {
 			log.Printf("Token verification failed: %v", err)
-			c.WriteMessage(websocket.TextMessage, []byte(`{"error":"Invalid or expired token","code":"INVALID_TOKEN","details":"`+err.Error()+`"}`))
+			c.WriteMessage(websocket.TextMessage, []byte(`{"error":"Invalid or expired token","code":"INVALID_TOKEN"}`))
+			return
+		}
+
+		if s.Deps.RedisClient != nil && redisx.IsUserDeleted(context.Background(), s.Deps.RedisClient.Client, payload.Sub) {
+			c.WriteMessage(websocket.TextMessage, []byte(`{"error":"Invalid or expired token","code":"INVALID_TOKEN"}`))
 			return
 		}
 
 		userID, err := ulid.Parse(payload.Sub)
 		if err != nil {
 			log.Printf("Invalid user ID format: %v", err)
-			c.WriteMessage(websocket.TextMessage, []byte(`{"error":"Invalid user ID format","code":"INVALID_USER_ID","details":"`+err.Error()+`"}`))
+			c.WriteMessage(websocket.TextMessage, []byte(`{"error":"Invalid user ID format","code":"INVALID_USER_ID"}`))
 			return
 		}
 
@@ -76,11 +95,11 @@ func (s *WSServer) HandleWebSocket() fiber.Handler {
 		// Notify that user is online
 		s.NotifyUserOnline(userID)
 
-		// Deliver any offline messages from database
-		s.deliverUndeliveredMessagesFromDB(userID)
-
-		// Start pumps in separate goroutines
+		// Start the writer before sending the backlog so it drains the send
+		// buffer; the backlog is delivered in the background, paced to the
+		// buffer, while the reader runs.
 		go client.writePump()
+		go s.deliverUndeliveredMessagesFromDB(client)
 		client.readPump(s.Hub) // This blocks until connection closes
 
 		// Notify that user is offline when connection closes
@@ -469,54 +488,70 @@ func (s *WSServer) FindOrCreatePersonalChat(user1ID, user2ID ulid.ULID) (string,
 	return s.findOrCreatePersonalChat(user1ID, user2ID)
 }
 
-// findOrCreatePersonalChat finds existing personal chat or creates a new one
+// findOrCreatePersonalChat returns the personal chat between two users,
+// creating it if needed. Creation is a single transaction keyed on the user
+// pair (chats.personal_key is unique), so concurrent requests from either side
+// end up with the same chat, and a failure never leaves a half-created chat.
 func (s *WSServer) findOrCreatePersonalChat(user1ID, user2ID ulid.ULID) (string, error) {
-	// Try to find existing personal chat between these users
-	chat, err := s.Deps.Store.GetPersonalChatBetweenUsers(context.Background(), db.GetPersonalChatBetweenUsersParams{
+	if user1ID == user2ID {
+		return "", errors.New("cannot start a personal chat with yourself")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	chat, err := s.Deps.Store.GetPersonalChatBetweenUsers(ctx, db.GetPersonalChatBetweenUsersParams{
 		UserID:   user1ID.String(),
 		UserID_2: user2ID.String(),
 	})
-
 	if err == nil {
-		// Chat exists
 		return chat.ID, nil
 	}
+	if !errors.Is(err, db.ErrRecordNotFound) {
+		return "", err
+	}
 
-	// Chat doesn't exist, create new one
-	chatID, err := helpers.GenerateULID()
+	a, b := user1ID.String(), user2ID.String()
+	if a > b {
+		a, b = b, a
+	}
+	key := a + ":" + b
+
+	newID, err := helpers.GenerateULID()
 	if err != nil {
 		return "", err
 	}
 
-	// Create the chat
-	newChat, err := s.Deps.Store.CreateChat(context.Background(), db.CreateChatParams{
-		ID:   chatID.String(),
-		Type: "personal",
+	var chatID string
+	err = s.Deps.Store.ExecTx(ctx, func(q *db.Queries) error {
+		id, err := q.InsertPersonalChatIfAbsent(ctx, db.InsertPersonalChatIfAbsentParams{
+			ID:          newID.String(),
+			PersonalKey: key,
+		})
+		if errors.Is(err, db.ErrRecordNotFound) {
+			// Another request created it first (it has committed by now:
+			// the insert waited on its row lock).
+			chatID, err = q.GetPersonalChatIDByKey(ctx, key)
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		chatID = id
+		for _, uid := range []string{user1ID.String(), user2ID.String()} {
+			if _, err := q.AddChatParticipant(ctx, db.AddChatParticipantParams{
+				ChatID: id,
+				UserID: uid,
+				Role:   "member",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-
-	// Add both users as participants
-	_, err = s.Deps.Store.AddChatParticipant(context.Background(), db.AddChatParticipantParams{
-		ChatID: newChat.ID,
-		UserID: user1ID.String(),
-		Role:   "member",
-	})
-	if err != nil {
-		return "", err
-	}
-
-	_, err = s.Deps.Store.AddChatParticipant(context.Background(), db.AddChatParticipantParams{
-		ChatID: newChat.ID,
-		UserID: user2ID.String(),
-		Role:   "member",
-	})
-	if err != nil {
-		return "", err
-	}
-
-	return newChat.ID, nil
+	return chatID, nil
 }
 
 // saveMessageToDB saves a message to the database
@@ -554,65 +589,110 @@ func (s *WSServer) markMessageAsRead(messageID, userID string) error {
 	return err
 }
 
-// deliverUndeliveredMessages delivers messages from database when user comes online
-func (s *WSServer) deliverUndeliveredMessagesFromDB(userID ulid.ULID) {
+const (
+	// offlinePageSize stays well under the client's 256-message send buffer.
+	offlinePageSize = 100
+	// offlineDrainTimeout bounds how long we wait for a slow client to drain
+	// its buffer before giving up (the rest is delivered on next connect).
+	offlineDrainTimeout = 15 * time.Second
+)
 
-	// Get undelivered messages from database
-	messages, err := s.Deps.Store.GetUndeliveredMessages(context.Background(), userID.String())
-	if err != nil {
-		log.Printf("Failed to get undelivered messages for user %s: %v", userID, err)
-		return
-	}
-
-	if len(messages) == 0 {
-		return
-	}
-
-	// Convert DB messages to WebSocket messages and send them
-	for _, dbMsg := range messages {
-		var msgType MessageType
-		switch dbMsg.MessageType {
-		case db.MTypeText:
-			msgType = MessageTypeChat
-		case db.MTypeFile, db.MTypeImage, db.MTypeVideo, db.MTypeAudio:
-			msgType = MessageTypeFile
-		default:
-			msgType = MessageTypeChat
+// deliverUndeliveredMessagesFromDB sends the messages a user missed while
+// offline. It pages through the backlog, waits for the client's send buffer to
+// drain between pages (so a large backlog can't overflow it and drop the
+// connection), and marks exactly the messages it sent as delivered — so a
+// message arriving mid-delivery is never marked delivered without being sent.
+func (s *WSServer) deliverUndeliveredMessagesFromDB(client *Client) {
+	userID := client.UserID
+	afterID := ""
+	for {
+		if !waitForSendBuffer(client, offlinePageSize) {
+			return // client went away or is too slow; retry on next connect
 		}
 
-		// Parse sender ID
-		senderID, err := ulid.Parse(dbMsg.SenderID)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		messages, err := s.Deps.Store.GetUndeliveredMessagesPage(ctx, db.GetUndeliveredMessagesPageParams{
+			UserID:   userID.String(),
+			AfterID:  afterID,
+			PageSize: offlinePageSize,
+		})
+		cancel()
 		if err != nil {
-			log.Printf("Invalid sender ID: %v", err)
-			continue
+			log.Printf("Failed to get undelivered messages for user %s: %v", userID, err)
+			return
+		}
+		if len(messages) == 0 {
+			return
 		}
 
-		// Create WebSocket message
-		wsMessage := Message{
-			ID:        parseULID(dbMsg.ID),
-			Type:      msgType,
-			ChatType:  ChatTypePersonal, // Assuming personal for now
-			Content:   dbMsg.Content.String,
-			From:      senderID,
-			To:        &userID,
-			Timestamp: dbMsg.CreatedAt,
-			ChatID:    parseULID(dbMsg.ChatID),
+		sent := make([]string, 0, len(messages))
+		for _, dbMsg := range messages {
+			afterID = dbMsg.ID
+			senderID, err := ulid.Parse(dbMsg.SenderID)
+			if err != nil {
+				log.Printf("Invalid sender ID: %v", err)
+				continue
+			}
+			msgType := MessageTypeChat
+			switch dbMsg.MessageType {
+			case db.MTypeFile, db.MTypeImage, db.MTypeVideo, db.MTypeAudio:
+				msgType = MessageTypeFile
+			}
+			wsMessage := Message{
+				ID:        parseULID(dbMsg.ID),
+				Type:      msgType,
+				ChatType:  ChatTypePersonal,
+				Content:   dbMsg.Content.String,
+				From:      senderID,
+				To:        &userID,
+				Timestamp: dbMsg.CreatedAt,
+				ChatID:    parseULID(dbMsg.ChatID),
+				File:      parseFileData(dbMsg.FileData),
+				// Sender details come from the query's users join; no extra lookup.
+				SenderInfo: senderInfoFromRow(dbMsg.SenderID, dbMsg.SenderName, dbMsg.SenderImageUrl),
+			}
+			// Local delivery only: this connection lives on this node.
+			s.Hub.SendToUser(userID, wsMessage)
+			sent = append(sent, dbMsg.ID)
 		}
 
-		// Handle file data if it exists
-		wsMessage.File = parseFileData(dbMsg.FileData)
-
-		// Sender details come from the query's users join; no extra lookup.
-		wsMessage.SenderInfo = senderInfoFromRow(dbMsg.SenderID, dbMsg.SenderName, dbMsg.SenderImageUrl)
-
-		// Send the message to the user (they are now online)
-		s.SendToUserDistributed(userID, wsMessage)
+		if len(sent) > 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			err := s.Deps.Store.MarkMessagesDeliveredByIDs(ctx, db.MarkMessagesDeliveredByIDsParams{
+				MessageIds: sent,
+				UserID:     userID.String(),
+			})
+			cancel()
+			if err != nil {
+				log.Printf("Failed to mark messages as delivered for user %s: %v", userID, err)
+				return
+			}
+		}
+		if len(messages) < offlinePageSize {
+			return
+		}
 	}
+}
 
-	// Mark all undelivered messages as delivered (not read) for this user
-	err = s.Deps.Store.MarkMessagesAsDeliveredForUser(context.Background(), userID.String())
-	if err != nil {
-		log.Printf("Failed to mark messages as delivered for user %s: %v", userID, err)
+// waitForSendBuffer waits until the client's send buffer has room for n more
+// messages. It returns false if the client disconnects or the wait times out.
+func waitForSendBuffer(client *Client, n int) bool {
+	deadline := time.Now().Add(offlineDrainTimeout)
+	for cap(client.send)-len(client.send) < n {
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-client.done:
+			return false
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	select {
+	case <-client.done:
+		return false
+	default:
+		return true
 	}
 }
 
@@ -655,34 +735,81 @@ func (s *WSServer) notifyMessageStatusUpdate(userID ulid.ULID, chatID, status st
 	}
 }
 
-// HandleTypingIndicator handles typing indicator messages
-func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID ulid.ULID, isTyping bool) {
-
-	// First check if this is a group chat by getting chat info
-	chat, err := s.Deps.Store.GetChatByID(context.Background(), chatID.String())
-	if err != nil {
-
-		s.handlePersonalChatTypingIndicator(fromUserID, chatID, isTyping)
+// notifyReadStatusBatch tells the other participants of each chat that the
+// reader has read it. It loads the participants of every chat in the batch
+// with a single query instead of one query per (reader, chat).
+func (s *WSServer) notifyReadStatusBatch(readersByChat map[string][]ulid.ULID) {
+	if len(readersByChat) == 0 {
+		return
+	}
+	chatIDs := make([]string, 0, len(readersByChat))
+	for chatID := range readersByChat {
+		if _, err := ulid.Parse(chatID); err == nil { // chatID comes from the client
+			chatIDs = append(chatIDs, chatID)
+		}
+	}
+	if len(chatIDs) == 0 {
 		return
 	}
 
-	// Handle based on chat type
-	if chat.Type == "personal" {
-		// For personal chats, get participants from chat_participants table
-		participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
-		if err != nil {
-			log.Printf("Failed to get personal chat participants for typing indicator: %v", err)
-			return
-		}
-		s.sendTypingIndicatorToParticipants(fromUserID, chatID, isTyping, participants)
-	} else {
-		// For group chats, get participants from chat_participants table
-		participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
-		if err != nil {
-			return
-		}
-		s.sendTypingIndicatorToParticipants(fromUserID, chatID, isTyping, participants)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rows, err := s.Deps.Store.GetActiveParticipantsForChats(ctx, chatIDs)
+	if err != nil {
+		log.Printf("Failed to get chat participants for read status batch: %v", err)
+		return
 	}
+	participants := make(map[string][]string, len(chatIDs))
+	for _, r := range rows {
+		participants[r.ChatID] = append(participants[r.ChatID], r.UserID)
+	}
+
+	for _, chatID := range chatIDs {
+		members := participants[chatID]
+		chatULID := ulid.MustParse(chatID)
+		for _, reader := range readersByChat[chatID] {
+			if !slices.Contains(members, reader.String()) {
+				continue // only participants can mark a chat read
+			}
+			statusMessage := Message{
+				Type:      MessageTypeStatusUpdate,
+				From:      reader,
+				Content:   "read",
+				Timestamp: time.Now(),
+				ChatID:    chatULID,
+			}
+			statusMessage.ID, _ = ulid.New(ulid.Now(), nil)
+			s.enrichMessageWithSenderInfo(&statusMessage) // cached per user
+			for _, member := range members {
+				if member == reader.String() {
+					continue
+				}
+				if memberID, err := ulid.Parse(member); err == nil {
+					s.SendToUserDistributed(memberID, statusMessage)
+				}
+			}
+		}
+	}
+}
+
+// HandleTypingIndicator handles typing indicator messages. One query: the
+// chat's active participants. The sender must be one of them.
+func (s *WSServer) HandleTypingIndicator(fromUserID ulid.ULID, chatID ulid.ULID, isTyping bool) {
+	participants, err := s.Deps.Store.GetChatParticipants(context.Background(), chatID.String())
+	if err != nil {
+		log.Printf("Failed to get chat participants for typing indicator: %v", err)
+		return
+	}
+	if len(participants) == 0 {
+		// No such chat: legacy clients send the other user's ID as chatID
+		// for a personal chat that doesn't exist yet.
+		s.handlePersonalChatTypingIndicator(fromUserID, chatID, isTyping)
+		return
+	}
+	if !slices.ContainsFunc(participants, func(p db.GetChatParticipantsRow) bool { return p.UserID == fromUserID.String() }) {
+		return
+	}
+	s.sendTypingIndicatorToParticipants(fromUserID, chatID, isTyping, participants)
 }
 
 // handlePersonalChatTypingIndicator handles typing indicators for personal chats where chatID might be the other user's ID
@@ -1043,6 +1170,21 @@ func (s *WSServer) getUsersWithActiveChats(userID ulid.ULID) []ulid.ULID {
 
 // getSenderInfo fetches sender information for display in messages
 func (s *WSServer) getSenderInfo(senderID ulid.ULID) *SenderInfo {
+	key := senderID.String()
+	if v, ok := s.senderInfoCache.Load(key); ok {
+		if c := v.(cachedSenderInfo); time.Now().Before(c.expires) {
+			return c.info
+		}
+	}
+	info := s.loadSenderInfo(senderID)
+	if info != nil {
+		s.senderInfoCache.Store(key, cachedSenderInfo{info: info, expires: time.Now().Add(senderInfoCacheTTL)})
+	}
+	return info
+}
+
+// loadSenderInfo reads sender information from the database.
+func (s *WSServer) loadSenderInfo(senderID ulid.ULID) *SenderInfo {
 	// Get user by ID from database
 	user, err := s.Deps.Store.GetUserByIdOrEmailorFullPhoneNumber(context.Background(), db.GetUserByIdOrEmailorFullPhoneNumberParams{
 		ID: senderID.String(),

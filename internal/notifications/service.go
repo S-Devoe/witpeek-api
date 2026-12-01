@@ -240,6 +240,7 @@ func (h *NotificationHandler) SendNotification(ctx context.Context, req Notifica
 		sentIDs       []string
 		sentSeen      = make(map[string]bool)
 		successTokens []string
+		invalidTokens []string
 	)
 	for token, result := range results {
 		notificationID, hasNotification := notificationIDs[tokenOwner[token]]
@@ -257,11 +258,7 @@ func (h *NotificationHandler) SendNotification(ctx context.Context, req Notifica
 			fcmMessageID, errorMessage = "", result.ErrorMessage
 			if isInvalidTokenError(result.ErrorMessage) {
 				status = db.NotificationDeliveryStatusInvalidToken
-				go func(token string) {
-					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-					defer cancel()
-					h.DeactivateDevice(ctx, token)
-				}(token)
+				invalidTokens = append(invalidTokens, token)
 			}
 		}
 
@@ -285,6 +282,24 @@ func (h *NotificationHandler) SendNotification(ctx context.Context, req Notifica
 	if len(logs.Ids) > 0 {
 		if err := h.Deps.Store.CreateDeliveryLogsBulk(ctx, logs); err != nil {
 			h.Deps.Logger.PrintError(err, map[string]string{"action": "create_delivery_logs"})
+		}
+	}
+	if len(invalidTokens) > 0 {
+		// One statement for every token FCM rejected, instead of a goroutine
+		// and a lookup + update per token.
+		owners, err := h.Deps.Store.DeactivateDeviceTokens(ctx, invalidTokens)
+		if err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{"action": "deactivate_invalid_tokens"})
+		}
+		seen := make(map[string]bool, len(owners))
+		for _, userID := range owners {
+			if seen[userID] {
+				continue
+			}
+			seen[userID] = true
+			if err := h.invalidateUserDeviceCache(ctx, userID); err != nil {
+				h.Deps.Logger.PrintError(err, map[string]string{"action": "invalidate_device_cache", "user_id": userID})
+			}
 		}
 	}
 	if len(successTokens) > 0 {

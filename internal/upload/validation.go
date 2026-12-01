@@ -12,6 +12,7 @@ type UploadRequesParams struct {
 
 func validateUploadRequest(v *validator.Validator, req *UploadRequesParams) {
 	v.Check(req.FileName != "", "file name must be provided")
+	v.Check(len(req.FileName) <= 255, "file name must not be longer than 255 characters")
 	v.Check(req.FileType != "", "file type must be provided")
 	if req.FileType != cloudinary.ResourceImage && req.FileType != cloudinary.ResourceVideo && req.FileType != cloudinary.ResourceRaw {
 		v.AddError("fileType must be one of: image, video, or raw")

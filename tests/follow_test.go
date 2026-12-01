@@ -41,7 +41,7 @@ func TestFollowUserHandler(t *testing.T) {
 				ts.MockStore.EXPECT().
 					FollowUser(gomock.Any(), gomock.Any()).
 					Times(1).
-					Return(nil)
+					Return(int64(1), nil)
 			},
 			checkResponse: func(t *testing.T, resp *TestResponse) {
 				require.Equal(t, http.StatusOK, resp.Code)

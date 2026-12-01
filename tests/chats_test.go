@@ -173,6 +173,10 @@ func TestGetMessagesInChatHandler(t *testing.T) {
 		}
 
 		ts.MockStore.EXPECT().
+			IsUserInChat(gomock.Any(), gomock.Any()).
+			Return(true, nil)
+
+		ts.MockStore.EXPECT().
 			GetChatMessages(gomock.Any(), gomock.Any()).
 			Return(mockMessages, nil)
 
@@ -195,6 +199,10 @@ func TestGetMessagesInChatHandler(t *testing.T) {
 		user := RandomVerifiedUser()
 		token := ts.CreateToken(user.ID)
 		chatID := RandomULID()
+
+		ts.MockStore.EXPECT().
+			IsUserInChat(gomock.Any(), gomock.Any()).
+			Return(true, nil)
 
 		ts.MockStore.EXPECT().
 			GetChatMessages(gomock.Any(), gomock.Any()).
@@ -233,6 +241,10 @@ func TestGetMessagesInChatHandler(t *testing.T) {
 				UpdatedAt:   time.Now().Add(-time.Hour),
 			},
 		}
+
+		ts.MockStore.EXPECT().
+			IsUserInChat(gomock.Any(), gomock.Any()).
+			Return(true, nil)
 
 		ts.MockStore.EXPECT().
 			GetChatMessages(gomock.Any(), gomock.Any()).
@@ -313,6 +325,10 @@ func TestChatMessageTypes(t *testing.T) {
 		}
 
 		ts.MockStore.EXPECT().
+			IsUserInChat(gomock.Any(), gomock.Any()).
+			Return(true, nil)
+
+		ts.MockStore.EXPECT().
 			GetChatMessages(gomock.Any(), gomock.Any()).
 			Return(mockMessages, nil)
 
@@ -349,6 +365,10 @@ func TestChatMessageTypes(t *testing.T) {
 				UpdatedAt:   time.Now(),
 			},
 		}
+
+		ts.MockStore.EXPECT().
+			IsUserInChat(gomock.Any(), gomock.Any()).
+			Return(true, nil)
 
 		ts.MockStore.EXPECT().
 			GetChatMessages(gomock.Any(), gomock.Any()).
@@ -390,6 +410,10 @@ func TestChatMessageTypes(t *testing.T) {
 		}
 
 		ts.MockStore.EXPECT().
+			IsUserInChat(gomock.Any(), gomock.Any()).
+			Return(true, nil)
+
+		ts.MockStore.EXPECT().
 			GetChatMessages(gomock.Any(), gomock.Any()).
 			Return(mockMessages, nil)
 
@@ -429,6 +453,10 @@ func TestChatMessageTypes(t *testing.T) {
 		}
 
 		ts.MockStore.EXPECT().
+			IsUserInChat(gomock.Any(), gomock.Any()).
+			Return(true, nil)
+
+		ts.MockStore.EXPECT().
 			GetChatMessages(gomock.Any(), gomock.Any()).
 			Return(mockMessages, nil)
 
@@ -443,4 +471,28 @@ func TestChatMessageTypes(t *testing.T) {
 		resp := ts.MakeAuthenticatedRequest("GET", "/chat/messages/"+chatID, nil, token)
 		require.Equal(t, http.StatusOK, resp.Code)
 	})
+}
+
+func TestGetMessagesInChatHandlerRejectsNonParticipant(t *testing.T) {
+	ts := NewTestSuite(t)
+	defer ts.Cleanup()
+
+	user := RandomVerifiedUser()
+	token := ts.CreateToken(user.ID)
+	chatID := RandomULID()
+
+	ts.MockStore.EXPECT().
+		IsUserInChat(gomock.Any(), db.IsUserInChatParams{ChatID: chatID, UserID: user.ID}).
+		Return(false, nil)
+	ts.MockStore.EXPECT().GetChatMessages(gomock.Any(), gomock.Any()).Times(0)
+
+	handler := chats.NewHandler(&deps.Dependencies{
+		Store:      ts.MockStore,
+		TokenMaker: ts.TokenMaker,
+		Logger:     newTestLogger(),
+	}, nil)
+	ts.App.Get("/chat/messages/:chatId", ts.AuthMiddlewareForTest(), handler.GetMessagesInChatHandler)
+
+	resp := ts.MakeAuthenticatedRequest("GET", "/chat/messages/"+chatID, nil, token)
+	require.Equal(t, http.StatusNotFound, resp.Code)
 }

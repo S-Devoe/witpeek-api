@@ -36,7 +36,7 @@ func (h *Handler) RemoveTrustedContactHandler(c fiber.Ctx) error {
 	goCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	err := h.Deps.Store.RemoveTrustedContact(goCtx, db.RemoveTrustedContactParams{
+	removed, err := h.Deps.Store.RemoveTrustedContact(goCtx, db.RemoveTrustedContactParams{
 		UserID:    userID,
 		ContactID: contactID,
 	})
@@ -48,13 +48,16 @@ func (h *Handler) RemoveTrustedContactHandler(c fiber.Ctx) error {
 		return responses.ServerError(c, err)
 	}
 
-	// Decrement the count
-	err = h.Deps.Store.DecrementUserTrustedContactCount(goCtx, userID)
-	if err != nil {
-		h.Deps.Logger.PrintError(err, map[string]string{
-			"error":   err.Error(),
-			"message": "failed to decrement trusted contact count",
-		})
+	// Only touch the count if a row was actually removed, and recount rather
+	// than decrement so concurrent requests can't make it drift.
+	if removed > 0 {
+		err = h.Deps.Store.RecalculateTrustedContactCounts(goCtx, []string{userID})
+		if err != nil {
+			h.Deps.Logger.PrintError(err, map[string]string{
+				"error":   err.Error(),
+				"message": "failed to update trusted contact count",
+			})
+		}
 	}
 
 	// Invalidate user profile cache

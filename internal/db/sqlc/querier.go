@@ -15,11 +15,16 @@ type Querier interface {
 	// Chat Participants Management
 	AddChatParticipant(ctx context.Context, arg AddChatParticipantParams) (ChatParticipant, error)
 	AddLiveStreamComment(ctx context.Context, arg AddLiveStreamCommentParams) (LiveStreamComment, error)
+	// Applies a whole batch of likes (+n) or unlikes (-n) in one statement.
+	AddPostLikeCount(ctx context.Context, arg AddPostLikeCountParams) error
 	AddTrustedContact(ctx context.Context, arg AddTrustedContactParams) (TrustedContact, error)
 	AlertSettingsExist(ctx context.Context, userID string) (bool, error)
 	BatchMarkMessagesAsRead(ctx context.Context, arg BatchMarkMessagesAsReadParams) error
 	BulkCreateMessageStatus(ctx context.Context, arg BulkCreateMessageStatusParams) error
+	// Only an active response can be cancelled/completed (no completing a
+	// cancelled one, or flipping a finished one).
 	CancelResponderByUser(ctx context.Context, arg CancelResponderByUserParams) (IncidentResponder, error)
+	CancelUserActiveIncidentResponses(ctx context.Context, responderID string) error
 	CleanupInactiveDevices(ctx context.Context, lastUsedAt time.Time) error
 	CleanupOldDeliveryLogs(ctx context.Context, createdAt time.Time) error
 	CleanupOldDeliveryLogsBatch(ctx context.Context, arg CleanupOldDeliveryLogsBatchParams) error
@@ -27,6 +32,8 @@ type Querier interface {
 	CleanupOldNotifications(ctx context.Context, createdAt time.Time) error
 	CleanupOldNotificationsBatch(ctx context.Context, arg CleanupOldNotificationsBatchParams) error
 	CommentExists(ctx context.Context, id string) (bool, error)
+	// Only an active response can be cancelled/completed (no completing a
+	// cancelled one, or flipping a finished one).
 	CompleteResponderByUser(ctx context.Context, arg CompleteResponderByUserParams) (IncidentResponder, error)
 	CountChatMessages(ctx context.Context, chatID string) (int64, error)
 	CountChatParticipants(ctx context.Context, chatID string) (int64, error)
@@ -38,6 +45,9 @@ type Querier interface {
 	// Chat Management Queries
 	CreateChat(ctx context.Context, arg CreateChatParams) (Chat, error)
 	CreateComment(ctx context.Context, arg CreateCommentParams) (Comment, error)
+	// Idempotent insert for the comment worker: a redelivered job finds the row
+	// already there and returns 0 instead of failing on the primary key.
+	CreateCommentIfAbsent(ctx context.Context, arg CreateCommentIfAbsentParams) (int64, error)
 	CreateDeliveryLog(ctx context.Context, arg CreateDeliveryLogParams) (NotificationDeliveryLog, error)
 	CreateDeliveryLogsBulk(ctx context.Context, arg CreateDeliveryLogsBulkParams) error
 	CreateIncidentResponder(ctx context.Context, arg CreateIncidentResponderParams) (IncidentResponder, error)
@@ -46,6 +56,8 @@ type Querier interface {
 	// Message Management Queries
 	CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error)
 	// Message Status Queries
+	// Never downgrade (sent < delivered < read): a late "delivered" write must
+	// not overwrite a "read" receipt that landed first.
 	CreateMessageStatus(ctx context.Context, arg CreateMessageStatusParams) (MessageStatus, error)
 	// Bulk form of CreateMessageStatus (same conflict behaviour) for fanning a
 	// message out to many recipients in one round trip.
@@ -61,7 +73,11 @@ type Querier interface {
 	CreateToken(ctx context.Context, arg CreateTokenParams) (Token, error)
 	CreateUserPartial(ctx context.Context, arg CreateUserPartialParams) (User, error)
 	DeactivateDevice(ctx context.Context, deviceToken string) error
+	// Batch-deactivates tokens FCM reported as invalid; returns the affected
+	// users so their device caches can be invalidated.
+	DeactivateDeviceTokens(ctx context.Context, deviceTokens []string) ([]string, error)
 	DeactivateIncidentResponse(ctx context.Context, arg DeactivateIncidentResponseParams) (IncidentResponseSetting, error)
+	DeactivateUserDeviceToken(ctx context.Context, arg DeactivateUserDeviceTokenParams) (int64, error)
 	DeactivateUserDevices(ctx context.Context, userID string) error
 	DecrementCommentLikeCount(ctx context.Context, id string) error
 	DecrementLiveStreamViewerCount(ctx context.Context, id string) error
@@ -74,15 +90,27 @@ type Querier interface {
 	DeleteLiveStream(ctx context.Context, id string) error
 	DeleteMedicalInfoByUserID(ctx context.Context, userID string) error
 	DeleteMessage(ctx context.Context, arg DeleteMessageParams) error
-	DeletePost(ctx context.Context, id string) error
+	DeletePost(ctx context.Context, id string) (int64, error)
 	DeleteTokenByUserId(ctx context.Context, userID string) error
+	DeleteUserDevices(ctx context.Context, userID string) error
+	DeleteUserFollows(ctx context.Context, followerID string) error
+	// Removes the user's trusted-contact links in both directions and returns the
+	// owners of the removed rows so their trusted_contact_count can be fixed.
+	DeleteUserTrustedContacts(ctx context.Context, userID string) ([]string, error)
 	EditPost(ctx context.Context, arg EditPostParams) error
-	FollowUser(ctx context.Context, arg FollowUserParams) error
+	EndUserLiveStreams(ctx context.Context, hostID string) ([]string, error)
+	// Returns 0 when the follow already exists.
+	FollowUser(ctx context.Context, arg FollowUserParams) (int64, error)
 	GetActiveDevicesByUserID(ctx context.Context, userID string) ([]UserDevice, error)
 	GetActiveDevicesByUserIDs(ctx context.Context, dollar_1 []string) ([]UserDevice, error)
 	GetActiveIncidentResponders(ctx context.Context, arg GetActiveIncidentRespondersParams) ([]GetActiveIncidentRespondersRow, error)
 	GetActiveLiveStreamByHostID(ctx context.Context, hostID string) (GetActiveLiveStreamByHostIDRow, error)
+	// Public alerts only. The result is identical for every viewer, so it is
+	// cached under one global key. Private alerts are fetched per viewer with
+	// GetPrivateLiveUsersForViewer.
 	GetActiveLiveUsers(ctx context.Context, arg GetActiveLiveUsersParams) ([]GetActiveLiveUsersRow, error)
+	// Batched participant lookup for many chats in one query.
+	GetActiveParticipantsForChats(ctx context.Context, chatIds []string) ([]GetActiveParticipantsForChatsRow, error)
 	GetAlertSettingsByUserID(ctx context.Context, userID string) (GetAlertSettingsByUserIDRow, error)
 	GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error)
 	GetChatByID(ctx context.Context, id string) (Chat, error)
@@ -99,6 +127,7 @@ type Querier interface {
 	GetChatPartnerIDs(ctx context.Context, userID string) ([]string, error)
 	GetChatWithParticipants(ctx context.Context, id string) (GetChatWithParticipantsRow, error)
 	GetChatsByType(ctx context.Context, type_ string) ([]Chat, error)
+	GetCommentIDsLikedByUser(ctx context.Context, userID string) ([]string, error)
 	GetCommentsByPostID(ctx context.Context, arg GetCommentsByPostIDParams) ([]GetCommentsByPostIDRow, error)
 	GetDeliveryLogsByNotification(ctx context.Context, notificationID string) ([]NotificationDeliveryLog, error)
 	GetFailedDeviceTokens(ctx context.Context, createdAt time.Time) ([]string, error)
@@ -106,6 +135,8 @@ type Querier interface {
 	GetFileMessages(ctx context.Context, arg GetFileMessagesParams) ([]GetFileMessagesRow, error)
 	GetFollowerCountByUserID(ctx context.Context, followedID string) (int64, error)
 	GetFollowerIDsByUserID(ctx context.Context, arg GetFollowerIDsByUserIDParams) ([]GetFollowerIDsByUserIDRow, error)
+	// Of the given host IDs, returns those who have the viewer as a trusted contact.
+	GetHostsTrustingViewer(ctx context.Context, arg GetHostsTrustingViewerParams) ([]string, error)
 	GetIncidentBySourceWithResponderCount(ctx context.Context, arg GetIncidentBySourceWithResponderCountParams) (GetIncidentBySourceWithResponderCountRow, error)
 	GetIncidentResponder(ctx context.Context, arg GetIncidentResponderParams) (IncidentResponder, error)
 	GetIncidentResponderById(ctx context.Context, id string) (IncidentResponder, error)
@@ -121,6 +152,7 @@ type Querier interface {
 	GetLiveStreamByID(ctx context.Context, id string) (GetLiveStreamByIDRow, error)
 	GetLiveStreamByStreamID(ctx context.Context, streamID string) (GetLiveStreamByStreamIDRow, error)
 	GetLiveStreamComments(ctx context.Context, arg GetLiveStreamCommentsParams) ([]GetLiveStreamCommentsRow, error)
+	GetLiveStreamViewerID(ctx context.Context, arg GetLiveStreamViewerIDParams) (string, error)
 	GetLiveStreamsByLocationCode(ctx context.Context, arg GetLiveStreamsByLocationCodeParams) ([]GetLiveStreamsByLocationCodeRow, error)
 	GetLiveStreamsByStatus(ctx context.Context, arg GetLiveStreamsByStatusParams) ([]GetLiveStreamsByStatusRow, error)
 	GetLocalPosts(ctx context.Context, arg GetLocalPostsParams) ([]GetLocalPostsRow, error)
@@ -145,13 +177,19 @@ type Querier interface {
 	GetNearbyUsersCount(ctx context.Context, arg GetNearbyUsersCountParams) (int64, error)
 	// Personal Chat Queries
 	GetPersonalChatBetweenUsers(ctx context.Context, arg GetPersonalChatBetweenUsersParams) (Chat, error)
+	GetPersonalChatIDByKey(ctx context.Context, personalKey string) (string, error)
 	GetPostByID(ctx context.Context, arg GetPostByIDParams) (GetPostByIDRow, error)
 	GetPostCounts(ctx context.Context, arg GetPostCountsParams) (GetPostCountsRow, error)
+	GetPostIDsCommentedByUser(ctx context.Context, authorID string) ([]string, error)
+	GetPostIDsLikedByUser(ctx context.Context, userID string) ([]string, error)
 	GetPostsByAuthorID(ctx context.Context, arg GetPostsByAuthorIDParams) ([]GetPostsByAuthorIDRow, error)
 	// All non-deleted posts created in the last 24 hours, newest first, for the
 	// map view. No geo bucketing and no per-viewer fields (is_liked) so the result
 	// is identical for everyone and can be cached under a single global key.
 	GetPostsForMap(ctx context.Context) ([]GetPostsForMapRow, error)
+	// Private alerts the viewer is allowed to see: their own, and those of hosts
+	// who have added the viewer as a trusted contact.
+	GetPrivateLiveUsersForViewer(ctx context.Context, viewerID string) ([]GetPrivateLiveUsersForViewerRow, error)
 	GetRecentChatsForUser(ctx context.Context, arg GetRecentChatsForUserParams) ([]GetRecentChatsForUserRow, error)
 	GetStreamViewers(ctx context.Context, arg GetStreamViewersParams) ([]GetStreamViewersRow, error)
 	GetStreamViewersCount(ctx context.Context, streamID string) (int64, error)
@@ -162,6 +200,9 @@ type Querier interface {
 	// Get messages that haven't been delivered to a user yet
 	GetUndeliveredMessages(ctx context.Context, userID string) ([]GetUndeliveredMessagesRow, error)
 	GetUndeliveredMessagesCount(ctx context.Context, userID string) (int64, error)
+	// One page of a user's undelivered messages, oldest first. Page with after_id
+	// (message ids are ULIDs, so they sort by creation time).
+	GetUndeliveredMessagesPage(ctx context.Context, arg GetUndeliveredMessagesPageParams) ([]GetUndeliveredMessagesPageRow, error)
 	// Get unread messages for a user in specific chat
 	GetUnreadMessagesByChat(ctx context.Context, arg GetUnreadMessagesByChatParams) ([]GetUnreadMessagesByChatRow, error)
 	GetUnreadMessagesCount(ctx context.Context, arg GetUnreadMessagesCountParams) (int64, error)
@@ -180,27 +221,50 @@ type Querier interface {
 	GetUserMessageStatus(ctx context.Context, arg GetUserMessageStatusParams) (MessageState, error)
 	GetUserNotifications(ctx context.Context, arg GetUserNotificationsParams) ([]Notification, error)
 	GetUserViewHistory(ctx context.Context, arg GetUserViewHistoryParams) ([]GetUserViewHistoryRow, error)
+	GetUsersDueForHardDelete(ctx context.Context, arg GetUsersDueForHardDeleteParams) ([]string, error)
+	// Permanently removes a soft-deleted account. Every foreign key to users is
+	// ON DELETE CASCADE (or SET NULL for chats.created_by), so dependent rows go
+	// with it. Guarded on deleted_at so an active account can never be removed.
+	HardDeleteUser(ctx context.Context, id string) (int64, error)
 	HasUserRespondedToIncident(ctx context.Context, arg HasUserRespondedToIncidentParams) (bool, error)
 	IncidentExists(ctx context.Context, arg IncidentExistsParams) (bool, error)
 	IncrementCommentLikeCount(ctx context.Context, id string) error
+	// A returning viewer: counts as currently watching but not as a new view.
+	IncrementLiveStreamActiveViewers(ctx context.Context, id string) error
 	IncrementLiveStreamViewerCount(ctx context.Context, id string) error
 	IncrementPostCommentCount(ctx context.Context, id string) error
 	IncrementPostLikeCount(ctx context.Context, id string) error
 	IncrementPostViewCount(ctx context.Context, id string) error
+	IncrementTokenAttempts(ctx context.Context, id string) (int32, error)
 	IncrementUserPostCount(ctx context.Context, id string) error
 	IncrementUserResponseCount(ctx context.Context, id string) error
 	IncrementUserTrustedContactCount(ctx context.Context, id string) error
+	// First join: returns the new row id. Returns no row if the user already has
+	// a viewer row for this stream (a concurrent or repeated join).
+	InsertLiveStreamViewerIfAbsent(ctx context.Context, arg InsertLiveStreamViewerIfAbsentParams) (string, error)
+	// Returns the new chat's id, or no row if the pair already has a chat.
+	InsertPersonalChatIfAbsent(ctx context.Context, arg InsertPersonalChatIfAbsentParams) (string, error)
 	IsIncidentResponseActive(ctx context.Context, arg IsIncidentResponseActiveParams) (bool, error)
 	IsTrustedContact(ctx context.Context, arg IsTrustedContactParams) (bool, error)
 	IsUserInChat(ctx context.Context, arg IsUserInChatParams) (bool, error)
 	LikeComment(ctx context.Context, arg LikeCommentParams) (int64, error)
 	LikePost(ctx context.Context, arg LikePostParams) (int64, error)
+	// Serializes like/unlike processing for one (post, user) pair until the
+	// transaction ends, so DB and Redis see them in the same order.
+	LockPostLike(ctx context.Context, arg LockPostLikeParams) error
+	// Marks a watching viewer as left and accumulates watch time. Matches by user
+	// id (leave endpoint) or viewer row id (the id GetStream knows the viewer by,
+	// used by the viewer-left webhook). Returns 0 if they already left, so the
+	// endpoint and the webhook can't both decrement the viewer count.
+	MarkLiveStreamViewerLeft(ctx context.Context, arg MarkLiveStreamViewerLeftParams) (int64, error)
 	// Mark messages as delivered for a specific user in a chat
 	MarkMessagesAsDelivered(ctx context.Context, arg MarkMessagesAsDeliveredParams) error
 	// Mark all undelivered messages as delivered when user comes online
 	MarkMessagesAsDeliveredForUser(ctx context.Context, userID string) error
 	// Mark messages as read for a specific user in a chat up to and including a specific message
 	MarkMessagesAsReadUpToMessage(ctx context.Context, arg MarkMessagesAsReadUpToMessageParams) error
+	// Marks exactly the given messages as delivered to the user (never downgrades).
+	MarkMessagesDeliveredByIDs(ctx context.Context, arg MarkMessagesDeliveredByIDsParams) error
 	MarkNotificationDelivered(ctx context.Context, id string) error
 	MarkNotificationRead(ctx context.Context, id string) error
 	MarkNotificationSent(ctx context.Context, id string) error
@@ -210,14 +274,32 @@ type Querier interface {
 	PostsByAuthorIDCount(ctx context.Context, authorID string) (int32, error)
 	ReactivateIncidentResponse(ctx context.Context, arg ReactivateIncidentResponseParams) (IncidentResponseSetting, error)
 	RecalculateAllUsersLikesCounts(ctx context.Context) error
+	RecalculateCommentLikeCounts(ctx context.Context, commentIds []string) error
+	RecalculatePostCommentCounts(ctx context.Context, postIds []string) error
+	RecalculatePostLikeCounts(ctx context.Context, postIds []string) error
+	RecalculateTrustedContactCounts(ctx context.Context, userIds []string) error
 	RecalculateUserLikesCount(ctx context.Context, id string) error
+	// Idempotent replacement for increment/decrement: safe under RabbitMQ
+	// redelivery and concurrent creates/deletes.
+	RecalculateUserPostCount(ctx context.Context, id string) error
 	RegisterDeviceToken(ctx context.Context, arg RegisterDeviceTokenParams) (UserDevice, error)
+	// Re-join after leaving. Only matches a viewer who has left, so a repeated
+	// join while still watching returns no row and isn't counted twice.
+	RejoinLiveStreamViewer(ctx context.Context, arg RejoinLiveStreamViewerParams) (string, error)
 	RemoveChatParticipant(ctx context.Context, arg RemoveChatParticipantParams) (ChatParticipant, error)
-	RemoveTrustedContact(ctx context.Context, arg RemoveTrustedContactParams) error
+	RemoveTrustedContact(ctx context.Context, arg RemoveTrustedContactParams) (int64, error)
 	SearchFilesByName(ctx context.Context, arg SearchFilesByNameParams) ([]SearchFilesByNameRow, error)
 	SearchMessagesByContent(ctx context.Context, arg SearchMessagesByContentParams) ([]SearchMessagesByContentRow, error)
 	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
 	SearchUsersCount(ctx context.Context, arg SearchUsersCountParams) (int64, error)
+	// Marks the account deleted. The row (and its personal details) is kept for
+	// the retention period, but the partial unique indexes on email, phone number
+	// and username ignore deleted rows, so the same details can register again.
+	SoftDeleteUser(ctx context.Context, id string) (int64, error)
+	// Hides the user's comments and returns the posts they were on so the posts'
+	// comments_count can be recalculated.
+	SoftDeleteUserComments(ctx context.Context, authorID string) ([]string, error)
+	SoftDeleteUserPosts(ctx context.Context, authorID string) ([]string, error)
 	ToggleUserLocationEnabled(ctx context.Context, id string) error
 	UnfollowUser(ctx context.Context, arg UnfollowUserParams) error
 	UnlikeComment(ctx context.Context, arg UnlikeCommentParams) (int64, error)
@@ -233,6 +315,10 @@ type Querier interface {
 	UpdateMessage(ctx context.Context, arg UpdateMessageParams) (Message, error)
 	UpdateParticipantRole(ctx context.Context, arg UpdateParticipantRoleParams) (ChatParticipant, error)
 	UpdateResponderStatus(ctx context.Context, arg UpdateResponderStatusParams) (IncidentResponder, error)
+	// ============================================================
+	// Account deletion
+	// ============================================================
+	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) error
 	UpdateUserGeoCodes(ctx context.Context, arg UpdateUserGeoCodesParams) error
 	UpdateUserLocation(ctx context.Context, arg UpdateUserLocationParams) error
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error)
