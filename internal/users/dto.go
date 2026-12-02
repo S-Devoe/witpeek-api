@@ -357,13 +357,76 @@ func ToSearchUserResponse(u db.SearchUsersRow, isLive bool, streamID string) Sea
 }
 
 type UpsertMedicalInfoRequest struct {
-	BloodType         string    `json:"bloodType" validate:"omitempty,oneof=A+ A- B+ B- AB+ AB- O+ O-"`
-	Allergies         *[]string `json:"allergies" validate:"omitempty,dive,min=1,max=100"`
-	Medications       *[]string `json:"medications" validate:"omitempty,dive,min=1,max=100"`
-	MedicalConditions *[]string `json:"medicalConditions" validate:"omitempty,dive,min=1,max=100"`
-	EmergencyNotes    *string   `json:"emergencyNotes" validate:"omitempty,max=2000"`
-	OrganDonor        bool      `json:"organDonor"`
-	ClinicName        *string   `json:"clinicName" validate:"omitempty,max=255"`
-	ClinicPhone       *string   `json:"clinicPhone" validate:"omitempty,min=7,max=20"`
-	ShareInfo         bool      `json:"shareInfo"`
+	BloodType         string    `json:"bloodType" example:"O+" validate:"omitempty,oneof=A+ A- B+ B- AB+ AB- O+ O-"`
+	Allergies         *[]string `json:"allergies" example:"penicillin" validate:"omitempty,dive,min=1,max=100"`
+	Medications       *[]string `json:"medications" example:"ventolin" validate:"omitempty,dive,min=1,max=100"`
+	MedicalConditions *[]string `json:"medicalConditions" example:"asthma" validate:"omitempty,dive,min=1,max=100"`
+	EmergencyNotes    *string   `json:"emergencyNotes" example:"Inhaler in left jacket pocket" validate:"omitempty,max=2000"`
+	OrganDonor        bool      `json:"organDonor" example:"false"`
+	ClinicName        *string   `json:"clinicName" example:"Lagoon Hospital" validate:"omitempty,max=255"`
+	ClinicPhone       *string   `json:"clinicPhone" example:"+2348031112222" validate:"omitempty,min=7,max=20"`
+	// ShareInfo makes this medical info visible on the user's public profile
+	// (GET /users/{id}) and on their incidents, so responders can see it.
+	ShareInfo bool `json:"shareInfo" example:"true"`
+}
+
+// OtherUserProfileResponse is another user's public profile (GET /users/{id}).
+// MedicalInfo is included only when that user has shareInfo enabled.
+type OtherUserProfileResponse struct {
+	ID                  string               `json:"id" example:"01JD3Q9ZK8V7TQ4XG2N6M5R1HB"`
+	Name                *string              `json:"name" example:"Ada Obi"`
+	FirstName           *string              `json:"firstName" example:"Ada"`
+	LastName            *string              `json:"lastName" example:"Obi"`
+	Username            *string              `json:"username" example:"adaobi"`
+	ProfileType         db.UserProfileType   `json:"profileType" example:"civilian"`
+	ImageUrl            *string              `json:"imageUrl" example:"https://res.cloudinary.com/demo/image/upload/avatar.jpg"`
+	ResponseCount       int32                `json:"responseCount" example:"2"`
+	TrustedContactCount int32                `json:"trustedContactCount" example:"3"`
+	PostCount           int32                `json:"postCount" example:"12"`
+	LikesCount          int32                `json:"likesCount" example:"48"`
+	CreatedAt           time.Time            `json:"createdAt" example:"2026-11-01T09:00:00Z"`
+	UpdatedAt           time.Time            `json:"updatedAt" example:"2026-12-01T09:00:00Z"`
+	IsFollowing         bool                 `json:"isFollowing" example:"true"`
+	IsTrustedContact    bool                 `json:"isTrustedContact" example:"false"`
+	MedicalInfo         *MedicalInfoResponse `json:"medicalInfo,omitempty"`
+}
+
+// ToOtherUserProfileResponse maps the profile row; the medical columns are
+// only non-NULL when the user shares their medical info.
+func ToOtherUserProfileResponse(r db.GetAnotherUserProfileRow) OtherUserProfileResponse {
+	resp := OtherUserProfileResponse{
+		ID:                  r.ID,
+		Name:                helpers.PGTextToStringOrNil(r.Name),
+		FirstName:           helpers.PGTextToStringOrNil(r.FirstName),
+		LastName:            helpers.PGTextToStringOrNil(r.LastName),
+		Username:            helpers.PGTextToStringOrNil(r.Username),
+		ProfileType:         r.ProfileType,
+		ImageUrl:            helpers.PGTextToStringOrNil(r.ImageUrl),
+		ResponseCount:       r.ResponseCount,
+		TrustedContactCount: r.TrustedContactCount,
+		PostCount:           r.PostCount,
+		LikesCount:          r.LikesCount,
+		CreatedAt:           r.CreatedAt,
+		UpdatedAt:           r.UpdatedAt,
+		IsFollowing:         r.IsFollowing,
+		IsTrustedContact:    r.IsTrustedContact,
+	}
+	if r.MedicalInfoID.Valid && r.ShareInfo.Valid && r.ShareInfo.Bool {
+		resp.MedicalInfo = ToMedicalInfoResponse(db.MedicalInfo{
+			ID:                r.MedicalInfoID.String,
+			UserID:            r.ID,
+			BloodType:         r.BloodType,
+			Allergies:         r.Allergies,
+			Medications:       r.Medications,
+			MedicalConditions: r.MedicalConditions,
+			EmergencyNotes:    r.EmergencyNotes,
+			OrganDonor:        r.OrganDonor,
+			ClinicName:        r.ClinicName,
+			ClinicPhone:       r.ClinicPhone,
+			ShareInfo:         r.ShareInfo,
+			CreatedAt:         r.MedicalCreatedAt,
+			UpdatedAt:         r.MedicalUpdatedAt,
+		})
+	}
+	return resp
 }

@@ -279,3 +279,42 @@ func TestPrivateLiveStreamVisibility(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, stream.IsPublic)
 }
+
+func TestGetAnotherUserProfileMedicalInfoOnlyWhenShared(t *testing.T) {
+	ctx := context.Background()
+	viewer := CreateRandomUserWithName(t)
+	owner := CreateRandomUserWithName(t)
+
+	upsert := func(share bool) {
+		_, err := testStore.UpsertMedicalInfo(ctx, UpsertMedicalInfoParams{
+			ID: newID(t), UserID: owner.ID,
+			BloodType: pgtype.Text{String: "AB-", Valid: true},
+			Allergies: []string{"nuts"}, Medications: []string{}, MedicalConditions: []string{},
+			ShareInfo: pgtype.Bool{Bool: share, Valid: true},
+		})
+		require.NoError(t, err)
+	}
+	get := func() GetAnotherUserProfileRow {
+		row, err := testStore.GetAnotherUserProfile(ctx, GetAnotherUserProfileParams{FollowerID: viewer.ID, ID: owner.ID})
+		require.NoError(t, err)
+		return row
+	}
+
+	// No medical info at all.
+	require.False(t, get().MedicalInfoID.Valid)
+
+	// Not shared: nothing leaks.
+	upsert(false)
+	row := get()
+	require.False(t, row.MedicalInfoID.Valid)
+	require.False(t, row.BloodType.Valid)
+	require.Nil(t, row.Allergies)
+
+	// Shared: everything is returned.
+	upsert(true)
+	row = get()
+	require.True(t, row.MedicalInfoID.Valid)
+	require.Equal(t, "AB-", row.BloodType.String)
+	require.Equal(t, []string{"nuts"}, row.Allergies)
+	require.True(t, row.ShareInfo.Bool)
+}

@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
+	redisx "github.com/witpeek/infra/redis"
 	db "github.com/witpeek/internal/db/sqlc"
 	"github.com/witpeek/internal/users"
 	"go.uber.org/mock/gomock"
@@ -602,5 +604,57 @@ func TestGetOtherUserProfileNoMedicalInfoLeak(t *testing.T) {
 		// Ensure medicalInfo is NOT present in the response
 		_, hasMedicalInfo := data["medicalInfo"]
 		require.False(t, hasMedicalInfo, "other user's profile should NOT contain medicalInfo")
+	})
+}
+
+func TestGetOtherUserProfileMedicalInfoSharing(t *testing.T) {
+	type profileBody struct {
+		Data struct {
+			ID          string `json:"id"`
+			MedicalInfo *struct {
+				BloodType *string  `json:"bloodType"`
+				Allergies []string `json:"allergies"`
+				ShareInfo bool     `json:"shareInfo"`
+			} `json:"medicalInfo"`
+		} `json:"data"`
+	}
+
+	run := func(t *testing.T, row db.GetAnotherUserProfileRow) profileBody {
+		ts := NewTestSuite(t)
+		defer ts.Cleanup()
+		viewerID := RandomULID()
+		if ts.RedisClient != nil { // don't read a cached profile from another run
+			ts.RedisClient.Client.Del(context.Background(), redisx.UserProfileViewerKey(row.ID, viewerID))
+		}
+		ts.MockStore.EXPECT().GetAnotherUserProfile(gomock.Any(), gomock.Any()).Return(row, nil)
+
+		handler := users.NewHandler(ts.GetDeps())
+		ts.App.Get("/users/:id", ts.AuthMiddlewareForTest(), handler.GetOtherUserProfileHandler)
+		resp := ts.MakeAuthenticatedRequest(http.MethodGet, "/users/"+row.ID, nil, ts.CreateToken(viewerID))
+		require.Equal(t, http.StatusOK, resp.Code)
+
+		var body profileBody
+		require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &body))
+		require.Equal(t, row.ID, body.Data.ID)
+		return body
+	}
+
+	t.Run("shared medical info is included", func(t *testing.T) {
+		body := run(t, db.GetAnotherUserProfileRow{
+			ID:            RandomULID(),
+			MedicalInfoID: pgtype.Text{String: RandomULID(), Valid: true},
+			BloodType:     pgtype.Text{String: "O+", Valid: true},
+			Allergies:     []string{"penicillin"},
+			ShareInfo:     pgtype.Bool{Bool: true, Valid: true},
+		})
+		require.NotNil(t, body.Data.MedicalInfo)
+		require.Equal(t, "O+", *body.Data.MedicalInfo.BloodType)
+		require.Equal(t, []string{"penicillin"}, body.Data.MedicalInfo.Allergies)
+		require.True(t, body.Data.MedicalInfo.ShareInfo)
+	})
+
+	t.Run("not shared: medicalInfo omitted", func(t *testing.T) {
+		body := run(t, db.GetAnotherUserProfileRow{ID: RandomULID()})
+		require.Nil(t, body.Data.MedicalInfo)
 	})
 }

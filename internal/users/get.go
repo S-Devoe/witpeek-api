@@ -142,10 +142,18 @@ func (h *Handler) GetUsersNearbyHandler(c fiber.Ctx) error {
 
 // @Accept json
 // @Summary Get Other User's Profile Details
-// @Description Retrieves the profile details of another user by their ID
+// @Description Returns another user's public profile: name, username, image, profile type, counts, and whether the
+// @Description logged-in user follows them (isFollowing) or has them as a trusted contact (isTrustedContact).
+// @Description Phone number and email are never included. medicalInfo is included only when that user has turned on
+// @Description sharing (medicals.shareInfo = true via PATCH /users/me); otherwise the field is omitted.
+// @Description Cached per viewer for up to a day; changes to the user's profile or medical sharing clear it.
 // @Tags users
 // @Produce json
 // @Param id path string true "ID of the user to retrieve"
+// @Success 200 {object} responses.Envelope{data=users.OtherUserProfileResponse} "Profile (medicalInfo only when shared)"
+// @Failure 401 {object} responses.ErrorResponse "Missing or invalid token"
+// @Failure 404 {object} responses.ErrorResponse "User not found (or account deleted)"
+// @Failure 422 {object} responses.ErrorResponse "id is not a valid ULID"
 // @Security BearerAuth
 // @Router /users/{id} [get]
 func (h *Handler) GetOtherUserProfileHandler(c fiber.Ctx) error {
@@ -170,7 +178,7 @@ func (h *Handler) GetOtherUserProfileHandler(c fiber.Ctx) error {
 	if h.Deps.RedisClient != nil {
 		cachedData, err := h.Deps.RedisClient.Client.Get(goCtx, cacheKey).Result()
 		if err == nil {
-			var cachedUser db.GetAnotherUserProfileRow
+			var cachedUser OtherUserProfileResponse
 			if json.Unmarshal([]byte(cachedData), &cachedUser) == nil {
 				return responses.OKResponse(c, cachedUser)
 			}
@@ -178,7 +186,7 @@ func (h *Handler) GetOtherUserProfileHandler(c fiber.Ctx) error {
 	}
 
 	// Cache miss - fetch from DB
-	user, err := h.Deps.Store.GetAnotherUserProfile(goCtx, db.GetAnotherUserProfileParams{
+	row, err := h.Deps.Store.GetAnotherUserProfile(goCtx, db.GetAnotherUserProfileParams{
 		ID:         userId,
 		FollowerID: viewerID,
 	})
@@ -188,6 +196,7 @@ func (h *Handler) GetOtherUserProfileHandler(c fiber.Ctx) error {
 		}
 		return responses.ServerError(c, err)
 	}
+	user := ToOtherUserProfileResponse(row)
 
 	// Cache the result with 1 day TTL
 	if h.Deps.RedisClient != nil {

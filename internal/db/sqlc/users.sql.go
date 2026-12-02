@@ -231,8 +231,23 @@ SELECT
         FROM trusted_contacts tc
         WHERE tc.user_id = $1
           AND tc.contact_id = u.id
-    ) AS is_trusted_contact
+    ) AS is_trusted_contact,
+    -- Medical info only when the user chose to share it (share_info = true);
+    -- otherwise every m.* column is NULL.
+    m.id AS medical_info_id,
+    m.blood_type,
+    m.allergies,
+    m.medications,
+    m.medical_conditions,
+    m.emergency_notes,
+    m.organ_donor,
+    m.clinic_name,
+    m.clinic_phone,
+    m.share_info,
+    m.created_at AS medical_created_at,
+    m.updated_at AS medical_updated_at
 FROM users u
+LEFT JOIN medical_info m ON m.user_id = u.id AND m.share_info = true
 WHERE u.id = $2 AND u.deleted_at IS NULL
 `
 
@@ -242,21 +257,33 @@ type GetAnotherUserProfileParams struct {
 }
 
 type GetAnotherUserProfileRow struct {
-	ID                  string          `json:"id"`
-	Name                pgtype.Text     `json:"name"`
-	FirstName           pgtype.Text     `json:"firstName"`
-	LastName            pgtype.Text     `json:"lastName"`
-	Username            pgtype.Text     `json:"username"`
-	ProfileType         UserProfileType `json:"profileType"`
-	ImageUrl            pgtype.Text     `json:"imageUrl"`
-	ResponseCount       int32           `json:"responseCount"`
-	TrustedContactCount int32           `json:"trustedContactCount"`
-	PostCount           int32           `json:"postCount"`
-	LikesCount          int32           `json:"likesCount"`
-	CreatedAt           time.Time       `json:"createdAt"`
-	UpdatedAt           time.Time       `json:"updatedAt"`
-	IsFollowing         bool            `json:"isFollowing"`
-	IsTrustedContact    bool            `json:"isTrustedContact"`
+	ID                  string             `json:"id"`
+	Name                pgtype.Text        `json:"name"`
+	FirstName           pgtype.Text        `json:"firstName"`
+	LastName            pgtype.Text        `json:"lastName"`
+	Username            pgtype.Text        `json:"username"`
+	ProfileType         UserProfileType    `json:"profileType"`
+	ImageUrl            pgtype.Text        `json:"imageUrl"`
+	ResponseCount       int32              `json:"responseCount"`
+	TrustedContactCount int32              `json:"trustedContactCount"`
+	PostCount           int32              `json:"postCount"`
+	LikesCount          int32              `json:"likesCount"`
+	CreatedAt           time.Time          `json:"createdAt"`
+	UpdatedAt           time.Time          `json:"updatedAt"`
+	IsFollowing         bool               `json:"isFollowing"`
+	IsTrustedContact    bool               `json:"isTrustedContact"`
+	MedicalInfoID       pgtype.Text        `json:"medicalInfoId"`
+	BloodType           pgtype.Text        `json:"bloodType"`
+	Allergies           []string           `json:"allergies"`
+	Medications         []string           `json:"medications"`
+	MedicalConditions   []string           `json:"medicalConditions"`
+	EmergencyNotes      pgtype.Text        `json:"emergencyNotes"`
+	OrganDonor          pgtype.Bool        `json:"organDonor"`
+	ClinicName          pgtype.Text        `json:"clinicName"`
+	ClinicPhone         pgtype.Text        `json:"clinicPhone"`
+	ShareInfo           pgtype.Bool        `json:"shareInfo"`
+	MedicalCreatedAt    pgtype.Timestamptz `json:"medicalCreatedAt"`
+	MedicalUpdatedAt    pgtype.Timestamptz `json:"medicalUpdatedAt"`
 }
 
 func (q *Queries) GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserProfileParams) (GetAnotherUserProfileRow, error) {
@@ -278,6 +305,18 @@ func (q *Queries) GetAnotherUserProfile(ctx context.Context, arg GetAnotherUserP
 		&i.UpdatedAt,
 		&i.IsFollowing,
 		&i.IsTrustedContact,
+		&i.MedicalInfoID,
+		&i.BloodType,
+		&i.Allergies,
+		&i.Medications,
+		&i.MedicalConditions,
+		&i.EmergencyNotes,
+		&i.OrganDonor,
+		&i.ClinicName,
+		&i.ClinicPhone,
+		&i.ShareInfo,
+		&i.MedicalCreatedAt,
+		&i.MedicalUpdatedAt,
 	)
 	return i, err
 }

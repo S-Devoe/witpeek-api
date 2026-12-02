@@ -36,8 +36,10 @@ func UserProfileKey(userID string) string {
 
 // UserProfileViewerKey returns a cache key for a user profile as seen by a specific viewer
 // This includes viewer-specific data like IsFollowing
+// The ":v2" suffix marks the OtherUserProfileResponse format (with shared
+// medical info); entries in the old format are simply never read again.
 func UserProfileViewerKey(userID, viewerID string) string {
-	return fmt.Sprintf("user:profile:%s:viewer:%s", userID, viewerID)
+	return fmt.Sprintf("user:profile:%s:viewer:%s:v2", userID, viewerID)
 }
 
 // UserProfileViewerPattern returns a pattern to match all viewer-specific cache keys for a user
