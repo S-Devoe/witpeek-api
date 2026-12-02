@@ -2704,7 +2704,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves the profile details of another user by their ID",
+                "description": "Returns another user's public profile: name, username, image, profile type, counts, and whether the\nlogged-in user follows them (isFollowing) or has them as a trusted contact (isTrustedContact).\nPhone number and email are never included. medicalInfo is included only when that user has turned on\nsharing (medicals.shareInfo = true via PATCH /users/me); otherwise the field is omitted.\nCached per viewer for up to a day; changes to the user's profile or medical sharing clear it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2724,7 +2724,44 @@
                         "required": true
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "200": {
+                        "description": "Profile (medicalInfo only when shared)",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/responses.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/users.OtherUserProfileResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid token",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "User not found (or account deleted)",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "id is not a valid ULID",
+                        "schema": {
+                            "$ref": "#/definitions/responses.ErrorResponse"
+                        }
+                    }
+                }
             }
         },
         "/ws": {
@@ -4461,6 +4498,78 @@
                 }
             }
         },
+        "users.OtherUserProfileResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-11-01T09:00:00Z"
+                },
+                "firstName": {
+                    "type": "string",
+                    "example": "Ada"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "01JD3Q9ZK8V7TQ4XG2N6M5R1HB"
+                },
+                "imageUrl": {
+                    "type": "string",
+                    "example": "https://res.cloudinary.com/demo/image/upload/avatar.jpg"
+                },
+                "isFollowing": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "isTrustedContact": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "lastName": {
+                    "type": "string",
+                    "example": "Obi"
+                },
+                "likesCount": {
+                    "type": "integer",
+                    "example": 48
+                },
+                "medicalInfo": {
+                    "$ref": "#/definitions/users.MedicalInfoResponse"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Ada Obi"
+                },
+                "postCount": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "profileType": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/db.UserProfileType"
+                        }
+                    ],
+                    "example": "civilian"
+                },
+                "responseCount": {
+                    "type": "integer",
+                    "example": 2
+                },
+                "trustedContactCount": {
+                    "type": "integer",
+                    "example": 3
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "example": "2026-12-01T09:00:00Z"
+                },
+                "username": {
+                    "type": "string",
+                    "example": "adaobi"
+                }
+            }
+        },
         "users.ToggleUserLocationResponse": {
             "type": "object",
             "properties": {
@@ -4535,7 +4644,10 @@
                     "type": "array",
                     "items": {
                         "type": "string"
-                    }
+                    },
+                    "example": [
+                        "penicillin"
+                    ]
                 },
                 "bloodType": {
                     "type": "string",
@@ -4548,38 +4660,51 @@
                         "AB-",
                         "O+",
                         "O-"
-                    ]
+                    ],
+                    "example": "O+"
                 },
                 "clinicName": {
                     "type": "string",
-                    "maxLength": 255
+                    "maxLength": 255,
+                    "example": "Lagoon Hospital"
                 },
                 "clinicPhone": {
                     "type": "string",
                     "maxLength": 20,
-                    "minLength": 7
+                    "minLength": 7,
+                    "example": "+2348031112222"
                 },
                 "emergencyNotes": {
                     "type": "string",
-                    "maxLength": 2000
+                    "maxLength": 2000,
+                    "example": "Inhaler in left jacket pocket"
                 },
                 "medicalConditions": {
                     "type": "array",
                     "items": {
                         "type": "string"
-                    }
+                    },
+                    "example": [
+                        "asthma"
+                    ]
                 },
                 "medications": {
                     "type": "array",
                     "items": {
                         "type": "string"
-                    }
+                    },
+                    "example": [
+                        "ventolin"
+                    ]
                 },
                 "organDonor": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": false
                 },
                 "shareInfo": {
-                    "type": "boolean"
+                    "description": "ShareInfo makes this medical info visible on the user's public profile\n(GET /users/{id}) and on their incidents, so responders can see it.",
+                    "type": "boolean",
+                    "example": true
                 }
             }
         },

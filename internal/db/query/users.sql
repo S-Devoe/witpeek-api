@@ -274,8 +274,23 @@ SELECT
         FROM trusted_contacts tc
         WHERE tc.user_id = $1
           AND tc.contact_id = u.id
-    ) AS is_trusted_contact
+    ) AS is_trusted_contact,
+    -- Medical info only when the user chose to share it (share_info = true);
+    -- otherwise every m.* column is NULL.
+    m.id AS medical_info_id,
+    m.blood_type,
+    m.allergies,
+    m.medications,
+    m.medical_conditions,
+    m.emergency_notes,
+    m.organ_donor,
+    m.clinic_name,
+    m.clinic_phone,
+    m.share_info,
+    m.created_at AS medical_created_at,
+    m.updated_at AS medical_updated_at
 FROM users u
+LEFT JOIN medical_info m ON m.user_id = u.id AND m.share_info = true
 WHERE u.id = $2 AND u.deleted_at IS NULL;
 
 -- name: UserNameTaken :one

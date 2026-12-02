@@ -1164,6 +1164,57 @@ definitions:
         example: "2026-11-20T09:00:00Z"
         type: string
     type: object
+  users.OtherUserProfileResponse:
+    properties:
+      createdAt:
+        example: "2026-11-01T09:00:00Z"
+        type: string
+      firstName:
+        example: Ada
+        type: string
+      id:
+        example: 01JD3Q9ZK8V7TQ4XG2N6M5R1HB
+        type: string
+      imageUrl:
+        example: https://res.cloudinary.com/demo/image/upload/avatar.jpg
+        type: string
+      isFollowing:
+        example: true
+        type: boolean
+      isTrustedContact:
+        example: false
+        type: boolean
+      lastName:
+        example: Obi
+        type: string
+      likesCount:
+        example: 48
+        type: integer
+      medicalInfo:
+        $ref: '#/definitions/users.MedicalInfoResponse'
+      name:
+        example: Ada Obi
+        type: string
+      postCount:
+        example: 12
+        type: integer
+      profileType:
+        allOf:
+        - $ref: '#/definitions/db.UserProfileType'
+        example: civilian
+      responseCount:
+        example: 2
+        type: integer
+      trustedContactCount:
+        example: 3
+        type: integer
+      updatedAt:
+        example: "2026-12-01T09:00:00Z"
+        type: string
+      username:
+        example: adaobi
+        type: string
+    type: object
   users.ToggleUserLocationResponse:
     properties:
       message:
@@ -1212,6 +1263,8 @@ definitions:
   users.UpsertMedicalInfoRequest:
     properties:
       allergies:
+        example:
+        - penicillin
         items:
           type: string
         type: array
@@ -1225,28 +1278,41 @@ definitions:
         - AB-
         - O+
         - O-
+        example: O+
         type: string
       clinicName:
+        example: Lagoon Hospital
         maxLength: 255
         type: string
       clinicPhone:
+        example: "+2348031112222"
         maxLength: 20
         minLength: 7
         type: string
       emergencyNotes:
+        example: Inhaler in left jacket pocket
         maxLength: 2000
         type: string
       medicalConditions:
+        example:
+        - asthma
         items:
           type: string
         type: array
       medications:
+        example:
+        - ventolin
         items:
           type: string
         type: array
       organDonor:
+        example: false
         type: boolean
       shareInfo:
+        description: |-
+          ShareInfo makes this medical info visible on the user's public profile
+          (GET /users/{id}) and on their incidents, so responders can see it.
+        example: true
         type: boolean
     type: object
   users.UserResponse:
@@ -2890,7 +2956,12 @@ paths:
     get:
       consumes:
       - application/json
-      description: Retrieves the profile details of another user by their ID
+      description: |-
+        Returns another user's public profile: name, username, image, profile type, counts, and whether the
+        logged-in user follows them (isFollowing) or has them as a trusted contact (isTrustedContact).
+        Phone number and email are never included. medicalInfo is included only when that user has turned on
+        sharing (medicals.shareInfo = true via PATCH /users/me); otherwise the field is omitted.
+        Cached per viewer for up to a day; changes to the user's profile or medical sharing clear it.
       parameters:
       - description: ID of the user to retrieve
         in: path
@@ -2899,7 +2970,28 @@ paths:
         type: string
       produces:
       - application/json
-      responses: {}
+      responses:
+        "200":
+          description: Profile (medicalInfo only when shared)
+          schema:
+            allOf:
+            - $ref: '#/definitions/responses.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/users.OtherUserProfileResponse'
+              type: object
+        "401":
+          description: Missing or invalid token
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "404":
+          description: User not found (or account deleted)
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
+        "422":
+          description: id is not a valid ULID
+          schema:
+            $ref: '#/definitions/responses.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get Other User's Profile Details

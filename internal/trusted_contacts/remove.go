@@ -64,6 +64,8 @@ func (h *Handler) RemoveTrustedContactHandler(c fiber.Ctx) error {
 	if h.Deps.RedisClient != nil {
 		h.Deps.RedisClient.Client.Del(goCtx, redisx.UserProfileKey(userID))
 		redisx.InvalidatePatternKeys(goCtx, h.Deps.RedisClient.Client, redisx.UserProfileViewerPattern(userID))
+		// The caller's cached view of the contact's profile carries isTrustedContact.
+		h.Deps.RedisClient.Client.Del(goCtx, redisx.UserProfileViewerKey(contactID, userID))
 	}
 
 	return responses.OKResponse(c, &MessageResponse{
